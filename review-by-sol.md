@@ -362,3 +362,60 @@ only to reduce a line count.
 No live resources, accounts or deployments were changed. These results validate
 support code and documentation; live product acceptance, deployed schema matching
 and least-privilege account verification remain outstanding as described above.
+
+## Recheck of Opus fourth pass, section 12 (2026-11-09)
+
+This update supersedes the earlier baseline status. Opus verifies the implemented
+Q1–Q10 fixes and accepts the documented alternatives. Its new findings R1–R3 are
+assessed against the current checkout below.
+
+| ID | Current disposition | Evidence and action |
+| --- | --- | --- |
+| R1 / S1 | Resolved by existing baseline commit | `3e2d157` tracks the utility source, tests, docs and lockfile. `git status --short` was empty before this review response. No commit was created by this review. |
+| R2 | Accepted; deferred maintenance | `provider_cli` still passes cached targets/environment and original kubeconfig through dynamic Namespace attributes. Resolution happens once; the focused tests pass. A typed command context would make the adapter hand-off explicit. |
+| R3 | Accepted; compatibility gap remains open | `connections.http_client` disables process proxies for every HTTPX client, and configuration exposes no replacement. An offline comparison confirms the factory constructs no proxy transports even with `HTTPS_PROXY` set. Explicit proxy configuration is the recommended follow-up. |
+
+**R1 — repository state has changed.** The review's warning accurately described
+the earlier tree, but the existing baseline now gives subsequent changes a committed
+comparison point. This closes the untracked-work concern; it does not establish
+live acceptance or retroactively verify every line in the snapshot. Earlier
+uncommitted-baseline statements are historical.
+
+**R2 — accept the maintenance recommendation, retain its priority.** The cached
+provider target is reused and is not re-resolved. The issue is the untyped adapter
+contract, plus unnecessary construction of overrides when a target already exists,
+rather than a demonstrated incorrect resource operation. A small typed command
+context is appropriate when these adapters are next changed. It must cover direct
+adapter callers and tests as well as initialization through `main`, and preserve
+resolved replay values and temporary-kubeconfig lifetimes. Rewriting all replay
+builders solely for this review would expand a low-priority change without fixing
+an observed behavior failure. No adapter refactor is claimed here.
+
+**R3 — agree that documentation alone did not justify the behavior change.** Sharing
+the HTTP constructor unintentionally made direct network access a requirement for
+previously proxy-capable HTTPX paths. Networks requiring a corporate proxy can fail
+even when endpoint discovery succeeds. I recommend an explicit, validated proxy
+setting with clear scope and bypass behavior, threaded through the relevant
+connection factories while retaining explicit TLS trust, disabled redirects and
+secret-safe diagnostics. Browser-backed tenant calls use Playwright's transport,
+whereas supplied-token calls use HTTPX; their network settings must be documented
+separately. Do not assume Chrome or Playwright follows shell proxy variables.
+The review also groups `SSL_CERT_FILE` with proxy settings: the current default
+`ssl.create_default_context()` still reads OpenSSL default CA environment settings,
+so disabling HTTPX environment processing does not itself disable those defaults.
+This distinction does not weaken the proxy finding. No evidence establishes that
+every target network is direct-only, so recording that as a user decision would be
+incorrect. Proxy support remains unimplemented; this pass reviews rather than
+changes network behavior.
+
+Validation for this recheck:
+
+- `.venv/bin/pytest tests/unit/test_framework_boundaries.py tests/unit/test_library_access.py -q --tb=short`:
+  **25 passed**.
+- An offline HTTPX construction probe with controlled proxy variables confirmed
+  zero proxy transports from the shared factory and two from an environment-enabled
+  client. It sent no requests and used no real credentials.
+- Repository baseline and clean starting state were verified through git.
+
+The earlier 788-test/86%-coverage result remains the last full-suite result; it was
+not rerun or relabeled as a new execution in this documentation-only review.

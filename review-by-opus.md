@@ -6,7 +6,7 @@
 | Date | 2026-11-08 |
 | Scope | All of `src/`, `tests/`, `docs/`, `README.md`, `AGENTS.md`, `Jenkinsfile`, `pyproject.toml`, `examples/` (working tree; nearly everything is uncommitted) |
 | Method | Read the source and docs, ran the full static/test pipeline, and probed the CLI (`--help`, option rejection) to confirm the UX findings. No live environment was used. |
-| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3. The response log reflects all of them. |
+| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit. The response log reflects all of them. |
 | Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. |
 
 **How to use this document.** Each finding has an ID, evidence (`path:line`), impact
@@ -1138,56 +1138,128 @@ process (R1) and one environment decision (R3), not code structure.
 
 ---
 
+## 13. Fifth pass: the baseline commit and Sol's §12 response (2026-11-09)
+
+### 13.1 Baseline commit
+
+The user committed `3e2d157` ("Intial commit with most of the utilities in place").
+It has 262 files and 33,792 insertions on top of `d963a88`.
+
+| Check | Result |
+| --- | --- |
+| Private paths | Not tracked. `.config/`, `.state/`, `.secrets/`, `.logs/` and `reports/` are matched by `.gitignore` (lines 212–216), and `git ls-files` lists nothing under them. |
+| Secret patterns | `git grep` over `HEAD` found no OpenShift (`sha256~`) tokens, JWTs, private keys, `sk-`/AWS keys, or literal passwords. The only hits are hidden `read -s` prompts in docs and `password_env` references. |
+| Hostnames | Only `*.apps.example.com` placeholders. No real cluster hosts. |
+| Suite at `HEAD` plus the working tree | `pytest tests/unit`: **788 passed** |
+| Uncommitted since the baseline | Only the three review files: `review-by-opus.md`, `review-by-sol.md` and `docs/review-remediation.md` |
+
+**S1 and R1 are closed.** Later changes now get real diffs. As Sol notes, the
+baseline is a snapshot, not a claim that every line in it was reviewed or validated
+live.
+
+### 13.2 Sol's §12 response
+
+| ID | Sol | My verdict |
+| --- | --- | --- |
+| R1/S1 | Closed by `3e2d157` | **Agree,** verified above. |
+| R2 | Accepted, deferred to the next adapter change; it should also cover direct adapter callers, tests, replay values and kubeconfig lifetime | **Agree.** That scope is right and makes the change more precise than my sketch. |
+| R3 | Accepted as an open compatibility gap. Sol does not record a direct-only decision, because nothing shows every target network is direct. | **Agree,** with two corrections to my §12 wording that Sol pointed out (below). |
+
+**Corrections to §12.3 R3 (conceded):**
+
+1. **`SSL_CERT_FILE` still applies.** `ssl.create_default_context()` loads OpenSSL's
+   default verify paths, which consult `SSL_CERT_FILE`/`SSL_CERT_DIR`
+   (`ssl.get_default_verify_paths().openssl_cafile_env == "SSL_CERT_FILE"`).
+   `trust_env=False` only stops HTTPX from applying proxy and `.netrc` settings. CA
+   trust from the environment is unaffected. The finding is about proxies only.
+2. **The browser does not reliably follow shell proxy variables.** I said Chrome login
+   "still follow[s] the process proxy". That is not something to assume: Playwright and
+   Chrome have their own proxy configuration. The R3 recommendation should therefore
+   cover three separately documented network paths:
+   - HTTPX clients (provider, directory, tenant with a supplied token, inference);
+   - `oc` subprocesses, which follow the process environment;
+   - Playwright browser sessions, through the `proxy` launch option.
+
+**R3 recommendation, refined:** add an optional per-environment
+`network.proxy: {url, no_proxy}` (or `proxy-env: NAME` so credentials in proxy URLs
+stay out of the config).
+
+- `connections.http_client(proxy=...)` uses it.
+- `browser_sessions` passes it to Playwright's `launch(proxy=...)`.
+- `oc` keeps the process environment.
+
+Keep `trust_env=False` so a proxy is only used when the environment selects one.
+Redact any credentials in proxy URLs from audit logs. Until this lands, a network
+that requires a proxy is unsupported for the HTTPX paths, and the docs should say so
+plainly.
+
+### 13.3 State after this pass
+
+- **Closed:** S1/R1, plus everything closed in §12, now committed in `3e2d157`. The
+  response log status changes from "uncommitted" to the commit.
+- **Open, accepted by both reviewers:**
+  - R3 (Medium): explicit proxy support.
+  - R2 (Low): typed command context, when the adapters are next touched.
+- **Deferred with triggers:**
+  - A11: a second provisioned resource in a scenario.
+  - A9/T1: versioned product schemas plus credentials.
+  - A12 deployment: provisioning the limited directory-read account.
+
+There are no remaining disagreements between the two reviews. Next step: implement R3
+as its own commit, so it gets the first real diff review on top of the baseline.
+
+---
+
 ## Response log (fix or rebuttal)
 
 Fill in a row when acting on a finding. Use **Status**: `Open` · `Accepted` ·
 `Fixed (commit)` · `Rebutted` · `Deferred`. For a rebuttal, give the reasoning or the
-context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§12.
+context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§13.
 
 | ID | Severity | Status | Owner | Notes / rebuttal |
 | --- | --- | --- | --- | --- |
-| S1 | High | Open — user decision | Sol | See R1 (§12.3): commit a labeled baseline snapshot |
-| A1 | Medium | Fixed (uncommitted) | Sol | Provider, directory and tenant access modules plus pure `load_environment(path, context)`; follow-ups in Q2–Q4 |
+| S1 | High | Closed (3e2d157) | user | Baseline committed; verified in §13.1 |
+| A1 | Medium | Fixed (3e2d157) | Sol | Provider, directory and tenant access modules plus pure `load_environment(path, context)`; follow-ups in Q2–Q4 |
 | A2 | Medium | Fixed (partial) | Sol | Neutral hierarchy/config field metadata; not every remaining generic domain guard has a specialized category. Full rationale in Sol complete reassessment |
-| A3 | High | Fixed (uncommitted) | Sol | `ApiResponse` + `request_raw` on provider/tenant; verified |
-| A4 | High | Fixed (uncommitted) | Sol | Legacy writers moved to `tests/support/`; dead `connect_to_grid` CLI branch removed (verified) |
+| A3 | High | Fixed (3e2d157) | Sol | `ApiResponse` + `request_raw` on provider/tenant; verified |
+| A4 | High | Fixed (3e2d157) | Sol | Legacy writers moved to `tests/support/`; dead `connect_to_grid` CLI branch removed (verified) |
 | A5 | Medium | Rebutted — accepted | Sol | Live browser per identity is a user decision; idle and lease bounds added and verified |
-| A6 | Medium | Fixed (uncommitted) | Sol | `cli.py` 1,122 → 270 lines via Q5; replay/consent stay resource-specific (accepted) |
-| A7 | Medium | Fixed (uncommitted) | Sol | Shared policy/example plus connection-scoped library activation and immutable snapshots; P1 regressions added |
+| A6 | Medium | Fixed (3e2d157) | Sol | `cli.py` 1,122 → 270 lines via Q5; replay/consent stay resource-specific (accepted) |
+| A7 | Medium | Fixed (3e2d157) | Sol | Shared policy/example plus connection-scoped library activation and immutable snapshots; P1 regressions added |
 | A8 | Medium | Rebutted — accepted | Sol | Raw clients cover negative probes; blanket `--validate=false` withdrawn |
 | A9 | Medium | Fixed (partial) | Sol | Frozen provider/directory targets, typed tenant mapping and subscription views; native CPA documents await versioned schemas |
 | A10 | Low | Rebutted — accepted | Sol | Protocols differ; generic paginator withdrawn |
 | A11 | Medium | Deferred | Sol | Smoke key isolation implemented; shared AG_RUN_ID marker/receipt migration remains unimplemented. Trigger and full rationale in Sol complete reassessment |
 | A12 | Medium | Fixed in code; deployment pending | Sol | Read path requires `AI_GRID_DIRECTORY_READ_TOKEN`/explicit ref, refuses admin fallback; limited account still to be provisioned |
-| B1 | High | Fixed (uncommitted) | Sol | Verified via `--help` |
-| B2 | Medium | Fixed (uncommitted) | Sol | Verified via `--help` |
-| B3 | High | Fixed (uncommitted) | Sol | Neutral message + `--debug`/`AG_DEBUG=1` |
-| B4 | Medium | Fixed (uncommitted) | Sol |  |
-| B5 | Medium | Fixed (uncommitted) | Sol |  |
-| B6 | Low | Fixed (uncommitted) | Sol | `private_files.locked_file` uses flock |
-| B7 | Low | Fixed (uncommitted) | Sol | No production control-flow assertions remain; explicit broker/browser errors |
+| B1 | High | Fixed (3e2d157) | Sol | Verified via `--help` |
+| B2 | Medium | Fixed (3e2d157) | Sol | Verified via `--help` |
+| B3 | High | Fixed (3e2d157) | Sol | Neutral message + `--debug`/`AG_DEBUG=1` |
+| B4 | Medium | Fixed (3e2d157) | Sol |  |
+| B5 | Medium | Fixed (3e2d157) | Sol |  |
+| B6 | Low | Fixed (3e2d157) | Sol | `private_files.locked_file` uses flock |
+| B7 | Low | Fixed (3e2d157) | Sol | No production control-flow assertions remain; explicit broker/browser errors |
 | B8 | Medium | Fixed (partial) — accepted | Sol | `-o` honored; `-o name`/`yaml` suggested later (Low) |
 | T1 | High | Deferred | Sol | API/UI smoke and opt-in Jenkins stages implemented; versioned schemas and successful live execution still pending |
-| T2 | Medium | Fixed (uncommitted) | Sol | Shared fakes/conftest and pinned importlib mode; see latest Sol validation snapshot |
+| T2 | Medium | Fixed (3e2d157) | Sol | Shared fakes/conftest and pinned importlib mode; see latest Sol validation snapshot |
 | T3 | Medium | Fixed (partial) — accepted | Sol |  |
 | T4 | Medium | Fixed (partial) — accepted | Sol | Follows A4 |
-| T5 | Low | Fixed (uncommitted) | Sol | pytest-cov + pytest-timeout (600 s), coverage XML in Jenkins; scoped teardown instead of global logout (accepted) |
+| T5 | Low | Fixed (3e2d157) | Sol | pytest-cov + pytest-timeout (600 s), coverage XML in Jenkins; scoped teardown instead of global logout (accepted) |
 | D1 | Medium | Rebutted — accepted | Sol | User asked for the full README walkthrough |
-| D2 | Low | Fixed (uncommitted) | Sol | `docs/adr/` |
-| D3 | Low | Fixed (uncommitted) | Sol | Markdown templates plus parser-derived reference; generated pages refreshed and checked |
+| D2 | Low | Fixed (3e2d157) | Sol | `docs/adr/` |
+| D3 | Low | Fixed (3e2d157) | Sol | Markdown templates plus parser-derived reference; generated pages refreshed and checked |
 | D4 | Low | Fixed (partial) — accepted | Sol |  |
 | D5 | Low | Rebutted — accepted | Sol | User asked for decisions in AGENTS.md |
-| P1 | Medium | Fixed (uncommitted) | Sol | Factories scope `environment.protected`; covered by `test_library_access.py` |
-| Q1 | Medium | Fixed (uncommitted) | Sol | `connections.py`; TLS/client only there. See R3 for the proxy side effect |
-| Q2 | Medium | Fixed (uncommitted) | Sol | `ProviderTarget`/`DirectoryTarget`, `TenantTarget` TypedDict; `(client, warnings)` kept (conceded) |
-| Q3 | Medium | Fixed (uncommitted) | Sol | Config-field errors with `field=`; CLI-mode switches removed; resolver `ExitStack` kept for kubeconfig lifetime (conceded) |
-| Q4 | Medium | Fixed (uncommitted) | Sol | Single resolution with cached target; residue in R2 |
-| Q5 | Medium | Fixed (uncommitted) | Sol | `cli_support`/`realm_cli`/`directory_cli`; AST layering test |
-| Q6 | Low-Medium | Fixed (uncommitted) | Sol | `rendering.table` + `TenantAPI.subscription_views()`; mutation summaries stay specific (accepted) |
-| Q7 | Low-Medium | Fixed (uncommitted) | Sol | `private_files.py` + `AG_STATE_DIR`/`secrets_root`; default unchanged for compatibility (accepted) |
-| Q8 | Low | Fixed (uncommitted) | Sol | `inference.build_chat_request` shared |
-| Q9 | Low | Fixed (uncommitted) | Sol | `cluster_discovery.py` |
-| Q10 | Low | Fixed (uncommitted) | Sol | Accepted restraint |
-| R1 | High | Open — user decision | | Same as S1: labeled baseline commit |
-| R2 | Low | Open | | Implicit `args.provider_target`/`original_kubeconfig` hand-off; typed `CommandContext` when next touched |
-| R3 | Medium | Open — user decision | | `trust_env=False` everywhere: add explicit `proxy:` config or record no-proxy decision |
+| P1 | Medium | Fixed (3e2d157) | Sol | Factories scope `environment.protected`; covered by `test_library_access.py` |
+| Q1 | Medium | Fixed (3e2d157) | Sol | `connections.py`; TLS/client only there. See R3 for the proxy side effect |
+| Q2 | Medium | Fixed (3e2d157) | Sol | `ProviderTarget`/`DirectoryTarget`, `TenantTarget` TypedDict; `(client, warnings)` kept (conceded) |
+| Q3 | Medium | Fixed (3e2d157) | Sol | Config-field errors with `field=`; CLI-mode switches removed; resolver `ExitStack` kept for kubeconfig lifetime (conceded) |
+| Q4 | Medium | Fixed (3e2d157) | Sol | Single resolution with cached target; residue in R2 |
+| Q5 | Medium | Fixed (3e2d157) | Sol | `cli_support`/`realm_cli`/`directory_cli`; AST layering test |
+| Q6 | Low-Medium | Fixed (3e2d157) | Sol | `rendering.table` + `TenantAPI.subscription_views()`; mutation summaries stay specific (accepted) |
+| Q7 | Low-Medium | Fixed (3e2d157) | Sol | `private_files.py` + `AG_STATE_DIR`/`secrets_root`; default unchanged for compatibility (accepted) |
+| Q8 | Low | Fixed (3e2d157) | Sol | `inference.build_chat_request` shared |
+| Q9 | Low | Fixed (3e2d157) | Sol | `cluster_discovery.py` |
+| Q10 | Low | Fixed (3e2d157) | Sol | Accepted restraint |
+| R1 | High | Closed (3e2d157) | user | Baseline committed; no private paths or secrets tracked (§13.1) |
+| R2 | Low | Accepted — deferred maintenance | Sol | Typed command context when adapters are next touched; no current behavior failure demonstrated |
+| R3 | Medium | Accepted — open | Sol | Explicit proxy config for HTTPX + Playwright; `SSL_CERT_FILE` still honored and browser proxy not assumed (§13.2 corrections) |

@@ -44,8 +44,8 @@ acceptance result is claimed.
 
 Outstanding work remains explicit:
 
-- **S1:** establish a reviewable repository baseline without bulk-committing the
-  pre-existing untracked tree as part of this refactor.
+- **S1/R1 is now closed:** existing commit `3e2d157` establishes the baseline.
+  The working tree was clean at the start of the fourth-pass recheck.
 - **A11:** design and migrate general opt-in run ownership across utility receipts;
   current smoke isolation does not implement a global `AG_RUN_ID` contract.
 - **A9/T1:** obtain authoritative deployed-version API schemas and validate against
@@ -56,3 +56,8 @@ Outstanding work remains explicit:
 
 Intentional alternatives and declined suggestions are fully explained in
 [the complete assessment](../review-by-sol.md#complete-reassessment-including-opus-section-11-2026-11-09).
+
+The [fourth-pass response](../review-by-sol.md#recheck-of-opus-fourth-pass-section-12-2026-11-09)
+also accepts **R2**, typed CLI command-state cleanup when the adapters are next
+touched, and **R3**, explicit proxy support. R3 remains an open compatibility gap;
+documenting the direct-only HTTPX policy did not make it a user requirement.
