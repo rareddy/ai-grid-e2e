@@ -94,12 +94,12 @@ def parser() -> argparse.ArgumentParser:
     models = resources.add_parser(
         "models", aliases=["model"], help="List models in the selected scope"
     )
-    models.set_defaults(kind="tenant-models")
+    models.set_defaults(kind="tenant-models", resource="model")
     model_list_arguments(models)
     subscriptions = resources.add_parser(
         "subscriptions", aliases=["subscription"], help="List subscriptions in the selected scope"
     )
-    subscriptions.set_defaults(kind="tenant-subscriptions")
+    subscriptions.set_defaults(kind="tenant-subscriptions", resource="subscription")
     subscription_list_arguments(subscriptions)
 
     catalog_arguments(models)
@@ -107,7 +107,7 @@ def parser() -> argparse.ArgumentParser:
     organizations = resources.add_parser(
         "organizations", aliases=["organization"], help="List organizations as cloud provider admin"
     )
-    organizations.set_defaults(kind="provider-organizations")
+    organizations.set_defaults(kind="provider-organizations", resource="organization")
 
     provider_arguments(organizations)
     next(

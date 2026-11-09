@@ -1,16 +1,16 @@
 """Model deployment planning and verified Git catalog creation."""
 
 import re
-import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.ownership import Annotation, OwnershipMarker, require_owned
 from ai_grid_e2e.provider import Provider
 
-MODEL_OWNER = "ag-owner"
+MODEL_MARKER = OwnershipMarker("model", Annotation("ag-owner"))
 
 
 def quantity(value: str) -> Decimal:
@@ -196,7 +196,7 @@ def contains(actual: Any, expected: Any) -> bool:
 def apply_model(provider: Provider, options: ModelOptions) -> dict[str, Any]:
     plan = plan_model(provider, options)
     desired = options.desired()
-    desired["metadata"]["annotations"] = {MODEL_OWNER: "ag-model:" + uuid.uuid4().hex}
+    MODEL_MARKER.stamp(desired)
     provider.call("Models", "Create", {"object": desired})
     response = provider.call("Models", "Get", {"id": options.name})
     if not response or not contains(response.get("object"), desired):
@@ -234,14 +234,9 @@ def plan_undeploy(
     if not isinstance(obj, dict) or obj.get("id") != name:
         raise AgError("Unexpected model identity in provider response; refusing undeploy.")
     metadata = obj.get("metadata", {})
-    owner = metadata.get("annotations", {}).get(MODEL_OWNER, "")
-    if not isinstance(owner, str) or not re.fullmatch(r"ag-model:[0-9a-f]{32}", owner):
-        if not allow_unmanaged:
-            raise AgError(
-                "Model has no utility ownership marker; refusing undeploy. "
-                "Set allow_unmanaged only after reviewing this exact model."
-            )
-        summary["warnings"].append("Explicit allow_unmanaged permits removing this model.")
+    summary["warnings"].extend(
+        require_owned(MODEL_MARKER.owns(obj), "model", allow_unmanaged=allow_unmanaged)
+    )
     version = metadata.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
         raise AgError("Model has no valid catalog version; refusing unlocked deletion.")

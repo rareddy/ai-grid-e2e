@@ -12,68 +12,13 @@ import yaml
 
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.configuration import add_common_arguments
-from ai_grid_e2e.errors import ValidationError
+from ai_grid_e2e.errors import ContractError, ValidationError
+from ai_grid_e2e.resource_kinds import DOCUMENT_VERBS, KINDS, ResourceKind, by_kind
 
 API_VERSION = "ai-grid.io/v1alpha1"
 MAX_DOCUMENT = 1024 * 1024
-# Document fields describe resources; execution, credentials and confirmations stay in flags.
-FIELDS: dict[str, dict[str, str]] = {
-    "Realm": {},
-    "Group": {},
-    "User": {
-        "email": "email",
-        "firstName": "first_name",
-        "lastName": "last_name",
-        "groups": "group",
-        "roles": "role",
-        "organization": "organization_alias",
-        "passwordEnv": "password_env",
-        "permanentPassword": "permanent_password",
-        "verifyTestEmail": "verify_test_email",
-    },
-    "Organization": {
-        "domains": "domain",
-        "realm": "realm",
-        "issuer": "issuer",
-        "brokerClientId": "broker_client_id",
-        "clientSecretName": "client_secret_name",
-    },
-    "Subscription": {
-        "realm": "realm",
-        "groups": "group",
-        "models": "model",
-        "tokenLimit": "token_limit",
-        "window": "window",
-        "unlimited": "unlimited",
-        "priority": "priority",
-        "description": "description",
-    },
-    "Model": {
-        "uri": "uri",
-        "targetClusters": "target_cluster",
-        "replicas": "replicas",
-        "baseRefs": "base_ref",
-        "runtime": "runtime",
-        "image": "image",
-        "requests": "request",
-        "limits": "limit",
-    },
-    "APIKey": {
-        "subscription": "subscription",
-        "expiresIn": "expires_in",
-        "description": "description",
-    },
-    "Cluster": {},
-}
-RESOURCE_NAMES = {kind: kind.lower() for kind in FIELDS} | {"APIKey": "api-key"}
-VERBS = {
-    "create": {"Realm", "Group", "User", "Organization", "Subscription", "APIKey"},
-    "remove": {"Realm", "Group", "User", "Organization", "Subscription", "APIKey"},
-    "deploy": {"Model"},
-    "undeploy": {"Model"},
-    "get": set(FIELDS),
-    "patch": {"Model", "Subscription", "Organization", "Cluster", "User"},
-}
+# Document fields come from resource_kinds; execution, credentials and confirmations stay in flags.
+RESOURCE_NAMES = {k.kind: k.name for k in KINDS}
 
 
 @dataclass(frozen=True)
@@ -119,36 +64,44 @@ def read_resource(filename: str) -> Resource:
         raise ValidationError(
             "Use a resource document with apiVersion, kind, metadata and optional spec."
         )
-    if (
-        value.get("apiVersion") != API_VERSION
-        or not isinstance(value.get("kind"), str)
-        or value["kind"] not in FIELDS
-    ):
+    name = value.get("kind")
+    kind = by_kind(name) if isinstance(name, str) else None
+    if value.get("apiVersion") != API_VERSION or kind is None:
         raise ValidationError(
             "Unsupported resource apiVersion or kind; see the resource-file guide."
         )
-    kind = value["kind"]
     metadata, spec = value.get("metadata"), value.get("spec", {})
-    allowed_metadata = (
-        {"name"}
-        | ({"realm"} if kind in ("User", "Group") else set())
-        | ({"organization"} if kind == "Subscription" else set())
-    )
     if (
         not isinstance(metadata, dict)
-        or set(metadata) - allowed_metadata
+        or set(metadata) - {"name", *kind.metadata}
         or any(not isinstance(v, str) or not v.strip() for v in metadata.values())
         or not metadata.get("name")
         or not isinstance(spec, dict)
-        or set(spec) - FIELDS[kind].keys()
+        or set(spec) - kind.spec.keys()
     ):
         raise ValidationError(
             "Invalid metadata/spec fields; connection and execution options belong in flags."
         )
-    if kind in ("User", "Group") and not metadata.get("realm"):
-        raise ValidationError("User/Group resources require metadata.realm.")
-    event("resource_file_loaded", sha256=hashlib.sha256(raw.encode()).hexdigest(), kind=kind)
-    return Resource(kind, metadata["name"], metadata, spec)
+    resource = Resource(kind.kind, metadata["name"], metadata, spec)
+    require_fields(kind, resource, "*")
+    event("resource_file_loaded", sha256=hashlib.sha256(raw.encode()).hexdigest(), kind=kind.kind)
+    return resource
+
+
+def require_fields(kind: ResourceKind, resource: Resource, verb: str) -> None:
+    """Fail before any connection when a document lacks this verb's required fields."""
+    paths = kind.requires.get(verb, ())
+    sections = {"metadata": resource.metadata, "spec": resource.spec}
+    missing = [
+        path
+        for path in paths
+        if sections[path.partition(".")[0]].get(path.partition(".")[2]) in (None, "", [])
+    ]
+    if missing:
+        subject = (
+            f"{kind.kind} documents require" if verb == "*" else f"{kind.kind} {verb} requires"
+        )
+        raise ValidationError(f"{subject} {' and '.join(missing)}.")
 
 
 def add_arguments(root: argparse.ArgumentParser, path: tuple[str, ...] = ()) -> None:
@@ -157,11 +110,11 @@ def add_arguments(root: argparse.ArgumentParser, path: tuple[str, ...] = ()) -> 
         add_common_arguments(root, "debug", "verbose")
     if (
         path
-        and path[0] in VERBS
+        and path[0] in DOCUMENT_VERBS
         and (
             len(path) == 1
-            or path[1] in {RESOURCE_NAMES[k] for k in VERBS[path[0]]}
-            or (path[0] == "get" and path[1].removesuffix("s") in RESOURCE_NAMES.values())
+            or path[1] in {k.name for k in KINDS if path[0] in k.verbs}
+            or (path[0] == "get" and path[1] in {k.plural for k in KINDS})
         )
     ):
         root.add_argument(
@@ -189,14 +142,17 @@ def document_arguments(root: argparse.ArgumentParser, argv: list[str]) -> list[s
             found.append((i, 1, word[2:]))
     if not found or any(word in ("-h", "--help") for word in argv):
         return argv
-    if len(found) != 1 or not argv or argv[0] not in VERBS:
+    if len(found) != 1 or not argv or argv[0] not in DOCUMENT_VERBS:
         raise ValidationError(
             "Use one resource file with create, remove, deploy, undeploy, get or patch."
         )
     index, count, filename = found[0]
     resource = read_resource(filename)
-    verb, kind = argv[0], RESOURCE_NAMES[resource.kind]
-    if resource.kind not in VERBS[verb]:
+    descriptor = by_kind(resource.kind)
+    if descriptor is None:
+        raise ContractError("Resource document kind has no descriptor.")
+    verb, kind = argv[0], descriptor.name
+    if verb not in descriptor.verbs:
         raise ValidationError(
             "This verb does not support the document kind; models use deploy/undeploy."
         )
@@ -251,25 +207,17 @@ def document_arguments(root: argparse.ArgumentParser, argv: list[str]) -> list[s
     for field in ("realm", "organization"):
         if field in resource.metadata:
             values[field] = resource.metadata[field]
+    require_fields(descriptor, resource, verb)
     creating = verb in ("create", "deploy")
     if creating:
-        values.update({FIELDS[resource.kind][key]: value for key, value in resource.spec.items()})
-        if resource.kind == "User" and resource.spec.get("groups") == []:
-            values.pop("group")
-            values["no_groups"] = True
-        if resource.kind == "Subscription" and not values.get("organization"):
-            raise ValidationError("Subscription creation requires metadata.organization.")
-        if resource.kind == "Subscription" and (not values.get("group") or not values.get("model")):
-            raise ValidationError("Subscription creation requires spec.groups and spec.models.")
-        if resource.kind == "Model" and (not values.get("uri") or not values.get("target_cluster")):
-            raise ValidationError("Model deployment requires spec.uri and spec.targetClusters.")
-        if resource.kind == "APIKey" and not values.get("subscription"):
-            raise ValidationError("APIKey creation requires spec.subscription.")
+        values.update({descriptor.spec[key]: value for key, value in resource.spec.items()})
+        for key, flag in descriptor.empty_lists.items():
+            if resource.spec.get(key) == []:
+                values.pop(descriptor.spec[key])
+                values[flag] = True
     # Removal needs organization scope; reads/patches identify subscriptions by exact ID/name.
     if verb != "remove" and not creating:
         values.pop("organization", None)
-    if verb == "remove" and resource.kind == "Subscription" and not values.get("organization"):
-        raise ValidationError("Subscription removal requires metadata.organization.")
     actions = {a.dest: a for a in command._actions}
     for name, value in values.items():
         action = actions[name]

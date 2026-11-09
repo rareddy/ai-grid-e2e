@@ -7,8 +7,8 @@ from typing import Any
 import httpx
 
 from ai_grid_e2e.keycloak.realm import mapper_specs, profile_update
-from ai_grid_e2e.keycloak.users import USER_OWNER
-from ai_grid_e2e.subscriptions import SUBSCRIPTION_OWNER
+from ai_grid_e2e.keycloak.users import USER_MARKER
+from ai_grid_e2e.subscriptions import SUBSCRIPTION_MARKER
 
 BASE = "https://keycloak.test/auth"
 COMPANY = "/admin/realms/qe-example"
@@ -272,7 +272,7 @@ class UserServer(Server):
                 }
                 body["attributes"] = {k: v for k, v in body["attributes"].items() if k in names}
                 if self.drop_owner:
-                    body["attributes"].pop(USER_OWNER, None)
+                    body["attributes"].pop(USER_MARKER.key, None)
                 self.data[path].append(body)
                 self.data[path + "/" + body["id"]] = body
                 return httpx.Response(201)
@@ -356,7 +356,7 @@ class ProviderServer:
                 )
                 obj["metadata"]["version"] = 1
                 if self.drop_owner:
-                    obj["metadata"]["annotations"].pop(SUBSCRIPTION_OWNER, None)
+                    obj["metadata"]["annotations"].pop(SUBSCRIPTION_MARKER.key, None)
                 for ref in obj["spec"]["modelRefs"]:
                     ref["modelId"] = ref["name"]
                     ref["namespace"] = "models-as-a-service"

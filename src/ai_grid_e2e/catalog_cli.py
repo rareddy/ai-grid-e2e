@@ -12,6 +12,7 @@ from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 from ai_grid_e2e.provider_resources import catalog_items as catalog_items
 from ai_grid_e2e.rendering import table
+from ai_grid_e2e.resource_kinds import by_name, by_service
 
 PROVIDER_OPTIONS = (
     "context",
@@ -83,8 +84,7 @@ def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> Non
         print(json.dumps(items, indent=2))
         return
     if not items:
-        label = "organizations" if service == "Tenants" else service.lower()
-        print(f"No {label} in the provider catalog.")
+        print(f"No {by_service(service).plural} in the provider catalog.")
         return
     rows: list[tuple[str, ...]] = [
         ("MODEL", "PHASE", "ARTIFACT")
@@ -136,16 +136,12 @@ def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> Non
 def provider_catalog_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     resolve_provider_target(args)
-    service = {
-        "tenant-models": "Models",
-        "tenant-subscriptions": "Subscriptions",
-        "provider-organizations": "Tenants",
-    }[args.kind]
-    resource = "organizations" if service == "Tenants" else service.lower()
+    kind = by_name(args.resource)
+    service = kind.service or ""
     with provider_connection(args) as provider:
         items = catalog_items(provider, service, args.name)
-        exact = items[0]["id"] if service == "Tenants" and args.name is not None else args.name
-        resolved = ["get", resource] + ([exact] if exact is not None else [])
+        exact = items[0]["id"] if kind.named_lookup and args.name is not None else args.name
+        resolved = ["get", kind.plural] + ([exact] if exact is not None else [])
         resolved += ["--as", "provider"]
         if args.environment.exists():
             resolved += ["--environment", str(args.environment.resolve())]

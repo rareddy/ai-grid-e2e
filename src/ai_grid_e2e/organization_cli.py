@@ -12,14 +12,11 @@ from ai_grid_e2e.configuration import section_settings
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.organizations import (
-    OrganizationInventory as OrganizationInventory,
-)
-from ai_grid_e2e.organizations import (
     OrganizationOptions,
     apply_organization,
     identity_provider,
+    organization_receipts,
     plan_organization,
-    validate_organization_name,
 )
 from ai_grid_e2e.organizations import (
     organization_dependencies as organization_dependencies,
@@ -27,6 +24,7 @@ from ai_grid_e2e.organizations import (
 from ai_grid_e2e.private_files import state_root
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 from ai_grid_e2e.resource_cli import provider_arguments
+from ai_grid_e2e.resource_kinds import validate_organization_name
 
 
 def organization_arguments(command: argparse.ArgumentParser, *, creating: bool) -> None:
@@ -139,7 +137,7 @@ def organization_command(args: argparse.Namespace) -> None:
         desired.get("spec", {}).get("identityProvider") if creating else None,
     )
     with provider_connection(args) as provider:
-        inventory = OrganizationInventory(args.state_dir, provider.base)
+        inventory = organization_receipts(args.state_dir, provider.base)
         plan = plan_organization(
             provider,
             inventory,

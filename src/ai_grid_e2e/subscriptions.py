@@ -1,15 +1,15 @@
 """Organization-scoped subscription catalog provisioning through the provider API."""
 
 import re
-import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.ownership import Annotation, OwnershipMarker, require_owned
 from ai_grid_e2e.provider import Provider
 
-SUBSCRIPTION_OWNER = "ag-owner"
+SUBSCRIPTION_MARKER = OwnershipMarker("subscription", Annotation("ag-owner"))
 DNS_NAME = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
 
@@ -230,16 +230,13 @@ def plan_subscription(
     if removing:
         if not existing:
             return plan
-        marker = existing.get("metadata", {}).get("annotations", {}).get(SUBSCRIPTION_OWNER, "")
-        if not isinstance(marker, str) or not re.fullmatch(r"ag-subscription:[0-9a-f]{32}", marker):
-            if not allow_unmanaged:
-                raise AgError(
-                    "Subscription has no utility ownership marker; "
-                    "review the allow_unmanaged setting."
-                )
-            plan.warnings.append(
-                "Unmanaged subscription: this utility cannot establish its creator."
+        plan.warnings.extend(
+            require_owned(
+                SUBSCRIPTION_MARKER.owns(existing),
+                "subscription",
+                allow_unmanaged=allow_unmanaged,
             )
+        )
         version = existing.get("metadata", {}).get("version")
         if not isinstance(version, int) or version < 1:
             raise AgError(
@@ -303,16 +300,11 @@ def apply_subscription(provider: Provider, options: SubscriptionOptions) -> dict
     if not plan.actions:
         return {"status": "unchanged", **plan.summary()}
     desired = plan.state["desired"]
-    marker = "ag-subscription:" + uuid.uuid4().hex
-    desired["metadata"]["annotations"][SUBSCRIPTION_OWNER] = marker
+    marker = SUBSCRIPTION_MARKER.stamp(desired)
     provider.call("Subscriptions", "Create", {"object": desired})
     verified = plan_subscription(provider, options)
     existing = verified.state["existing"]
-    if (
-        verified.actions
-        or not existing
-        or existing.get("metadata", {}).get("annotations", {}).get(SUBSCRIPTION_OWNER) != marker
-    ):
+    if verified.actions or not existing or SUBSCRIPTION_MARKER.token(existing) != marker:
         raise AgError(
             "Subscription creation did not converge in the catalog; inspect before retrying."
         )

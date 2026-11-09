@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from ai_grid_e2e import api_key_cli, connections, tenant_auth
-from ai_grid_e2e.api_keys import KeyInventory, TenantAPI, mint
+from ai_grid_e2e.api_keys import TenantAPI, key_receipts, mint
 from ai_grid_e2e.audit import Audit, active, safe_argv
 from ai_grid_e2e.cli import parser, run
 from ai_grid_e2e.environment import Environment
@@ -276,7 +276,7 @@ def test_secret_file_collision_stops_before_mint(monkeypatch, tmp_path, tenant):
 
 def test_secret_and_inventory_survive_failed_readback(tmp_path, tenant, monkeypatch):
     api, state = tenant
-    inventory = KeyInventory(api, tmp_path / "state")
+    inventory = key_receipts(api, tmp_path / "state")
     monkeypatch.setattr(api, "key", Mock(side_effect=KeycloakError("Readback unavailable")))
     output = tmp_path / "private/key"
     with pytest.raises(KeycloakError, match="Readback unavailable"):
@@ -551,7 +551,7 @@ def test_mint_failure_is_not_retried_and_retains_reserved_file(tmp_path):
     http.request.side_effect = httpx.ReadTimeout("server may have created key " + KEY_SECRET)
     api = TenantAPI(http, ORIGIN)
     api.identity = {"sub": "alice"}
-    inventory = KeyInventory(api, tmp_path / "state")
+    inventory = key_receipts(api, tmp_path / "state")
     output = tmp_path / "private/key"
     with pytest.raises(KeycloakError, match="may have completed") as error:
         mint(api, inventory, {"name": "qe-key", "subscription": SUB}, output)
@@ -564,8 +564,8 @@ def test_changed_owner_metadata_prevents_revocation(tmp_path, tenant):
     from ai_grid_e2e.api_keys import revoke
 
     api, state = tenant
-    inventory = KeyInventory(api, tmp_path / "state")
-    inventory.save(KEY)
+    inventory = key_receipts(api, tmp_path / "state")
+    inventory.record(KEY)
     state["keys"] = [{**KEY, "username": "bob"}]
     with pytest.raises(KeycloakError, match="ownership"):
         revoke(api, inventory, KEY)
@@ -576,8 +576,8 @@ def test_revocation_requires_positive_status_readback(tmp_path, tenant, monkeypa
     from ai_grid_e2e.api_keys import revoke
 
     api, state = tenant
-    inventory = KeyInventory(api, tmp_path / "state")
-    inventory.save(KEY)
+    inventory = key_receipts(api, tmp_path / "state")
+    inventory.record(KEY)
     state["keys"] = [KEY.copy()]
     monkeypatch.setattr(api, "key", Mock(side_effect=[KEY.copy(), None]))
     with pytest.raises(KeycloakError, match="not confirmed"):

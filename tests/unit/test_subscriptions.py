@@ -18,7 +18,7 @@ from ai_grid_e2e.keycloak.subscription_groups import discover_subscription_group
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.provider import Provider
 from ai_grid_e2e.subscriptions import (
-    SUBSCRIPTION_OWNER,
+    SUBSCRIPTION_MARKER,
     SubscriptionOptions,
     apply_subscription,
     organization_context,
@@ -114,7 +114,7 @@ def test_create_reuse_and_remove_pair_with_version_lock(catalog):
     result = apply_subscription(provider, options())
     assert result["status"] == "saved"
     assert backend.subscriptions["qe-standard"]["metadata"]["annotations"][
-        SUBSCRIPTION_OWNER
+        SUBSCRIPTION_MARKER.key
     ].startswith("ag-subscription:")
     assert backend.policies["qe-standard-policy"]["subjectGroups"] == [ORG + "/research"]
     writes = list(backend.writes)
@@ -163,7 +163,7 @@ def test_removal_never_crosses_organization_even_with_allow_unmanaged(catalog):
 def test_reused_subscription_is_not_claimed_and_needs_unmanaged_removal(catalog):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    del backend.subscriptions["qe-standard"]["metadata"]["annotations"][SUBSCRIPTION_OWNER]
+    del backend.subscriptions["qe-standard"]["metadata"]["annotations"][SUBSCRIPTION_MARKER.key]
     backend.writes.clear()
     assert apply_subscription(provider, options())["status"] == "unchanged"
     assert not backend.writes

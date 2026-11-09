@@ -108,15 +108,15 @@ def test_cpa_create_preview_reuse_and_confirmed_versioned_removal(cpa, capsys):
 
 def test_direct_python_organization_lifecycle_uses_same_receipts_and_guards(cpa, tmp_path):
     from ai_grid_e2e.organizations import (
-        OrganizationInventory,
         OrganizationOptions,
         apply_organization,
+        organization_receipts,
         plan_organization,
     )
     from ai_grid_e2e.provider_access import ProviderOverrides, open_provider
 
     with open_provider(None, ProviderOverrides(url=URL)) as provider:
-        inventory = OrganizationInventory(tmp_path / "owned", provider.base)
+        inventory = organization_receipts(tmp_path / "owned", provider.base)
         options = OrganizationOptions("qe-library", ("company.test",))
         assert plan_organization(provider, inventory, options).summary["status"] == "preview"
         assert not cpa["writes"]

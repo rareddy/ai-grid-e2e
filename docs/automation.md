@@ -193,16 +193,16 @@ provider, directory and cluster-login callers always verify.
 
 ```python
 from ai_grid_e2e.organizations import (
-    OrganizationInventory,
     OrganizationOptions,
     apply_organization,
+    organization_receipts,
     plan_organization,
 )
 from ai_grid_e2e.private_files import state_root
 from ai_grid_e2e.provider_resources import patch_resource
 
 with open_provider(environment) as provider:
-    inventory = OrganizationInventory(state_root() / "organizations", provider.base)
+    inventory = organization_receipts(state_root() / "organizations", provider.base)
     options = OrganizationOptions("acme-corp", ("acme.corp",))
     preview = plan_organization(provider, inventory, options)
     # Explicit execution; broker clients/Secrets remain preconfigured prerequisites.

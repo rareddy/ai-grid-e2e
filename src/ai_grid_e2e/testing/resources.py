@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 
-from ai_grid_e2e.api_keys import KeyInventory, mint, revoke
+from ai_grid_e2e.api_keys import key_receipts, mint, revoke
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.connections import http_client, tls_context
 from ai_grid_e2e.errors import AgError, HttpStatusError
@@ -52,7 +52,7 @@ class OwnedTestKey:
             self.secret_file.parent,
         ):
             private_directory(directory)
-        self.inventory = KeyInventory(api, self.directory / "api-keys")
+        self.inventory = key_receipts(api, self.directory / "api-keys")
         self.attempted = False
         self.before_ids: set[str] = set()
         self.receipt: dict[str, Any] = {
@@ -90,7 +90,7 @@ class OwnedTestKey:
     def record_created(self, key_id: str) -> None:
         if not isinstance(key_id, str) or not key_id or key_id in self.before_ids:
             raise AgError("Creation did not return a new key ID.")
-        self.inventory.save({"id": key_id, "name": self.name, "subscription": self.subscription})
+        self.inventory.record({"id": key_id, "name": self.name, "subscription": self.subscription})
         self.receipt.update(status="created", key_id=key_id)
         self.save_receipt()
 

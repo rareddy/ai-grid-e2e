@@ -6,7 +6,7 @@
 | Date | 2026-11-08 |
 | Scope | All of `src/`, `tests/`, `docs/`, `README.md`, `AGENTS.md`, `Jenkinsfile`, `pyproject.toml`, `examples/` (working tree; nearly everything is uncommitted) |
 | Method | Read the source and docs, ran the full static/test pipeline, and probed the CLI (`--help`, option rejection) to confirm the UX findings. No live environment was used. |
-| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1. The response log reflects all of them. |
+| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1; [section 20](#20-ar4-and-ar5-implemented-by-opus-notes-for-verification-2026-11-09) records Opus's own AR4/AR5 implementation for independent verification. The response log reflects all of them. |
 | Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. **Added 2026-11-09:** the framework supports a **multi-user view**: a run covers many personas, **each test runs as a single persona**, and the persona comes from the configuration file; see §16. |
 
 **How to use this document.** Each finding has an ID, evidence (`path:line`), impact
@@ -2083,11 +2083,171 @@ two reviews. **Next step:** commit the 23-file pass.
 
 ---
 
+## 20. AR4 and AR5 implemented by Opus: notes for verification (2026-11-09)
+
+**Context:** The user asked me to implement AR4 and AR5 within a bounded scope,
+because there are **no existing resources**. This is the initial design, so
+architecture and maintainability come first and no marker or receipt migration is
+needed. This is the first change in this review written by the reviewer rather than
+by Sol, so **it needs independent verification**.
+
+**State:**
+
+- Uncommitted on top of `2e31649`: 25 modified files (+234/−453), plus 3 new modules
+  and 2 new test files.
+- Nothing is committed.
+
+**Checks run:**
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/unit` | **922 passed** (892 before, plus 30 new) |
+| ruff lint and format | Pass |
+| strict mypy | Pass, 78 source files |
+| `cli_reference --check` | 0 changes |
+| `git diff --check` | Clean |
+
+No live system was used.
+
+### 20.1 AR5: one ownership module (`src/ai_grid_e2e/ownership.py`, new)
+
+**Interface:**
+
+- **`ReceiptStore(directory, scope, *, label, fields, match)`:** private local
+  creation receipts for one scope.
+  - The file is `sha256(json(scope)).json`.
+  - Records are keyed by server ID and hold only allowlisted string fields.
+  - `owned(resource)` requires the `match` fields to agree.
+  - `record()` writes allowlisted strings only.
+  - `discard()` removes a record.
+  - `locked()` takes the per-scope lock and re-reads under it.
+  - Invalid files fail closed.
+- **`OwnershipMarker(kind, location)`:** `stamp()` writes a random
+  `ag-<kind>:<32 hex>` token; `token()` and `owns()` read and recognize it. There
+  are two locations, which makes it a real seam:
+  - `Annotation(key)`: a CPA `metadata.annotations` string;
+  - `Attribute(key)`: a Keycloak single-valued list attribute.
+- **`require_owned(owned, resource, *, allow_unmanaged, evidence)`:** the single
+  `--allow-unmanaged` policy. It refuses an unowned target, or returns the standard
+  "Unmanaged …" warning when the override is set.
+
+**Adopters (verify each):**
+
+| Before | After |
+| --- | --- |
+| `api_keys.KeyInventory` class | `api_keys.key_receipts(api, directory)`, a `ReceiptStore` scoped to `(gateway origin, user subject)` that matches id, name, username and subscription. `api_key_cli` uses `with key_receipts(...).locked()`, and `testing/resources.OwnedTestKey` uses it too. |
+| `organizations.OrganizationInventory` class | `organizations.organization_receipts(directory, origin)`, matching by id. `apply_organization` uses `inventory.locked()`, `record()` and `discard()`. Unowned removal goes through `require_owned(..., evidence="creation receipt")`. |
+| `subscriptions.SUBSCRIPTION_OWNER` plus inline regex and gate | `SUBSCRIPTION_MARKER = OwnershipMarker("subscription", Annotation("ag-owner"))`, with `stamp`/`token`/`owns` and `require_owned`. |
+| `models.MODEL_OWNER` plus inline regex and gate | `MODEL_MARKER` (annotation) and `require_owned`. |
+| `keycloak/groups.py` inline marker, regex and gate | `GROUP_MARKER = OwnershipMarker("group", Attribute(OWNER))` and `require_owned`. |
+| `keycloak/users.USER_OWNER` plus `is_owned` regex and gate | `USER_MARKER = OwnershipMarker("user", Attribute("ag_user_owner"))`. `is_owned` delegates to it, and `require_owned` is used. The user-profile declaration uses `USER_MARKER.key`. |
+| `keycloak/removal.py` realm "no inventory" gate | `require_owned(owned is not None, "realm", evidence="ownership inventory")`. |
+
+**Deliberately unchanged (bounded scope):**
+
+- **Realm inventory (`keycloak/ownership.py`)** stays its own record, because it also
+  records created-versus-reused and the shared realm. Only its gate moved.
+- **Legacy organization receipts** stay: `keycloak/receipts.py`, the realm-removal
+  check for legacy organization receipts and realm-owner attributes, and
+  `tests/support/legacy_*.py` (about 1,400 lines). They exist only for old
+  combined-writer state. **Recommendation:** with no existing resources they can now
+  be deleted, as a separate commit (tests in `test_realms`, `test_organizations`,
+  `test_identity_contract` and `test_directory_library` use those fixtures).
+- **`testing/resources.OwnedTestKey`'s `run.json`** stays: it is the run receipt
+  that belongs to A11, which is still deferred.
+
+### 20.2 AR4: one descriptor per resource kind
+
+**New modules:**
+
+- **`src/ai_grid_e2e/resource_kinds.py`:** a frozen `ResourceKind` per kind (Realm,
+  Group, User, Organization, Subscription, Model, APIKey, Cluster), with:
+  - `kind`, `name`, `plural`;
+  - the document `verbs`, `spec` (field → option destination), extra `metadata`,
+    `requires` (per verb, `*` for every document) and `empty_lists`;
+  - the provider `service` and `named_lookup`;
+  - `patchable`, `separate` (fields to patch separately), `protection`, `name_rule`
+    and `guard`.
+  - Lookups: `by_kind`, `by_name`, `by_service`, and `DOCUMENT_VERBS`.
+  - `validate_organization_name` moved here as the Organization `name_rule`.
+- **`src/ai_grid_e2e/provider_guards.py`:** the provider-backed checks moved out of
+  `provider_resources.py` unchanged (`check_model_placement`, `selector_matches`,
+  `cluster_guard`). It adds two adapters with the descriptor's `guard` signature,
+  `model_patch_guard` and `cluster_patch_guard`. This avoids an import cycle.
+  `provider_resources` re-exports the old names, and `resource_cli` still re-exports
+  them.
+
+**Readers migrated (verify each; these were separate tables before):**
+
+| Before | After |
+| --- | --- |
+| `resource_files.FIELDS`, `VERBS`, the `allowed_metadata` cascade, the User/Group realm rule, five `resource.kind == …` create/remove checks, and the User `groups: []` special case | Descriptor reads, plus one `require_fields(kind, resource, verb)`. `RESOURCE_NAMES` is now derived (still used by `cli_reference`). |
+| `patching.FIELDS` and the `service == "Models"` replicas/scaling rule | `prepare(kind, current, patch)` reads `kind.patchable` and `kind.separate`. Note the **signature change**: callers pass a `ResourceKind`, not a service string. |
+| `provider_resources.plan_patch` service whitelist and Tenants/Models/Clusters cascade | Generic: `check_protected(kind, id, name)`; `prepare`; when `metadata.name` is in the mask, `kind.name_rule` and protection on the new name; then `kind.guard`. The public signature `plan_patch(provider, service, name, patch)` is unchanged. |
+| `provider_resources.catalog_items` `service == "Tenants"` branches | `kind.named_lookup`. |
+| `resource_cli.SERVICES` and the `"Tenants"` literals for members | `by_name(args.resource).service`. |
+| `catalog_cli.provider_catalog_command` kind→service map and the "organizations" label | `by_name(args.resource)`, with `kind.plural` and `kind.named_lookup`. **The parser now sets `resource=` on the models, subscriptions and organizations read commands** (`cli.py`). |
+
+**Deliberately not migrated (bounded scope):** these tables vary along a different
+axis or are presentation.
+
+- Parser wiring and help text (`cli.py`, `realm_cli.py`).
+- `command_handlers.HANDLERS`, which dispatches by command, not by resource kind.
+- `audit.py:105-116`'s verb/kind pattern for slash-containing names. `audit` is a
+  low-level module and must not depend on domain descriptors.
+- `catalog_cli.print_catalog`'s per-service column layout.
+
+A new test cross-checks every descriptor against the real parser, so the
+descriptors and the parser cannot silently drift.
+
+### 20.3 Behaviour changes to check
+
+1. **User marker value** changes from `ag:<hex>` to `ag-user:<hex>`, so every marker
+   now shares one format. This is safe only because no users exist yet, as the user
+   stated.
+2. **Organization receipt files** change their path hash (`sha256(json([origin]))`)
+   and record shape (`{"id","name"}` instead of `{"name","created": true}`).
+3. **Unified refusal message:** "<Kind> has no utility ownership marker; refusing
+   without the allow-unmanaged override (--allow-unmanaged)." Organizations say
+   "creation receipt"; realms say "ownership inventory". Existing `match=`
+   assertions still pass.
+4. **Warnings:** the model "unmanaged" warning text now uses the shared wording.
+   Unowned organization removal with the override now adds `summary["warnings"]`,
+   which it did not before.
+5. **Model apply** merges the marker into existing annotations instead of replacing
+   the annotations dict.
+6. **`plan_patch` ordering:** protection on the current ID and name is checked
+   before `prepare` (the ID check used to come after). The name rule now runs only
+   when `metadata.name` is patched.
+7. **`-f` required-field messages** are generic, for example "Subscription create
+   requires metadata.organization and spec.groups." They list exactly the missing
+   paths.
+8. **Read commands:** the parser sets a `resource` default on three read commands.
+   Audit and replay should be unaffected.
+
+### 20.4 Suggested verification
+
+- Read the diff for `ownership.py`, `resource_kinds.py`, `provider_guards.py`,
+  `provider_resources.py`, `resource_files.py` and `patching.py`.
+- Confirm each "Before → After" row above. Check particularly that every removal
+  path still refuses an unowned target by default, and that protected and invalid
+  organization renames are still refused.
+- Re-run the suite, and review the two new test files:
+  - `tests/unit/test_ownership.py`: scope isolation, matched fields, lock and reload,
+    fail-closed files, marker kinds and single-valued attributes, and the policy
+    messages;
+  - `tests/unit/test_resource_kinds.py`: descriptor ↔ parser consistency, unique
+    lookups, patchable kinds having services, separate-field refusal,
+    protected/invalid rename refusal, and the no-rename path.
+- Decide whether to delete the legacy receipts and fixtures now (§20.1).
+
+---
+
 ## Response log (fix or rebuttal)
 
 Fill in a row when acting on a finding. Use **Status**: `Open` · `Accepted` ·
 `Fixed (commit)` · `Rebutted` · `Deferred`. For a rebuttal, give the reasoning or the
-context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§19.
+context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§20.
 
 | ID | Severity | Status | Owner | Notes / rebuttal |
 | --- | --- | --- | --- | --- |
@@ -2152,8 +2312,8 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | AR1 | Strong | Fixed (uncommitted) | Sol | `mutations.run_mutation` used by all 7 mutating adapters (§17.1); residues V1, V3 |
 | AR2 | Strong | Fixed (uncommitted) | Sol | `Invocation` + typed `CommandContext` (§17.1); residue V2 |
 | AR3 | Strong | Fixed (uncommitted) | Sol | `browser_login` owns sign-in; import cycle removed (§17.1) |
-| AR4 | Worth exploring | Deferred | Sol | Until the next product kind needs it (agreed) |
-| AR5 | Worth exploring | Deferred | Sol | With A11 (agreed) |
+| AR4 | Worth exploring | Implemented by Opus (uncommitted) — needs verification | Opus | `resource_kinds.py` + `provider_guards.py`; readers migrated per §20.2 |
+| AR5 | Worth exploring | Implemented by Opus (uncommitted) — needs verification | Opus | `ownership.py`: ReceiptStore, OwnershipMarker, require_owned (§20.1); legacy receipts left for a separate deletion |
 | AR6 | Strong | Fixed (uncommitted) | Sol | `plan_user_patch`/`apply_user_patch` + `keycloak/inventory.py`; stale-preview re-check added (§19.1) |
 | MU1 | — | Rejected — user decision | user | Persona comes from the config file per run; intentional (§16) |
 | MU2 | — | Withdrawn | | Out of scope; architecture-level review only (§16) |
@@ -2171,3 +2331,4 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | V5 | — | Closed (d227f86) | user | Previous tree committed; commit the new 23-file pass as one commit |
 | I1 | Low | Fixed (uncommitted) | Sol | `cli_support` free of Keycloak imports; layering test enforces it (§19.1) |
 | V6 | Low | Open | | `UserPatchPlan.state` is a string-keyed dict; make it a frozen dataclass when touched |
+| L1 | Low | Open | | Delete legacy org receipts (`keycloak/receipts.py`, realm-removal legacy checks, `tests/support/legacy_*.py`) now that no existing resources need them (§20.1) |

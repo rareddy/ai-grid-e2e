@@ -1,7 +1,6 @@
 """Realm-local group definitions with explicit ownership and safe removal."""
 
 import re
-import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -9,7 +8,10 @@ from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.ownership import OWNER
 from ai_grid_e2e.keycloak.realm import RealmOptions, realm_path
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
+from ai_grid_e2e.ownership import Attribute, OwnershipMarker, require_owned
 from ai_grid_e2e.policy import is_protected
+
+GROUP_MARKER = OwnershipMarker("group", Attribute(OWNER))
 
 
 def group_definitions(kc: Keycloak, realm: str) -> dict[str, dict[str, Any]]:
@@ -94,22 +96,15 @@ def plan_group(
     if removing:
         if not group:
             return plan
-        marker = group.get("attributes", {}).get(OWNER, [])
-        owned = (
-            isinstance(marker, list)
-            and len(marker) == 1
-            and isinstance(marker[0], str)
-            and bool(re.fullmatch(r"ag-group:[0-9a-f]{32}", marker[0]))
+        unmanaged = require_owned(
+            GROUP_MARKER.owns(group), "group", allow_unmanaged=allow_unmanaged
         )
-        if not owned and not allow_unmanaged:
-            raise AgError("Group has no utility ownership marker; review --allow-unmanaged.")
         path = root + "/groups/" + enc(group["id"])
         if kc.all(path + "/children?briefRepresentation=false"):
             raise AgError("Group has subgroups; remove empty children explicitly first.")
         if kc.all(path + "/members?briefRepresentation=true"):
             raise AgError("Group has members; remove their memberships before deletion.")
-        if not owned:
-            plan.warnings.append("Unmanaged group: its creator cannot be established.")
+        plan.warnings.extend(unmanaged)
         plan.warnings.append(
             "Deleting a directory group does not revoke MaaS claims, subscriptions, or issued keys."
         )
@@ -127,10 +122,11 @@ def apply_group(kc: Keycloak, options: GroupOptions) -> dict[str, Any]:
         root = realm_path(options.realm) + "/groups"
         parent = plan.state["parent"]
         path = root + "/" + enc(parent["id"]) + "/children" if parent else root
-        marker = "ag-group:" + uuid.uuid4().hex
-        kc.api(path, "POST", {"name": plan.state["leaf"], "attributes": {OWNER: [marker]}})
+        body: dict[str, Any] = {"name": plan.state["leaf"]}
+        marker = GROUP_MARKER.stamp(body)
+        kc.api(path, "POST", body)
         verified = plan_group(kc, options)
-        if verified.actions or verified.state["group"].get("attributes", {}).get(OWNER) != [marker]:
+        if verified.actions or GROUP_MARKER.token(verified.state["group"]) != marker:
             raise AgError("Group creation did not converge; inspect before retrying.")
         plan = verified
     return {"status": "configured", **plan.summary()}

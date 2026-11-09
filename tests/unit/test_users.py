@@ -9,7 +9,7 @@ import pytest
 from ai_grid_e2e.cli import main
 from ai_grid_e2e.keycloak.transport import Keycloak, KeycloakError
 from ai_grid_e2e.keycloak.users import (
-    USER_OWNER,
+    USER_MARKER,
     UserOptions,
     apply_user,
     discover_user_groups,
@@ -152,7 +152,7 @@ def test_unmanaged_user_requires_explicit_selection(users: tuple[UserServer, Key
     server, kc = users
     options = UserOptions("qe-example", "qe-bob")
     apply_user(kc, options, password="initial-secret")
-    server.data[COMPANY + "/users"][0]["attributes"].pop(USER_OWNER)
+    server.data[COMPANY + "/users"][0]["attributes"].pop(USER_MARKER.key)
     with pytest.raises(KeycloakError, match="no utility ownership"):
         remove_user(kc, options)
     assert remove_user(kc, options, allow_unmanaged=True)["status"] == "removed"

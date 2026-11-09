@@ -7,6 +7,7 @@ from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.ownership import OWNER, inventory
 from ai_grid_e2e.keycloak.realm import RealmOptions, realm_path
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
+from ai_grid_e2e.ownership import require_owned
 from ai_grid_e2e.policy import is_protected
 
 
@@ -132,8 +133,14 @@ def plan_realm_only_removal(
     plan.retained.append("All organizations, shared IdPs and the shared realm")
     if realm is None:
         return plan
-    if not owned and not allow_unmanaged:
-        raise AgError("Realm has no utility ownership inventory; review --allow-unmanaged.")
+    plan.warnings.extend(
+        require_owned(
+            owned is not None,
+            "realm",
+            allow_unmanaged=allow_unmanaged,
+            evidence="ownership inventory",
+        )
+    )
     if owned and not owned["created_realm"] and not allow_unmanaged:
         raise AgError("Realm was reused, not created by the utility; review --allow-unmanaged.")
     plan.warnings.append("Deleting the realm deletes its clients, users, groups and sessions.")

@@ -7,14 +7,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ai_grid_e2e.api_keys import KeyInventory, mint, revoke
+from ai_grid_e2e.api_keys import key_receipts, mint, revoke
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.cli_support import tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError, ContractError
 from ai_grid_e2e.mutations import Confirmation, run_mutation
-from ai_grid_e2e.private_files import locked_file, secrets_root, state_root
+from ai_grid_e2e.ownership import ReceiptStore
+from ai_grid_e2e.private_files import secrets_root, state_root
 from ai_grid_e2e.tenant import TenantAPI
 from ai_grid_e2e.tenant_auth import (
     settings,
@@ -69,15 +70,12 @@ def api_key_command(args: argparse.Namespace) -> None:
     args = args.with_options(state_dir=args.state_dir or state_root() / "api-keys")
     config = settings(args)
     with user_connection(config, interactive=args.interactive) as api:
-        inventory = KeyInventory(api, args.state_dir)
         # Serialize this user's local operations; different users/environments remain independent.
-        lock_path = inventory.path.with_suffix(".lock")
-        with locked_file(lock_path):
-            inventory = KeyInventory(api, args.state_dir)
+        with key_receipts(api, args.state_dir).locked() as inventory:
             execute(args, api, inventory)
 
 
-def execute(args: argparse.Namespace, api: TenantAPI, inventory: KeyInventory) -> None:
+def execute(args: argparse.Namespace, api: TenantAPI, inventory: ReceiptStore) -> None:
     args = invocation(args)
     keys = api.keys()
     creating = args.verb == "create"

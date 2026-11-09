@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from ai_grid_e2e import audit, resource_cli
-from ai_grid_e2e.api_keys import KeyInventory, mint
+from ai_grid_e2e.api_keys import key_receipts, mint
 from ai_grid_e2e.cli import parser
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.models import ModelOptions
@@ -111,13 +111,13 @@ def test_key_secret_and_receipt_saved_before_post_response_audit_failure(
             transport = http
         api = TenantAPI(transport, "https://tenant.test", portal=portal)
         api.identity = {"sub": "qe-user"}
-        inventory = KeyInventory(api, tmp_path / "inventory")
+        inventory = key_receipts(api, tmp_path / "inventory")
         output = tmp_path / "secrets" / "key"
         with pytest.raises(audit.AuditError):
             mint(api, inventory, {"name": "qe-key", "subscription": "qe-sub"}, output)
         assert calls == ["POST"]
         assert output.read_text() == payload["key"] + "\n"
-        restored = KeyInventory(api, inventory.path.parent)
+        restored = key_receipts(api, inventory.path.parent)
         assert restored.owned({"id": "qe-key-id", "name": "qe-key", "subscription": "qe-sub"})
 
 
@@ -126,22 +126,22 @@ def test_key_inventory_rejects_invalid_local_records(tmp_path, value):
     import json
 
     api = SimpleNamespace(origin="https://tenant.test", identity={"sub": "qe-user"})
-    inventory = KeyInventory(api, tmp_path)
+    inventory = key_receipts(api, tmp_path)
     inventory.path.write_text(json.dumps(value))
     inventory.path.chmod(0o600)
     with pytest.raises(AgError):
-        KeyInventory(api, tmp_path)
+        key_receipts(api, tmp_path)
 
 
 def test_key_inventory_rejects_symlink(tmp_path):
     api = SimpleNamespace(origin="https://tenant.test", identity={"sub": "qe-user"})
-    inventory = KeyInventory(api, tmp_path)
+    inventory = key_receipts(api, tmp_path)
     target = tmp_path / "outside.json"
     target.write_text("{}")
     target.chmod(0o600)
     inventory.path.symlink_to(target)
     with pytest.raises(AgError):
-        KeyInventory(api, tmp_path)
+        key_receipts(api, tmp_path)
 
 
 def test_cleanup_retains_first_sanitized_http_failure(monkeypatch, tmp_path):
@@ -295,7 +295,7 @@ def test_audit_failure_before_key_request_prevents_creation(monkeypatch, tmp_pat
     with httpx.Client(transport=httpx.MockTransport(lambda request: calls.append(request))) as http:
         api = TenantAPI(http, "https://tenant.test")
         api.identity = {"sub": "qe-user"}
-        inventory = KeyInventory(api, tmp_path / "inventory")
+        inventory = key_receipts(api, tmp_path / "inventory")
         with pytest.raises(audit.AuditError):
             mint(api, inventory, {"name": "qe-key", "subscription": "qe-sub"}, tmp_path / "key")
     assert not calls and not inventory.path.exists()

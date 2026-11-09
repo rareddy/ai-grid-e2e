@@ -27,13 +27,7 @@ from ai_grid_e2e.provider_resources import (
     selector_matches as selector_matches,
 )
 from ai_grid_e2e.rendering import render
-
-SERVICES = {
-    "model": "Models",
-    "subscription": "Subscriptions",
-    "organization": "Tenants",
-    "cluster": "Clusters",
-}
+from ai_grid_e2e.resource_kinds import by_name
 
 
 def provider_arguments(command: argparse.ArgumentParser, *, named: bool = True) -> None:
@@ -62,17 +56,17 @@ def patch_arguments(command: argparse.ArgumentParser, *, cluster: bool = False) 
 def provider_resource_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     resolve_provider_target(args)
-    service = SERVICES[args.resource]
+    service = by_name(args.resource).service or ""
     with provider_connection(args) as provider:
         if args.kind == "provider-members":
             if not args.name:
                 raise AgError("Provide an organization name or ID.")
-            org = catalog_items(provider, "Tenants", args.name)[0]
+            org = catalog_items(provider, service, args.name)[0]
             items = []
             expected_total: int | None = None
             for offset in range(0, 100000, 100):
                 page = provider.call(
-                    "Tenants", "ListMembers", {"id": org["id"], "offset": offset, "limit": 100}
+                    service, "ListMembers", {"id": org["id"], "offset": offset, "limit": 100}
                 )
                 if page is None:
                     raise ContractError("Provider returned no member inventory.")

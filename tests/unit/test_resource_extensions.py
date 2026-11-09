@@ -18,6 +18,7 @@ from ai_grid_e2e.inference import chat, endpoint_url
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.patching import prepare, verify_patch
 from ai_grid_e2e.resource_cli import check_model_placement, cluster_guard
+from ai_grid_e2e.resource_kinds import by_service
 from ai_grid_e2e.tenant import TenantAPI
 
 
@@ -35,7 +36,9 @@ def test_merge_preserves_siblings_and_ownership_and_replaces_arrays():
         "spec": {"owner": {"users": ["alice"], "groups": ["old"]}, "organization": {"id": "org"}},
     }
     before = copy.deepcopy(current)
-    merged, mask = prepare("Subscriptions", current, {"spec": {"owner": {"groups": ["new"]}}})
+    merged, mask = prepare(
+        by_service("Subscriptions"), current, {"spec": {"owner": {"groups": ["new"]}}}
+    )
     assert mask == "spec.owner"
     assert merged["spec"]["owner"] == {"users": ["alice"], "groups": ["new"]}
     assert merged["metadata"] == before["metadata"]
@@ -54,12 +57,12 @@ def test_merge_preserves_siblings_and_ownership_and_replaces_arrays():
 )
 def test_patch_cannot_retarget_or_modify_unapproved_fields(patch):
     with pytest.raises(KeycloakError):
-        prepare("Subscriptions", {"metadata": {"version": 3}}, patch)
+        prepare(by_service("Subscriptions"), {"metadata": {"version": 3}}, patch)
 
 
 def test_unversioned_updates_fail_and_wrong_readback_fails():
     with pytest.raises(KeycloakError, match="version"):
-        prepare("Models", {}, {"spec": {"replicas": 2}})
+        prepare(by_service("Models"), {}, {"spec": {"replicas": 2}})
     with pytest.raises(KeycloakError, match="differ"):
         verify_patch({"spec": {"replicas": 2}}, {"spec": {"replicas": 1}}, "spec.replicas")
 

@@ -1,28 +1,12 @@
 """Restricted JSON merge patches translated to explicit provider field masks."""
 
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ai_grid_e2e.errors import AgError
 
-FIELDS = {
-    "Models": {
-        "spec": {
-            "model",
-            "replicas",
-            "baseRefs",
-            "runtime",
-            "router",
-            "main",
-            "scaling",
-            "placement",
-            "rollout",
-        }
-    },
-    "Subscriptions": {"spec": {"owner", "modelRefs", "priority"}},
-    "Tenants": {"metadata": {"name"}, "spec": {"domains"}},
-    "Clusters": {"metadata": {"labels", "annotations"}},
-}
+if TYPE_CHECKING:
+    from ai_grid_e2e.resource_kinds import ResourceKind
 
 
 def merge(original: Any, patch: Any) -> Any:
@@ -38,11 +22,14 @@ def merge(original: Any, patch: Any) -> Any:
     return result
 
 
-def prepare(service: str, current: dict[str, Any], patch: Any) -> tuple[dict[str, Any], str]:
+def prepare(
+    kind: "ResourceKind", current: dict[str, Any], patch: Any
+) -> tuple[dict[str, Any], str]:
+    """Merge only the kind's patchable fields and return the update mask."""
     if not isinstance(patch, dict) or not patch:
         raise AgError("Provide a nonempty JSON merge patch object.")
     paths = []
-    allowed = FIELDS[service]
+    allowed = kind.patchable
     for section, fields in patch.items():
         if section not in allowed or not isinstance(fields, dict) or not fields:
             raise AgError("Unsupported patch section; identity/status cannot be patched.")
@@ -53,10 +40,11 @@ def prepare(service: str, current: dict[str, Any], patch: Any) -> tuple[dict[str
     version = current.get("metadata", {}).get("version")
     if not version or not str(version).isdigit() or int(version) <= 0:
         raise AgError("Resource has no usable version; refusing an unlocked update.")
-    result = merge(current, patch)
-    if service == "Models" and {"replicas", "scaling"} <= patch.get("spec", {}).keys():
-        raise AgError("Patch replicas or scaling separately.")
-    return result, ",".join(sorted(paths))
+    for together in kind.separate:
+        if together <= set(paths):
+            fields = " or ".join(sorted(path.rpartition(".")[2] for path in together))
+            raise AgError(f"Patch {fields} separately.")
+    return merge(current, patch), ",".join(sorted(paths))
 
 
 def verify_patch(expected: dict[str, Any], actual: dict[str, Any], mask: str) -> None:

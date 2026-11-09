@@ -24,9 +24,10 @@ from ai_grid_e2e.keycloak.realm import (
 )
 from ai_grid_e2e.keycloak.roles import BROKER_ROLES, client_roles, verify_role_scope
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
+from ai_grid_e2e.ownership import Attribute, OwnershipMarker, require_owned
 from ai_grid_e2e.policy import is_protected
 
-USER_OWNER = "ag_user_owner"
+USER_MARKER = OwnershipMarker("user", Attribute("ag_user_owner"))
 
 
 def validate_group(group: str) -> None:
@@ -318,7 +319,7 @@ def find_user(kc: Keycloak, realm: str, username: str) -> dict[str, Any] | None:
 def ownership_profile(profile: dict[str, Any]) -> dict[str, Any] | None:
     updated = copy.deepcopy(profile)
     existing = one(
-        [a for a in updated.get("attributes", []) if a.get("name") == USER_OWNER],
+        [a for a in updated.get("attributes", []) if a.get("name") == USER_MARKER.key],
         "user ownership profile attribute",
     )
     if existing:
@@ -330,7 +331,7 @@ def ownership_profile(profile: dict[str, Any]) -> dict[str, Any] | None:
         return None
     updated.setdefault("attributes", []).append(
         {
-            "name": USER_OWNER,
+            "name": USER_MARKER.key,
             "displayName": "AG utility ownership",
             "multivalued": False,
             "permissions": {"view": ["admin"], "edit": ["admin"]},
@@ -524,10 +525,7 @@ def apply_user(
                 "requiredActions": ["VERIFY_EMAIL"]
                 if options.email and not options.verify_test_email
                 else [],
-                "attributes": {
-                    **plan.state.get("attributes", {}),
-                    USER_OWNER: ["ag:" + uuid.uuid4().hex],
-                },
+                "attributes": dict(plan.state.get("attributes", {})),
                 "credentials": [
                     {
                         "type": "password",
@@ -536,6 +534,7 @@ def apply_user(
                     }
                 ],
             }
+            USER_MARKER.stamp(body)
             for key, value in (
                 ("email", options.email),
                 ("firstName", options.first_name),
@@ -597,13 +596,7 @@ def apply_user(
 
 
 def is_owned(user: dict[str, Any]) -> bool:
-    marker = user.get("attributes", {}).get(USER_OWNER, [])
-    return (
-        isinstance(marker, list)
-        and len(marker) == 1
-        and isinstance(marker[0], str)
-        and bool(re.fullmatch(r"ag:[0-9a-f]{32}", marker[0]))
-    )
+    return USER_MARKER.owns(user)
 
 
 def plan_user_removal(
@@ -617,14 +610,7 @@ def plan_user_removal(
         return plan
     if user.get("serviceAccountClientId") or user.get("federationLink"):
         raise AgError("Service accounts and externally managed users are protected.")
-    if not is_owned(user) and not allow_unmanaged:
-        raise AgError(
-            "User has no utility ownership marker; review --allow-unmanaged before deletion."
-        )
-    if not is_owned(user):
-        plan.warnings.append(
-            "Unmanaged user: this utility cannot establish who created this account."
-        )
+    plan.warnings.extend(require_owned(is_owned(user), "user", allow_unmanaged=allow_unmanaged))
     plan.actions.append(
         "Delete user "
         + options.realm

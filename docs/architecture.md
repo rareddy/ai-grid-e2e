@@ -53,13 +53,14 @@ use Playwright helpers for the actions being tested.
 | CLI selection and interaction | Resource-specific `*_cli.py`, `cli_support.py` |
 | Invocation state and mutation flow | `command_context.py`, `mutations.py` |
 | Configuration and connection factories | `environment.py`, `configuration.py`, `provider_access.py`, `tenant_access.py`, `directory_access.py` |
-| Provider operations and transport | `organizations.py`, `subscriptions.py`, `models.py`, `provider_resources.py`, `usage.py`, `provider.py` |
+| Provider operations and transport | `organizations.py`, `subscriptions.py`, `models.py`, `provider_resources.py`, `provider_guards.py`, `usage.py`, `provider.py` |
+| Resource kind descriptors | `resource_kinds.py`: document fields, provider service, patchable fields, protected names and patch guards per kind |
 | Tenant operations and transport | `api_keys.py`, `tenant.py`, `tenant_connection.py` |
 | Tenant authentication and session reuse | `browser_login.py`, `browser_sessions.py` |
 | Reference customer IdP | `keycloak/users.py` (lifecycle and patch plan/apply), `keycloak/inventory.py`, realm/group helpers, optional `subscription_groups.py` |
 | Inference transport | `inference.py` |
 | Test composition and assertions | `testing/`, plus fixtures in `tests/conftest.py` |
-| Shared safeguards and evidence | `audit.py`, `policy.py`, `connections.py`, `network.py`, `private_files.py` |
+| Shared safeguards and evidence | `audit.py`, `policy.py`, `ownership.py`, `connections.py`, `network.py`, `private_files.py` |
 
 Provider operations use CPA, and tenant operations use the tenant API. Keycloak
 directory management is a permanent reference-IdP exception. Production customers
@@ -120,5 +121,19 @@ backends and shared fixtures. JUnit results and coverage are retained. See
 
 Local configuration, audit logs, ownership/session metadata and key secrets live
 in the gitignored `.config/`, `.logs/`, `.state/` and `.secrets/` directories.
+
+Ownership has one module, `ownership.py`. A `ReceiptStore` keeps private local
+creation receipts for one scope (API keys per gateway and user; organizations per
+CPA endpoint). An `OwnershipMarker` writes a random `ag-<kind>:<hex>` token into the
+created resource itself: a CPA annotation for models and subscriptions, a Keycloak
+attribute for users and groups. `require_owned` is the single `--allow-unmanaged`
+policy for removals. Realm inventories keep their own record because they also
+distinguish created from reused realms.
+
+Per-kind rules live in `resource_kinds.py`. The `-f` loader, provider patch planning
+and provider catalog reads take document fields, required fields, the provider
+service, patchable fields, protected names, name rules and provider-backed patch
+guards from one `ResourceKind` descriptor. Adding a kind means adding a descriptor
+and its CLI command; a test checks each descriptor against the parser.
 Connection factories, HTTP configuration and Python examples are documented in
 [automation](automation.md).
