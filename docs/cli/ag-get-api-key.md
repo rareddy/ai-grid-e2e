@@ -18,7 +18,7 @@ Aliases: `api-keys`.
 ## Examples
 
 ```bash
-ag get api-key qe-key
+ag get api-key alice-inference
 ```
 
 ## Resource file
@@ -26,13 +26,13 @@ ag get api-key qe-key
 The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
 
 ```bash
-ag get --session company-admin -f - <<'YAML'
+ag get --session acme-alice -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: APIKey
 metadata:
-  name: qe-key
+  name: alice-inference
 spec:
-  subscription: qe-standard
+  subscription: acme-standard
   expiresIn: 30d
 YAML
 ```

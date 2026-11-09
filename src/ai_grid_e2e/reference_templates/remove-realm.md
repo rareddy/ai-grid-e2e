@@ -4,17 +4,17 @@ command:
 - realm
 summary: Delete a company realm after checking its dependencies.
 examples:
-- ag remove realm qe-company --dry-run
-- ag remove realm qe-company --apply --confirm-realm qe-company
+- ag remove realm acme-corp --dry-run
+- ag remove realm acme-corp --apply --confirm-realm acme-corp
 guides:
 - create-realm.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Realm
   metadata:
-    name: qe-company
+    name: acme-corp
 manifest_options:
 - --dry-run
 ---
 
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Uses Keycloak administration. Requires ownership inventory or explicit --allow-unmanaged and exact realm confirmation. Protects shared realms including saas/main, refuses active organization/IdP dependencies, and preserves organizations and their IdPs. Inspect the full deletion plan before applying.
+Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Uses Keycloak administration. Requires ownership inventory or explicit --allow-unmanaged and exact realm confirmation. Protects shared realms including saas/main, refuses active organization/IdP dependencies, and preserves organizations and their IdPs. Inspect the full deletion plan before applying. Typed deletion prompts require --interactive; otherwise provide the exact --confirm-* flag, even with a terminal attached.

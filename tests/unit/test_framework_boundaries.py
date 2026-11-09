@@ -32,6 +32,9 @@ def test_library_and_command_imports_obey_layering():
         "subscriptions",
         "inference",
         "patching",
+        "organizations",
+        "provider_resources",
+        "network",
     }
     violations = []
     for path in package.rglob("*.py"):
@@ -92,8 +95,8 @@ def test_provider_command_uses_resolved_snapshot_once(monkeypatch, tmp_path):
     resolver = Mock(wraps=resolve_provider)
     monkeypatch.setattr(provider_cli, "resolve_provider", resolver)
     args = parser().parse_args(["list", "models", "--as", "provider", "-e", str(tmp_path / "env")])
-    provider_cli.resolve_provider_target(args)
-    assert isinstance(args.provider_target, ProviderTarget)
+    args = provider_cli.resolve_provider_target(args)
+    assert isinstance(args.command_context.provider_target, ProviderTarget)
     environment.provider["url"] = "https://changed-after-resolution.test"
     with provider_cli.provider_connection(args) as provider:
         assert provider.base == "https://original.test"

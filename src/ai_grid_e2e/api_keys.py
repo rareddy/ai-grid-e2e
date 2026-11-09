@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from ai_grid_e2e.audit import event
+from ai_grid_e2e.audit import preserve_response, response_event
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.private_files import private_file as private_file
+from ai_grid_e2e.private_files import read_private, write_private
 from ai_grid_e2e.tenant import TenantAPI as TenantAPI
 
 
@@ -22,13 +23,18 @@ class KeyInventory:
         scope = json.dumps([api.origin, api.identity["sub"]])
         self.path = directory / (hashlib.sha256(scope.encode()).hexdigest() + ".json")
         self.records: dict[str, Any] = {}
-        if self.path.exists():
-            try:
-                if self.path.stat().st_mode & 0o077:
-                    raise AgError("API-key ownership inventory needs mode 0600.")
-                self.records = json.loads(self.path.read_text())
-            except (OSError, ValueError):
-                raise AgError("Cannot read API-key ownership inventory.") from None
+        if self.path.exists() or self.path.is_symlink():
+            self.records = read_private(self.path)
+            for key_id, record in self.records.items():
+                if (
+                    not isinstance(key_id, str)
+                    or not key_id
+                    or not isinstance(record, dict)
+                    or record.get("id") != key_id
+                    or set(record) - {"id", "name", "username", "subscription"}
+                    or any(not isinstance(value, str) for value in record.values())
+                ):
+                    raise AgError("Invalid API-key ownership inventory; no changes made.")
 
     def save(self, key: dict[str, Any]) -> None:
         # Explicit metadata allowlist: creation responses must never be persisted here.
@@ -38,16 +44,7 @@ class KeyInventory:
             if field in key
         }
         self.records[key["id"]] = record
-        temporary = self.path.with_suffix("." + os.urandom(8).hex() + ".tmp")
-        descriptor = private_file(temporary)
-        try:
-            with os.fdopen(descriptor, "w") as stream:
-                json.dump(self.records, stream)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temporary, self.path)
-        except OSError:
-            raise AgError("Could not save API-key inventory; key may exist.") from None
+        write_private(self.path, self.records)
 
     def owned(self, key: dict[str, Any]) -> bool:
         record = self.records.get(key["id"])
@@ -59,15 +56,18 @@ def mint(
 ) -> dict[str, Any]:
     descriptor = private_file(output)
     try:
-        with os.fdopen(descriptor, "w") as stream:
-            response = api.request("POST", "/api-keys", body)
-            key_id = response["id"]
-            event("api_key_created", key_id=key_id)
-            # Save the one-time secret before any subsequent network requests.
-            stream.write(response["key"] + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        inventory.save({"id": key_id, "name": body["name"], "subscription": body["subscription"]})
+        with preserve_response():
+            with os.fdopen(descriptor, "w") as stream:
+                response = api.request("POST", "/api-keys", body)
+                key_id = response["id"]
+                response_event("api_key_created", key_id=key_id)
+                # Save the one-time secret before any subsequent network requests.
+                stream.write(response["key"] + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            inventory.save(
+                {"id": key_id, "name": body["name"], "subscription": body["subscription"]}
+            )
         key = api.key(key_id)
         if not key or key.get("name") != body["name"] or key.get("status") != "active":
             raise AgError("Created key readback failed; inspect keys before retrying.")

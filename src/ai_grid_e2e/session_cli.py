@@ -2,15 +2,15 @@
 
 import argparse
 import json
-import sys
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
 from ai_grid_e2e.browser_sessions import session_inventory
+from ai_grid_e2e.cli_support import tenant_replay_arguments
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.tenant_auth import (
-    browser_login_replay,
     settings,
     tenant_arguments,
     user_connection,
@@ -28,30 +28,16 @@ def session_arguments(command: argparse.ArgumentParser, *, logout: bool = False)
 
 
 def session_command(args: argparse.Namespace) -> None:
+    args = invocation(args)
     if getattr(args, "all", False) and args.session:
         raise AgError("Select --all or --session, not both.")
     if args.ephemeral:
         raise AgError("Session management requires persistent sessions; omit --ephemeral.")
-    if args.interactive and not sys.stdin.isatty():
-        raise AgError("Interactive login requires a terminal.")
     config = settings(args)
     resolved = [args.verb]
     if args.verb in ("get", "list"):
         resolved += ["sessions"]
-    resolved += ["--tenant-url", config["url"], "--environment", str(args.environment)]
-    if args.environment_context:
-        resolved += ["--environment-context", args.environment_context]
-    if args.session:
-        resolved += ["--session", args.session]
-    if args.insecure:
-        resolved += ["--insecure"]
-    if config.get("ca_file"):
-        resolved += ["--tenant-ca-file", config["ca_file"]]
-    resolved += ["--login-timeout", str(config["login_timeout"])]
-    if args.verb == "login":
-        resolved += browser_login_replay(args)
-    if args.verb == "login" and args.interactive:
-        resolved += ["--interactive"]
+    resolved += ["--tenant-url", config["url"]] + tenant_replay_arguments(args)
     if getattr(args, "all", False):
         resolved += ["--all"]
     resolved += ["--output", args.output]

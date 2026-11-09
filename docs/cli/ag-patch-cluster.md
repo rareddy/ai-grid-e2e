@@ -19,7 +19,7 @@ ag patch -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag patch cluster qe-inference -p '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}'
+ag patch cluster inference-east -p '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}'
 ```
 
 ## Resource file
@@ -31,7 +31,7 @@ ag patch --dry-run --patch '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}' 
 apiVersion: ai-grid.io/v1alpha1
 kind: Cluster
 metadata:
-  name: qe-inference
+  name: inference-east
 YAML
 ```
 
@@ -50,7 +50,7 @@ Save this patch as `patch.json`:
 ```
 
 ```bash
-ag patch cluster qe-inference --patch-file patch.json --dry-run
+ag patch cluster inference-east --patch-file patch.json --dry-run
 ```
 
 ## Arguments

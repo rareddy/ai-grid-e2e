@@ -16,8 +16,8 @@ ag create -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag create realm qe-company -i
-ag create realm qe-company --dry-run -o json
+ag create realm acme-corp -i
+ag create realm acme-corp --dry-run -o json
 ```
 
 ## Resource file
@@ -29,7 +29,7 @@ ag create --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Realm
 metadata:
-  name: qe-company
+  name: acme-corp
 YAML
 ```
 

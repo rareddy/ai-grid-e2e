@@ -4,20 +4,20 @@ command:
 - api-key
 summary: Revoke a utility-owned API key belonging to the signed-in user.
 examples:
-- ag remove api-key qe-key --session company-admin --dry-run
+- ag remove api-key alice-inference --session acme-alice --dry-run
 guides:
 - api-keys.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: APIKey
   metadata:
-    name: qe-key
+    name: alice-inference
   spec:
-    subscription: qe-standard
+    subscription: acme-standard
     expiresIn: 30d
 manifest_options:
 - --session
-- company-admin
+- acme-alice
 - --dry-run
 ---
 

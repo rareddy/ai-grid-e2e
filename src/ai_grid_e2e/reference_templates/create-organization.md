@@ -4,21 +4,21 @@ command:
 - organization
 summary: Create an organization through the provider Tenants API.
 examples:
-- ag create organization qe-company --domain company.test --dry-run
-- ag create organization qe-company --realm qe-company --keycloak-url https://keycloak.example.test
-  --client-secret-name qe-company-broker --domain company.test --dry-run
+- ag create organization acme-corp --domain acme.corp --dry-run
+- ag create organization acme-corp --realm acme-corp --keycloak-url https://keycloak.example.test
+  --client-secret-name acme-corp-broker --domain acme.corp --dry-run
 guides:
 - organizations.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Organization
   metadata:
-    name: qe-company
+    name: acme-corp
   spec:
-    realm: qe-company
+    realm: acme-corp
     domains:
-    - company.test
-    clientSecretName: qe-company-broker
+    - acme.corp
+    clientSecretName: acme-corp-broker
 manifest_options:
 - --dry-run
 ---

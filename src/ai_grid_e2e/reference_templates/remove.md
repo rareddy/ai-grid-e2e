@@ -3,14 +3,14 @@ command:
 - remove
 summary: Remove a resource after ownership, protection and dependency checks.
 examples:
-- ag remove realm qe-company --dry-run
+- ag remove realm acme-corp --dry-run
 guides: []
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Subscription
   metadata:
-    name: qe-standard
-    organization: qe-company
+    name: acme-standard
+    organization: acme-corp
   spec:
     groups:
     - research

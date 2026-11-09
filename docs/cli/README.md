@@ -16,8 +16,8 @@ ag [-h] {create,remove,login,logout,get,list,patch,query,deploy,undeploy} ...
 
 ```bash
 ag list models
-ag get organization qe-company
-ag create realm qe-company -i
+ag get organization acme-corp
+ag create realm acme-corp -i
 ```
 
 Examples use illustrative names. Substitute configured identities, existing resources and eligible cluster IDs before running them. Prefix with `uv run` (or `uv run --extra ui` for browser authentication) in the project environment.

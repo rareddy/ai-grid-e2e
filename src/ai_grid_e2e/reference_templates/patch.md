@@ -3,18 +3,18 @@ command:
 - patch
 summary: Update supported fields using a JSON merge patch.
 examples:
-- ag patch model qe-model -p '{"spec":{"replicas":2}}'
+- ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}'
 guides:
 - resource-utilities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Model
   metadata:
-    name: qe-model
+    name: acme-opt-125m
   spec:
     uri: hf://facebook/opt-125m
     targetClusters:
-    - qe-inference
+    - inference-east
     replicas: 1
 manifest_options:
 - --dry-run

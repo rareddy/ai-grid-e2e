@@ -260,8 +260,9 @@ def test_provider_context_does_not_need_keycloak(monkeypatch, tmp_path):
 
     args = parser().parse_args(["deploy", "model", "test", "--context", "hub"])
     monkeypatch.chdir(tmp_path)
-    resolve_provider_target(args)
-    assert args.provider_context == "hub" and args.context is None
+    selected = resolve_provider_target(args)
+    assert selected.provider_context == "hub" and args.context == "hub"
+    assert args.provider_context is None
 
 
 def test_interactive_blank_preset_can_use_product_defaults(catalog, monkeypatch, tmp_path, capsys):

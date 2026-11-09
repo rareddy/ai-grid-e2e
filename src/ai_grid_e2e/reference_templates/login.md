@@ -3,8 +3,8 @@ command:
 - login
 summary: Open or reuse an isolated tenant browser session.
 examples:
-- ag login --session company-admin -i
-- ag login --session company-admin
+- ag login --session acme-alice -i
+- ag login --session acme-alice
 guides:
 - tenant-authentication.md
 - headless-authentication.md

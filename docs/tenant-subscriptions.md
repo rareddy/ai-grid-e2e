@@ -6,9 +6,9 @@ This is the default `--as tenant` path. Cloud provider admins use a separate
 List the subscriptions administered by the selected domain user:
 
 ```bash
-uv run --extra ui ag get subscriptions --session acme-admin
-uv run --extra ui ag get subscription qe-standard --session acme-admin
-uv run --extra ui ag list subscriptions --session acme-admin --output json
+uv run --extra ui ag get subscriptions --session acme-alice
+uv run --extra ui ag get subscription acme-standard --session acme-alice
+uv run --extra ui ag list subscriptions --session acme-alice --output json
 ```
 
 See [shared configuration](cli/configuration.md) for environment YAML, connection

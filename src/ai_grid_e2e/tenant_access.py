@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, NotRequired, TypedDict, cast
+from typing import cast
 from urllib.parse import urlsplit
 
 from ai_grid_e2e.browser_login import login_origin
@@ -13,6 +13,7 @@ from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.errors import ConfigError
 from ai_grid_e2e.tenant import TenantAPI
 from ai_grid_e2e.tenant_connection import user_connection
+from ai_grid_e2e.tenant_target import TenantTarget as TenantTarget
 
 
 @dataclass(frozen=True)
@@ -34,29 +35,6 @@ class TenantOverrides:
     ephemeral: bool = False
     insecure: bool = False
     login_timeout: int = 300
-
-
-class TenantTarget(TypedDict):
-    """Resolved connection mapping consumed by the shared session transport."""
-
-    url: str
-    environment_scope: str
-    session: str
-    ephemeral: bool
-    headed: bool
-    insecure: bool
-    login_timeout: int
-    ca_file: NotRequired[str]
-    username: NotRequired[str]
-    password_env: NotRequired[str | None]
-    login_origin: NotRequired[str]
-    login_idp: NotRequired[str | None]
-    browser: NotRequired[str]
-    user_token_env: NotRequired[str]
-    discovery_context: NotRequired[str]
-    protections: NotRequired[dict[str, tuple[str, ...]]]
-    password_input: NotRequired[Any]
-    manual_login: NotRequired[bool]
 
 
 def resolve_tenant(
@@ -143,6 +121,7 @@ def resolve_tenant(
     )
     if environment is not None:
         config["protections"] = dict(environment.protected)
+        config["network"] = dict(environment.network)
     return cast(TenantTarget, config)
 
 
@@ -152,5 +131,5 @@ def open_tenant(
 ) -> Iterator[TenantAPI]:
     """Open the existing shared user transport with the resolved policy and identity."""
 
-    with user_connection(dict(resolve_tenant(environment, overrides)), interactive=False) as api:
+    with user_connection(resolve_tenant(environment, overrides), interactive=False) as api:
         yield api

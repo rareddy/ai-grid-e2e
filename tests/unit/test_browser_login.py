@@ -8,10 +8,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from ai_grid_e2e import tenant_auth, tenant_connection
+from ai_grid_e2e import tenant_auth
 from ai_grid_e2e.audit import safe_argv
 from ai_grid_e2e.browser_login import KeycloakLoginPage, automatic_login, navigate_login
 from ai_grid_e2e.cli import parser
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.keycloak.transport import KeycloakError
 
 LOGIN = "https://keycloak.example.test"
@@ -90,7 +91,7 @@ def test_password_bearing_playwright_error_is_sanitized(login_page):
 def test_success_still_requires_backend_identity_verification(login_page, monkeypatch):
     page, _, _, _ = login_page
     verify = Mock(side_effect=KeycloakError("The tenant endpoint did not verify an identity"))
-    monkeypatch.setattr(tenant_connection, "wait_for_login", verify)
+    monkeypatch.setattr("ai_grid_e2e.browser_login.wait_for_login", verify)
     with pytest.raises(KeycloakError, match="Automatic Keycloak login failed"):
         automatic_login(
             page, Mock(), {"origin": LOGIN, "username": "alice", "password": SECRET}, timeout=2
@@ -154,6 +155,7 @@ def test_automatic_configuration_has_only_password_reference(tmp_path, monkeypat
         LOGIN,
     ]
     args = arguments(tmp_path, *flags)
+    args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["username"] == "alice" and config["login_origin"] == LOGIN
     assert SECRET not in repr(config)
@@ -228,6 +230,7 @@ def test_named_config_identity_is_shared_across_tenant_commands(tmp_path, comman
             },
         },
     )
+    args = invocation(args)
     selected = tenant_auth.settings(args)
     assert selected["username"] == username and selected["login_origin"] == LOGIN
     assert "identities" not in selected
@@ -310,6 +313,7 @@ def test_interactive_can_accept_configured_login_defaults(tmp_path, monkeypatch,
     monkeypatch.setattr("builtins.input", confirm)
     hidden = Mock(side_effect=AssertionError("Configured password is available"))
     monkeypatch.setattr(login_prompt.getpass, "getpass", hidden)
+    args = invocation(args)
     selected = tenant_auth.settings(args)
     assert selected["username"] == "alice@company.test"
     assert tenant_auth.browser_credentials(selected)["password"] == SECRET
@@ -340,6 +344,7 @@ def test_interactive_can_edit_configuration_defaults(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setenv("QE_BOB", SECRET)
+    args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["username"] == "bob"
     assert config["login_origin"] == "https://other-keycloak.test"
@@ -358,6 +363,7 @@ def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     hidden = Mock(return_value=SECRET)
     monkeypatch.setattr(login_prompt.getpass, "getpass", hidden)
+    args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["session"] == "qe-alice"
     assert tenant_auth.browser_credentials(config)["password"] == SECRET
@@ -380,6 +386,7 @@ def test_interactive_can_choose_manual_browser_instead_of_configured_password(
     )
     answers = iter(["n", "", "browser"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["manual_login"] and "username" not in config
     assert tenant_auth.browser_credentials(config) is None

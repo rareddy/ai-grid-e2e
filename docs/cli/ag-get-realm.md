@@ -18,7 +18,7 @@ Aliases: `realms`.
 ## Examples
 
 ```bash
-ag get realm qe-company
+ag get realm acme-corp
 ```
 
 ## Resource file
@@ -30,7 +30,7 @@ ag get -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Realm
 metadata:
-  name: qe-company
+  name: acme-corp
 YAML
 ```
 

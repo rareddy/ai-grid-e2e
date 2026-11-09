@@ -6,8 +6,8 @@
 | Date | 2026-11-08 |
 | Scope | All of `src/`, `tests/`, `docs/`, `README.md`, `AGENTS.md`, `Jenkinsfile`, `pyproject.toml`, `examples/` (working tree; nearly everything is uncommitted) |
 | Method | Read the source and docs, ran the full static/test pipeline, and probed the CLI (`--help`, option rejection) to confirm the UX findings. No live environment was used. |
-| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit. The response log reflects all of them. |
-| Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. |
+| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary. The response log reflects all of them. |
+| Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. **Added 2026-11-09:** the framework supports a **multi-user view**: a run covers many personas, **each test runs as a single persona**, and the persona comes from the configuration file; see §16. |
 
 **How to use this document.** Each finding has an ID, evidence (`path:line`), impact
 and a recommendation. To fix or dispute one, fill in its row in the
@@ -1162,8 +1162,8 @@ live.
 | ID | Sol | My verdict |
 | --- | --- | --- |
 | R1/S1 | Closed by `3e2d157` | **Agree,** verified above. |
-| R2 | Accepted, deferred to the next adapter change; it should also cover direct adapter callers, tests, replay values and kubeconfig lifetime | **Agree.** That scope is right and makes the change more precise than my sketch. |
-| R3 | Accepted as an open compatibility gap. Sol does not record a direct-only decision, because nothing shows every target network is direct. | **Agree,** with two corrections to my §12 wording that Sol pointed out (below). |
+| R2 | Low | Fixed in working tree | Sol | Typed CommandContext carries environment/targets/original kubeconfig; direct callers initialize it too |
+| R3 | Medium | Fixed in working tree | Sol | Explicit network proxy/proxy-env/no-proxy across HTTPX and Playwright; hashed session binding and protocol compatibility |
 
 **Corrections to §12.3 R3 (conceded):**
 
@@ -1210,11 +1210,810 @@ as its own commit, so it gets the first real diff review on top of the baseline.
 
 ---
 
+## 14. Sixth pass: two-axis code review of the full baseline (2026-11-09)
+
+- **Diff:** `git diff d963a88...HEAD`. Commits `3e2d157` and `9bfc825` cover 262 files
+  and about 34k lines.
+- **Method:** two independent reviewers ran in parallel.
+  - **Standards:** `AGENTS.md`, `docs/cli-maintenance.md`, `docs/audit.md` and
+    `docs/automation.md`, plus a baseline of Fowler code smells. Anything ruff or
+    mypy enforces was skipped.
+  - **Spec:** the "User decisions and working conventions" section of `AGENTS.md`,
+    `docs/command-identities.md` and the linked behavior guides.
+- **Excluded:** known open items R2 and R3, and the documented direct-Keycloak user
+  and group deviations.
+- **Verification:** I checked every finding kept below against the code. Two findings
+  from each reviewer were dropped because they quoted superseded requirements.
+
+The axes are reported separately on purpose. A change can follow every convention
+and still implement the wrong thing, or the reverse.
+
+### 14.1 Standards
+
+#### Documented-standard violations
+
+**CS1. Destructive confirmation prompts because a terminal is attached — Medium**
+
+- **Evidence:** `cli_support.confirm_removal` (`cli_support.py:124-135`) prompts
+  whenever `sys.stdin.isatty()` is true and no `--confirm-*` flag was given. It never
+  checks `args.interactive`. It is called from realm removal (`realm_cli.py:404`),
+  subscription removal (`subscription_cli.py:168`) and model undeploy
+  (`model_cli.py:203`). API-key removal correctly requires `--interactive` first
+  (`api_key_cli.py:143-144`).
+- **Standard:** `AGENTS.md:32`: "`--interactive`/`-i` opts into prompts; there is no
+  … automatic interactive mode based on terminal presence." The same line also says
+  "Preserve destructive-operation confirmation requirements."
+- **Impact:** The same `ag remove … --apply` behaves differently in a terminal and in
+  Jenkins, and it behaves differently from `remove api-key`. Copying a command line
+  that works in CI into a terminal can block on an unexpected prompt.
+- **Recommendation:** Prompt for the typed target name only with `-i`. Otherwise
+  require `--confirm-<kind> NAME` and fail with the existing message. This keeps the
+  confirmation requirement while removing the decision based on the terminal. Add a
+  test that runs with a terminal attached but no `-i` and expects the "requires
+  confirmation" error.
+
+**CS2. Gateway prompt duplicated outside `configuration.py` — Low**
+
+- **Evidence:** `tenant_auth.py:61-63` repeats the
+  `input("Tenant gateway HTTPS URL: ")` prompt that `configuration.resolve_gateway`
+  already owns (`configuration.py:265-270`).
+- **Standard:** `AGENTS.md`, "Shared utility configuration": "Use `configuration.py`
+  for … gateway resolution."
+- **Recommendation:** Have `tenant_auth` call `configuration.resolve_gateway`, or the
+  tenant adapter's equivalent, instead of prompting itself.
+
+#### Baseline smells (judgement calls)
+
+**CS3. Duplicated code: tenant replay builders — Low-Medium**
+
+- **Evidence:** The same steps appear in `tenant_model_cli.py:58-77`,
+  `tenant_subscription_cli.py:62-81`, `api_key_cli.py:148-167` and
+  `session_cli.py:40-58`:
+  1. a loop over `("environment_context", "tenant_ca_file", "user_token_env",
+     "login_timeout", "session")`;
+  2. `--interactive`;
+  3. `browser_login_replay(args)`;
+  4. `--insecure`/`--ephemeral`.
+- **Recommendation:** Add `cli_support.tenant_replay_arguments(args)` next to the
+  existing `replay_arguments`. The audit replay of tenant commands then can't drift
+  between commands.
+
+**CS4. Duplicated code: interactive prompt idioms — Low**
+
+- **Evidence:**
+  - The yes/no selection loop (`while True: ask(... "[y/N]") ... "Enter yes or no."`)
+    appears in `group_picker.py:24-31`, `subscription_cli.py:72-80` and
+    `model_cli.py:134-142`.
+  - The "Apply …? [y/N]" prompt is inlined in `api_key_cli.py:140`,
+    `resource_cli.py:214`, `organization_cli.py:273` and `directory_cli.py:144`.
+  - The "`--interactive` needs a terminal" guard is copied into 8 adapters, for
+    example `session_cli.py:35`, `api_key_cli.py:61`, `provider_cli.py:49` and
+    `realm_cli.py:239`.
+- **Recommendation:** Add `cli_support.ask_yes_no(question)` and
+  `cli_support.confirm_apply(summary)`. Run the terminal guard once in `main`
+  (or in common option handling) when `args.interactive` is set. `AGENTS.md`
+  requires the same simple choice style everywhere, and one helper guarantees it.
+  CS1 fits here as well.
+
+**CS5. Shotgun surgery: the audit allowlist — Low-Medium**
+
+- **Evidence:** `audit.py:40-160` keeps hand-written `values` and `flags` sets that
+  cover every CLI option. A verb/kind table follows at `audit.py:173-184`. Every new
+  parser option therefore means a second edit in `audit.py`. The original review
+  found the two had already diverged once, on `--patch`/`-p`, which was intentional
+  that time.
+- **Recommendation:** Generate the allowlist from parser metadata. Mark sensitive
+  options at the place they are registered, for example
+  `add_argument(..., help=..., ).audit = "omit"` or a small registry in
+  `configuration.py`. Then `audit.py` only reads the parser. A test that every parser
+  option is either allowlisted or explicitly marked as omitted would also prevent
+  silent gaps.
+
+**CS6. Evidence lost when cleanup fails — Low**
+
+- **Evidence:** `testing/resources.py:148-154` catches `except Exception` during key
+  cleanup and raises `AgError(...) from None`. That drops the cause entirely: no
+  exception type, step or status code is kept.
+- **Standard tension:** `AGENTS.md`, "Reliability": "retries must retain the first
+  failure and its evidence", and "Attach … sanitized diagnostics to failures".
+  Redaction is the right intent, but it doesn't require throwing everything away.
+- **Recommendation:** Record a sanitized cause in the receipt and the audit event:
+  the exception type, plus the `status_code`/`product_code` for an `HttpStatusError`.
+  Keep the error message itself redacted.
+
+#### Dropped after verification
+
+- **"No `--payload`/`--input-schema` on every leaf command."** That quotes a
+  superseded requirement. The current `AGENTS.md:31` replaced the JSON payload design
+  with `-f`/`--filename` resource documents and says "Do not add per-command JSON flag
+  bags".
+
+#### Checked and clean
+
+- `--insecure` is opt-in.
+- `connections.tls_context` is the only TLS constructor.
+- Inference imports nothing from the browser, tenant or login modules.
+- Page objects use role and test-id selectors.
+- The two remaining sleeps (`browser_sessions.py:205`, `:703`) wait only on a local
+  socket and have deadlines.
+
+### 14.2 Spec
+
+#### (b) Behaviour not asked for
+
+**CP1. `--insecure` turns off TLS verification without a recorded exception — Medium (decision)**
+
+- **Evidence:**
+  - `connections.tls_context(insecure=True)` returns `verify=False`
+    (`connections.py:17-18`).
+  - Browser sessions set `ignore_https_errors` (`browser_sessions.py:385`).
+  - The flag is available on `ag query`, `ag create api-key` and the tenant catalog
+    reads.
+  - It is documented as test-only (`docs/cli/configuration.md:181`), and each use is
+    audited (`inference_tls` event).
+- **Spec:** `AGENTS.md`, "Reliability": "Keep TLS verification enabled and use
+  configured CA trust." The spec has no exception for it.
+- **Recommendation:** This is a user decision.
+  - **Option 1:** record a narrow exception in `AGENTS.md`, for example "`--insecure`
+    is allowed only for disposable lab gateways, never in Jenkins". Then enforce it,
+    for example by refusing `--insecure` when `CI`/`JENKINS_URL` is set.
+  - **Option 2:** remove the flag and require `--tenant-ca-file`.
+
+  Don't leave a documented test-only switch that the policy forbids.
+
+#### (c) Implemented, but the implementation looks wrong
+
+**CP2. An organization rename skips the protection and name checks — High (safety)**
+
+- **Evidence:**
+  - `resource_cli.py:193-196` calls `is_protected("organization", ...)` only on the
+    **current** `metadata.name`.
+  - `patching.py:23` allows `metadata.name` to be patched for `Tenants`.
+  - The new value is checked neither against the protection policy nor against the
+    DNS-name rule.
+  - So `ag patch organization qe-acme -p '{"metadata":{"name":"saas"}}' --apply`
+    passes every client-side guard. The same goes for renaming to a `grid-tenant-N`
+    pattern or a name in the environment's `protected.organizations`.
+- **Spec:**
+  - `AGENTS.md`, "Resource operations and cleanup": "Protect `saas`, `main`,
+    built-in/shared realms and the other configured protected resources."
+  - `docs/resource-utilities.md`: `metadata.name` must be a "lowercase DNS name".
+- **Impact:** Renaming a test organization to a protected name can shadow or collide
+  with a shared tenant. It also makes later protected-name checks refuse to clean the
+  renamed resource up. The server may reject some of these cases, but the utility's
+  own guarantee is broken.
+- **Recommendation:** In the `Tenants` patch path, validate the **resulting**
+  `updated["metadata"]["name"]`:
+  - It must be a lowercase DNS label, using the validator `organization_cli` already
+    uses for creation.
+  - It must not be protected (`is_protected("organization", new_name)`).
+
+  Add regression tests for renaming to `saas`, to `grid-tenant-1`, to a configured
+  protected name, and to an invalid DNS value.
+
+**CP3. Realm removal does not consult CPA for dependent organizations — Low (accepted risk; already decided)**
+
+- **Evidence:** `keycloak/removal.py:114-130` checks only shared-realm IdPs and
+  organizations plus local receipts. A CPA tenant whose OIDC issuer points at the realm
+  (`organization_cli.py:78`) but has no reconciled IdP yet would not block deletion.
+- **Spec:** `AGENTS.md`: "Realm removal refuses active organization/IdP dependencies."
+- **Status:** This was decided under A4. Sol kept realm-only removal free of CPA
+  credentials and availability, and I accepted that. It is recorded here only so the
+  residual window is explicit.
+- **Optional, cheap mitigation:** when provider configuration is present, *also* run a
+  best-effort CPA `Tenants` check that matches the realm's issuer. Warn on failure
+  rather than refusing, so removal never comes to depend on CPA.
+
+#### Dropped after verification
+
+- **"No `--payload`/`--input-schema`."** Superseded, as in §14.1.
+- **"No versioned JSON output contract; `ag query` has no `--output`."** The current
+  `AGENTS.md:31` says "Do not add … wrapper result envelopes". `ag query` streams the
+  provider's native chunks by design.
+
+#### Checked and consistent with the spec
+
+- `--as` rejects options from the other path (`catalog_cli.py:66-76`).
+- Patch handling is a restricted RFC 7396 merge, with field masks, version lock and
+  readback.
+- The group picker shows a complete unnumbered list, asks yes/no per group, and uses
+  the "AI Grid Tenant User groups" label.
+- The `.test` email guard is in place (`keycloak/users.py:75`).
+- Subscription removal opens CPA only.
+- Creation uses the read-only directory connection.
+- `ag query` is browser-free.
+- `ag get usage` has no `--view`.
+- Realm dependency checks run before `--allow-unmanaged` is honored.
+- Model undeploy surfaces dependent subscriptions.
+
+### 14.3 Summary
+
+- **Standards:** 6 findings. CS1–CS2 break documented standards; CS3–CS6 are
+  judgement calls. The worst is CS1, the destructive prompt triggered by a terminal.
+- **Spec:** 3 findings. CP1 needs a decision, CP2 must be fixed, and CP3 is an
+  accepted risk. The worst is CP2, an organization rename that bypasses protection.
+
+**Suggested order:**
+
+1. **CP2:** small and safety-relevant.
+2. **CS1:** a one-line condition change plus a test.
+3. **CP1:** the user's decision.
+4. **CS3–CS5:** together, as one `cli_support` and audit cleanup.
+5. **CS2, CS6:** when those files are next touched.
+
+Make each one its own commit on top of `9bfc825`.
+
+---
+
+## 15. Seventh pass: architecture deepening opportunities (2026-11-09)
+
+This pass looks for places to **deepen** modules: to put more behaviour behind a
+smaller interface, so that callers get more leverage and maintainers get locality.
+
+**Vocabulary** (used exactly as defined):
+
+- **Module:** anything with an interface and an implementation.
+- **Interface:** everything a caller must know to use the module, including its
+  invariants, ordering constraints and error modes.
+- **Depth:** behaviour per unit of interface.
+- **Seam:** where an interface lives, so behaviour can change without editing there.
+- **Adapter:** a concrete thing that fills a seam.
+- **Leverage:** what callers gain from depth.
+- **Locality:** change and bugs concentrated in one place.
+
+The **deletion test** asks: if this module were deleted, would its complexity
+concentrate somewhere (it was earning its keep) or just move to its callers (it was
+a pass-through)?
+
+**Method:**
+
+- The git history is a single baseline commit, so the hot spots come from §§1–14.
+  - There is no `GLOSSARY.md`.
+  - The two files in `docs/adr/` are research notes, not decisions, so nothing here
+    re-opens a recorded decision. Where a candidate touches an agreed review decision
+    (A5, A11, or the API-boundary deviations), this section says so.
+- One exploration agent walked `src/ai_grid_e2e` and `tests/unit`. I checked its main
+  counts against the tree:
+  - the deferred-JSON check is copied 6 times;
+  - there are 62 writes to `args.*` across 14 modules;
+  - there are separate replay builders: `cli_support.replay_arguments`,
+    `tenant_replay_arguments`, `tenant_auth.browser_login_replay`,
+    `model_cli.model_replay`, plus inline lists;
+  - `tenant_auth.py` and `tenant_connection.py` open with the same docstring.
+- **Caveat:** the tree had about 158 uncommitted changed paths during this pass
+  (Sol's in-progress work, for example `cli_audit.py` and `command_context.py`), so
+  line numbers may shift.
+- The visual version (before/after diagrams) was generated as a local HTML report.
+  It is not part of the repository.
+
+**Already improved:** the audit option allowlist (CS5) is now built from parser
+metadata (`cli_audit.py:11-53`, `AuditParser` with an `audit_policy` on each option).
+Only the verb/kind regex table at `audit.py:105-116` is still hand-written.
+
+**Rough sizes:**
+
+- 62 writes to `args.*` across 14 modules;
+- about 9 places hold a per-kind table;
+- 52 references to `allow_unmanaged` across 13 files;
+- tests patch `builtins.input` 23 times and `sys.stdin.isatty` 19 times;
+- 33 tests assert on `replay_argv`/`replay_command`.
+
+### AR1. One mutation runner: plan → preview → consent → replay → apply → show — **Strong**
+
+**Dependency:** in-process, with a terminal reader injected.
+
+- **Files:**
+  - `realm_cli.py:359-448`
+  - `subscription_cli.py:144-227`
+  - `model_cli.py:153-230`
+  - `organization_cli.py:139-219`
+  - `api_key_cli.py:130-181`
+  - `resource_cli.py:121-162`
+  - `directory_cli.py:128-164`
+  - `cli_support.py:48-248` (`show`, `confirm_removal`, `replay_arguments`)
+- **Problem:** each mutating command hand-sequences the same six steps, and the copies
+  have drifted:
+  - The deferred-JSON-output check is copied 6 times.
+  - **There are four deletion-confirmation implementations:**
+    - `cli_support.confirm_removal`, which audits `deletion_confirmation`;
+    - `organization_cli.py:152-160`, which sends **no audit event**;
+    - `api_key_cli.py:139-145`;
+    - the cluster patch at `resource_cli.py:139-146`.
+  - **There are two replay policies.** `cli.dispatch` (`cli.py:172-186`) replays the
+    raw argv for 8 hard-coded kinds; the other commands build a resolved argv.
+  - **The plan has three different shapes:**
+    - `plan.summary()` is a method (Keycloak and subscription plans);
+    - `OrganizationPlan.summary` is a field;
+    - `plan_model` returns a plain dict.
+  - `cli_support.show` (`cli_support.py:48-116`) chooses what to print by probing
+    which keys the summary dict has.
+  - CS1 (a terminal triggers the prompt) exists in only one of the four confirmation
+    copies.
+- **Deepening:** a runner module owns the sequence and its invariants: when to defer
+  output, where the preview goes, the consent rules, the replay audit event, apply,
+  and show. A resource kind supplies only four things at the seam: plan, apply,
+  confirmation target and replay fields.
+  - Seven adapters (realm, subscription, model, organization, api-key, patch, user)
+    would fill that seam, so it is a real seam, not a hypothetical one.
+- **Deletion test:** delete `cli_support.py` today and its complexity spreads back into
+  the seven command modules. It is a grab-bag, not a deep module. The runner would
+  concentrate that complexity.
+- **Tests:** consent and replay rules get tested once against the runner with a fake
+  plan. Most of the 23 `input` and 19 `isatty` monkeypatches go away. Full-transport
+  CLI tests (`test_subscriptions.py:252-440`, `test_models`, `test_cpa_organizations`,
+  `test_api_keys`) can shrink to per-kind plan and apply checks.
+- **Fixes in one place:** CS1, CS3 and CS4 from §14, and the unaudited organization
+  confirmation.
+
+### AR2. An invocation value instead of a mutated `argparse.Namespace` — **Strong**
+
+**Dependency:** in-process.
+
+- **Files:**
+  - `provider_cli.py:39-44`, `:91-102`: `resolve_provider_target` overwrites
+    `args.provider_*`, sets `args.context = None` and rewrites `args.kubeconfig`.
+  - `directory_cli.py:285-286`: `setattr` for every `DirectoryOverrides` field.
+  - `directory_cli.py:308`: `args.url = kc.base`.
+  - `subscription_cli.py:117-142`: saves `context`, `cluster` and `kubeconfig`,
+    clears them for provider resolution, then restores them for directory resolution.
+  - `tenant_auth.py:97-99`.
+  - `command_context.py` (29 lines).
+  - `cli_support.py:168-183`: replay builders read the mutated `args`.
+- **Problem:**
+  - Resolved state has two carriers: 62 `args` writes, plus a `CommandContext` that
+    holds only part of the state.
+  - A replay is correct only if resolution ran first, and in the right order. This is
+    an ordering constraint that nothing enforces.
+- **Deepening:** resolve once into an *invocation* value. It holds the provider,
+  directory and tenant targets and the original kubeconfig, and it can produce its
+  own replay flags. Adapters read from it; `args` is read-only after parsing.
+- **Deletion test:** `command_context.py` is shallow and would be absorbed.
+- **Tests:** removes resolver monkeypatches such as
+  `resource_cli.resolve_provider_target → None` and
+  `cli.resolve_target`/`keycloak_connection → forbidden`
+  (`test_subscriptions.py:408-409`, `test_resource_extensions`).
+- **Relationship:** this closes R2 completely, and AR1 needs it first. The runner
+  needs one carrier to read resolved state from.
+
+### AR3. One browser sign-in module behind the tenant session — **Strong**
+
+**Dependency:** local-substitutable (Playwright and the Unix-socket worker).
+
+- **Files:**
+  - `tenant_connection.py:54-185`
+  - `browser_sessions.py:382-510`
+  - `browser_login.py:105-119`
+  - `tenant_auth.py`
+  - `tenant_access.py:38` and `:157`
+  - `tests/conftest.py:106`
+- **Problem:**
+  - **Duplicated sign-in flow.** The ephemeral branch of `_user_connection` and
+    `BrowserOwner.launch`/`acquire` each implement the same steps:
+    1. import Playwright;
+    2. build launch options (channel, proxy, headless);
+    3. `navigate_login`;
+    4. `automatic_login` or `wait_for_login`;
+    5. `browser_error` classification.
+  - **Import cycle.** `tenant_connection`, `browser_sessions` and `browser_login`
+    import each other through 5 function-level imports.
+  - **Two-faced `tenant_auth`.** It has the same docstring as `tenant_connection`,
+    re-exports five of its names, and adds CLI `settings()` that writes into `args`.
+    Tests import connection behaviour through it.
+  - **Typed value goes untyped.** The `TenantTarget` TypedDict becomes
+    `dict[str, Any]` at `user_connection`.
+- **Deepening:** a single browser sign-in module (launch, navigate, automatic or manual
+  wait, error classification) that both the ephemeral path and the daemon owner call.
+  `tenant_auth` becomes a pure CLI adapter, and `TenantTarget` stays typed end to end.
+  - Two adapters (real Chrome, and a fake page in tests) make the seam real.
+- **Deletion test:** delete `tenant_auth` and nothing concentrates; it is mostly a
+  pass-through.
+- **Tests:** about 30 monkeypatches across `browser_sessions` (8), `tenant_connection`
+  (8, including `importlib`), `session_cli` (6) and `tenant_auth` (9) collapse onto
+  one fake browser at the sign-in seam.
+- **Decision note:** keep the live-browser daemon. The user chose it, and A5 accepted
+  it. The deepening is only at the sign-in seam.
+
+### AR4. One per-kind resource descriptor — **Worth exploring**
+
+**Dependency:** in-process.
+
+- **Files:** the same kind knowledge is held in about 9 places:
+  - `resource_files.FIELDS`/`VERBS` (`resource_files.py:19-74`), plus `kind ==` rules
+    at `:134-148` and `:257-271`;
+  - `patching.FIELDS` (`patching.py:8-24`);
+  - `resource_cli.SERVICES` (`resource_cli.py:29-34`);
+  - 5 `service ==` checks in `provider_resources.py`;
+  - 6 `service ==` checks in `catalog_cli.py:85-145`;
+  - parser wiring per kind (`cli.py:61-163`);
+  - the `realm_cli` kind cascade and help dict (`realm_cli.py:53-200`);
+  - `command_handlers.HANDLERS` plus a special case in `invoke` (`:31-37`);
+  - the `cli.dispatch` kind list (`cli.py:172-181`);
+  - the `audit.safe_argv` verb/kind table (`audit.py:105-116`).
+- **Problem:**
+  - Adding a kind touches up to 9 files.
+  - The model patch policy is split: the replicas/scaling rule is at `patching.py:57`,
+    the placement rule at `provider_resources.py:159`.
+  - **CP2 is a symptom.** The organization rename bypasses protection and the name rule
+    because those rules are not attached to the patchable `metadata.name` field.
+- **Deepening:** one descriptor per kind that the parser, `-f` expansion, patching and
+  audit all read. It holds:
+  - the document fields and the provider service;
+  - the patchable fields, each with its validation and protection rule;
+  - the name rule and the handler.
+
+  `patching` takes on the per-service rules.
+- **Deletion test:** `patching.py` earns its keep (merge, version guard, verify). The
+  scattered tables do not; they only move.
+- **Tests:** `test_resource_files`, `test_audit` and the patch-guard tests become
+  table-driven.
+
+### AR5. One ownership module: local receipts plus backend markers — **Worth exploring**
+
+**Dependency:** local-substitutable (filesystem) plus ports & adapters (remote
+annotations and attributes).
+
+- **Files:**
+  - **Local inventories:**
+    - `api_keys.KeyInventory` (`api_keys.py:20-50`) and
+      `organizations.OrganizationInventory` (`organizations.py:79-98`) are
+      near-identical: a sha256-scoped JSON file, record validation, and
+      `write_private`.
+    - `testing/resources.OwnedTestKey` keeps a third receipt, `run.json`
+      (`testing/resources.py:57-69`).
+  - **Server-side markers:**
+    - `subscriptions.SUBSCRIPTION_OWNER` (`:15`, `:288`) and `models.MODEL_OWNER`
+      (`:13`, `:237`);
+    - `keycloak/ownership.OWNER`/`INVENTORY` and `keycloak/users.USER_OWNER`
+      (`:29`, `:599`);
+    - `keycloak/receipts.RECEIPT`.
+- **Problem:**
+  - "Is this mine, and may I delete it?" has six implementations, each with its own
+    `--allow-unmanaged` gate (52 references across 13 files).
+  - `keycloak/receipts.py` (42 lines) is used once, through a lazy import
+    (`removal.py:121`).
+- **Deepening:** one ownership module with two shapes behind one interface:
+  - a local receipt store: scope, record, verify;
+  - a marker policy: mint, read, verify, unmanaged override, with an adapter per
+    backend (CPA annotation, Keycloak attribute).
+- **Deletion test:** `receipts.py` and `ownership.py` are shallow; their content only
+  moves into `removal.py` and `realm.py`.
+- **Tests:** ownership-refusal tests, now spread across `test_api_keys`, `test_models`,
+  `test_users`, `test_groups` and `test_subscriptions`, would run against the store and
+  policy directly.
+- **Decision note:** this touches **A11**. Existing markers and receipts need a
+  versioned migration, so only re-open it together with A11, when a second provisioned
+  resource enters a scenario. It is the natural home for an opt-in `AG_RUN_ID`.
+
+### AR6. Move user patch logic out of the CLI module — **Speculative**
+
+**Dependency:** ports & adapters (remote Keycloak HTTP).
+
+- **Files:**
+  - `directory_cli.py:36-120` (`patch_user`) and `:166-210` (directory read cascade);
+  - `keycloak/users.py`;
+  - `provider_resources.py:131-198` (`PatchPlan`).
+- **Problem:** domain logic sits inside a `_cli` module: validation, an optimistic
+  re-read, group and role diffs, and readback. Pytest can't reach it without the CLI
+  modules. It also uses a different plan/apply style (`apply=bool` re-plan) from the
+  provider `PatchPlan`.
+- **Deepening:** move it into `keycloak/users.py` as a plan/apply pair in the
+  `PatchPlan` shape, so the AR1 runner can drive it.
+- **Decision note:** user and group commands are documented API-boundary deviations
+  slated for migration to product APIs (`docs/command-identities.md`). Deepening code
+  that may be deleted has little payoff. Revisit only if those commands are kept.
+
+### 15.1 Top recommendation
+
+Do **AR2 (invocation value) first, then AR1 (mutation runner).**
+
+- The runner needs one carrier of resolved state to read from. Today that state is
+  spread across 62 `args` writes and a half-adopted `CommandContext`.
+- AR2 closes R2.
+- AR1 then concentrates consent, replay and output in one deep module, which fixes
+  CS1, CS3, CS4 and the unaudited organization confirmation once.
+- AR3 is independent and can proceed in parallel.
+- AR4 is the structural fix behind CP2. Fix CP2 directly first, because it is a safety
+  issue, then consider AR4.
+
+This section proposes *where* to deepen, not interfaces. Each candidate should get its
+own design discussion before any interface is chosen.
+
+---
+
+## 16. Multi-user view: user decisions (2026-11-09)
+
+The user clarified how the framework should support multiple users:
+
+- **A run covers many personas, and each test runs as a single persona.** Do not
+  assume one test drives several users.
+- **The persona comes from the configuration file.** That is intentional, and it
+  stays: the scenario config selects the identity for the run.
+- **A per-user default secret-file path is not a concern.**
+- **Keep the review at the architecture level of §15.**
+
+An earlier draft of this section proposed per-test persona selection, persona-keyed
+session caches and a per-user secret path (MU1–MU5). Those proposals are **withdrawn
+or rejected by the user** and should not be re-suggested. The §15 recommendations
+(AR1–AR6) and their original ranking stand unchanged:
+
+1. **AR2** (invocation value), then **AR1** (mutation runner).
+2. **AR3** (browser sign-in module), in parallel.
+3. **AR4** and **AR5:** worth exploring. AR5 only together with A11.
+4. **AR6:** speculative.
+
+Fix **CP2** (organization rename protection) directly first, because it is a safety
+issue.
+
+---
+
+## 17. Eighth pass: Sol's implementation and architecture responses (2026-11-09)
+
+This pass checks the three new sections of [Sol's response](review-by-sol.md):
+
+- "Independent self-review with Opus fifth pass" (SR1–SR4);
+- "Implementation response to self-review and Opus section 14";
+- "Architecture response to Opus sections 15–16".
+
+All of it is **uncommitted** on top of `9bfc825`: 163 files changed, +2,665/−1,864
+lines.
+
+### 17.1 Verification
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/unit` | **848 passed** |
+| ruff lint and format | Pass, 254 files |
+| strict mypy | Pass, 73 source files |
+| `cli_reference --check` | 0 changes |
+| AR1 mutation runner | `mutations.run_mutation` (110 lines) is used by all 7 mutating adapters: realm, subscription, model, organization, api-key, provider patch and directory. The deferred-JSON check now exists **once** (`mutations.py:82`), down from 6. `confirm_target` audits every consent outcome, including `missing` and wrong values, so organization deletion is now audited. Replay is emitted after consent, with confirmations omitted. |
+| AR2 invocation | `command_context.Invocation` is a frozen snapshot of the parsed options plus a typed `CommandContext` (environment, provider/directory/tenant targets, original kubeconfig). **There are 0 writes to `args.*` or `setattr(args, …)`** in the package, down from 62. |
+| AR3 sign-in | `browser_login` (279 lines) owns runtime loading, launch, navigation, automatic or manual sign-in and error classification. `browser_login` and `browser_sessions` no longer import `tenant_connection`. `TenantTarget` moved to the neutral `tenant_target.py`. |
+| CS1 | `confirm_target` prompts only when `interactive and sys.stdin.isatty()` (`mutations.py:37`). Otherwise it refuses and names the flag. |
+| CP2 | The provider patch path validates the **new** organization name and checks both the old and new names against the protection policy (`provider_resources.py:149-157`, using the shared `organizations.validate_organization_name`). |
+| R3 | `network.NetworkPolicy` feeds `connections.http_client(network=…)` and the Playwright launch options. Ambient proxies stay ignored. A change in network policy refuses browser-session reuse. |
+| CP1 | `AGENTS.md:132` now records a "user-approved exception" for explicit `--insecure` on tenant and inference connections, including unattended runs. See the note in §17.3. |
+
+### 17.2 Verdicts
+
+| ID | Sol | Verdict |
+| --- | --- | --- |
+| AR1 | Implemented | **Agree, verified.** Consent, replay and output now have locality. Keeping resource-specific preview and consent *sequencing* inside the runner's callbacks, rather than one generic summary, is reasonable. Two small residues are in V1 and V2 below. |
+| AR2 | Implemented | **Agree with the outcome.** No resolver rewrites options, and replay no longer depends on resolution order. The *shape* has one residue (V2). |
+| AR3 | Implemented | **Agree, verified.** The remaining lazy import from the tenant transport to the worker is a one-way optional dependency, which is acceptable. The compatibility re-exports in `tenant_auth` are fine. |
+| AR4 | Deferred until the next product kind | **Agree.** Designing the descriptor around a real new kind is the right trigger, and CP2 was fixed directly. |
+| AR5 | Deferred with A11 | **Agree.** This matches §15's own condition. |
+| AR6 | Deferred while the boundary deviation stands | **Agree.** This matches §15. |
+| CS1–CS6 | Fixed | **Agree.** CS1 and CP2 are verified above. CS5 is now generated from parser actions. CS6 records the first sanitized cause in the receipt. |
+| CP1 | Resolved by user instruction; `AGENTS.md` updated | **Agree on the outcome, subject to the user's confirmation** (§17.3). |
+| CP3 | Accepted limitation; best-effort check declined | **Agree.** A warning-only CPA check could imply that coverage existed when it did not. The guide now documents the reconciliation window. |
+| SR1 | Fixed (Sol's own finding) | **Agree, and this was a good catch.** It reopened B5, which I had closed in §12. My B5 verification checked selector-scoped guards, but not loss of eligibility through the enabled or role labels. |
+| SR2 | Fixed | **Agree.** Keeping the one-time key secret and its minimal receipt before surfacing an audit failure is the right order. Regressions confirm exactly one POST. |
+| SR3 | Fixed | **Agree.** Ownership readers now go through `read_private` with shape checks. This completes Q7. |
+| SR4 | Fixed | **Agree.** `plan_organization`, `apply_organization`, `plan_patch` and `patch_resource` make the remaining provider operations reachable from pytest without the CLI. |
+| R2 | Fixed by AR2 | **Agree.** Closed. |
+| R3 | Fixed in code; real proxy validation pending | **Agree.** Move it to fixed, with live proxy validation tracked as an integration prerequisite. |
+| MU1–MU5 | Excluded | **Agree.** This matches the user's decision in §16. |
+
+### 17.3 Remaining observations
+
+**V1. Dead `cli_support.confirm_removal` — Low.**
+`cli_support.py:119` still defines the old confirmation helper, the one with the CS1
+terminal behaviour, but nothing calls it any more. Delete it so nobody reintroduces
+the terminal-based prompt by mistake.
+
+**V2. `Invocation` resolves attributes through an implicit fallthrough — Low (shape).**
+`Invocation` subclasses `argparse.Namespace` and answers attribute reads through
+`__getattr__` (`command_context.py:41-63`), in this order:
+
+1. `provider_*` names come from the provider target.
+2. **Any `DirectoryTarget` field name** comes from the directory target:
+   `context`, `cluster`, `url`, `namespace`, `route`, `kubeconfig`, `ca_file`,
+   `token_env` and others.
+3. Some tenant keys come from the tenant target.
+4. Otherwise the original option is returned.
+
+Consequences:
+
+- **No type checking.** The typed targets are reached through an untyped attribute
+  path, so mypy cannot check `args.namespace` or `args.context`.
+- **Ambiguous names.** The same name means "what the user typed" before directory
+  resolution and "what was discovered" after it. Replay relies on that deliberately
+  (`cli_support.py:151-157`). Other readers, such as the `"context": args.context`
+  summaries at `subscription_cli.py:133` and `realm_cli.py:392`/`:447`, get whichever
+  value applies at that moment.
+- **Partial inheritance.** The class inherits `Namespace` mainly so that existing
+  adapter signatures keep working, while refusing writes. That is a mild *Refused
+  Bequest*.
+
+Sol's tests cover both resolution orders, so this is not a known bug.
+**Recommendation:** in new or touched code, read resolved values explicitly
+(`invocation(args).state.directory_target.context`) and reserve fallthrough for the
+compatibility surface. Long term, adapters could take the `Invocation` itself instead
+of `argparse.Namespace`, and the fallthrough could then be removed. Opportunistic,
+not urgent.
+
+**V3. `run_mutation` interface width — Low (watch).**
+The runner takes 11 parameters, 7 of them optional: `confirmation`, `changed`,
+`question`, `reader`, `target`, `before_apply`, plus the required callables. That is
+acceptable for 7 callers. If an eighth caller needs another switch, group the optional
+policy into one small `MutationPolicy` value rather than adding parameters, so the
+runner stays deep.
+
+**V4. Confirm the `AGENTS.md` TLS exception — user action.**
+CP1 was resolved by Sol editing the security rule in `AGENTS.md:132`, citing an
+earlier user instruction ("actually can we do like non verified https?") and later
+requests for unattended execution. `AGENTS.md` is the user's decision record, and
+this edit *relaxes* a security rule to include unattended runs. **The user should
+confirm the wording reflects their decision**, in particular "including unattended
+runs", before it is committed. If they confirm it, CP1 is closed.
+
+**V5. Commit the work — process.**
+This is again a large uncommitted diff (163 files). Commit it now, ideally in a few
+logical commits:
+
+1. SR fixes plus CP2 and CS1 (safety);
+2. R3, network policy;
+3. AR1–AR3, architecture;
+4. review documents.
+
+Later passes can then diff each change, and SR1-style regressions stay bisectable.
+
+### 17.4 Net position
+
+- **Closed (uncommitted):** AR1, AR2, AR3, R2, R3 (code), CS1–CS6, CP2, SR1–SR4.
+- **Agreed deferrals:** AR4 (next product kind), AR5 (with A11), AR6 (boundary
+  deviation), A11, A9/T1, and A12 deployment.
+- **Accepted limitation:** CP3.
+- **Open:**
+  - V4 (user confirmation of the TLS exception) and V5 (commit);
+  - V1–V3: Low, opportunistic.
+
+The framework now has a single mutation runner, an immutable invocation, one sign-in
+module and library-level operations for organization lifecycle and provider patching.
+That meets the architecture-level recommendations of §15 for the agreed scope. There
+are no remaining disagreements between the two reviews.
+
+---
+
+## 18. Keycloak boundary clarified: impact on the review (2026-11-09)
+
+### 18.1 The decision
+
+The user clarified the identity model (uncommitted `AGENTS.md`, "Scope and
+collaboration" and "Company realms, groups and users";
+`docs/command-identities.md#customer-idp-and-keycloak-reference-implementation`):
+
+- **Production customers bring their own IdP.** Grid organization onboarding connects
+  it through CPA's supported identity configuration and doesn't require a Keycloak
+  realm.
+- **Keycloak is the maintained reference implementation of the customer IdP.** Its
+  provisioning utilities are **permanent supported exceptions** to the product-API
+  rule, not temporary workarounds:
+  - realm create, remove, get and list;
+  - user and group create, remove and inventory;
+  - user patches for enabled state, group membership and broker roles.
+
+  No product API is expected to replace them.
+- **Subscription group discovery from Keycloak is opt-in** with
+  `--groups-from-keycloak`. The subscription library uses CPA only, and the default
+  CLI path takes the supplied groups or manual interactive entry. Discovery is never
+  inferred from configured Keycloak settings.
+- **Keycloak-specific items stay scoped to the reference implementation:**
+  provisioning, group discovery and password-form automation. Unsupported
+  external-IdP flows are reported, not assumed.
+
+### 18.2 Effect on earlier findings
+
+| Item | Before | Now |
+| --- | --- | --- |
+| User/group commands as "API-boundary deviations" (§1–§8 framing; excluded from the §14 spec review; the reason given for deferring AR6) | Temporary, awaiting migration to product APIs | **Withdrawn framing.** They are first-class, permanent reference-IdP utilities and are reviewed like any other part of the framework. |
+| **AR6:** move user patch logic out of the CLI module | Speculative; deferred "while the boundary deviation stands" | **Strong; do it next.** See §18.3. |
+| **A12:** read-only discovery runs with an admin credential | Fixed in code (read token required); deployment pending | **Lower risk: Low.** The default subscription path never touches Keycloak. Only `--groups-from-keycloak` does, and it already requires the read token. Provisioning the limited account is needed only by teams that use the opt-in. |
+| **AR5:** one ownership module | Deferred with A11 | **Unchanged deferral, but the seam is now certain.** The Keycloak markers are permanent, so CPA annotations and Keycloak attributes are two real adapters. When A11 arrives, the marker-policy seam is justified. |
+| **AR4:** per-kind descriptor | Deferred to the next product kind | Unchanged. Realm, user and group are permanent kinds the descriptor must cover. |
+| **CP3:** realm removal doesn't consult CPA | Accepted limitation | Unchanged and consistent. Realm removal applies only to reference-IdP realms. |
+
+### 18.3 AR6 revised: a user-patch plan/apply in `keycloak/users.py` — **Strong**
+
+**Dependency:** ports & adapters (remote Keycloak HTTP), already fronted by `Keycloak`.
+
+- **Evidence:**
+  - `directory_cli.patch_user` (`directory_cli.py:38-120`) holds all the user-patch
+    domain logic inside a CLI module: validation, the protection check, the
+    optimistic re-read, group and role diffs, and readback.
+  - `keycloak/users.py` already has the matching shapes for the other lifecycle
+    operations (`plan_user`/`apply_user` at `:342`/`:509`, and
+    `plan_user_removal`/`remove_user` at `:609`/`:642`).
+  - The tests reach the logic through the CLI module and monkeypatch its internals:
+    - `from ai_grid_e2e.directory_cli import patch_user` (`test_resource_extensions.py:17`);
+    - `monkeypatch.setattr(directory_cli, "find_user", …)` (`:320`).
+  - The directory read cascade (`directory_cli.py:166-210`) has the same placement
+    problem.
+- **Why now:** the original reason to defer (the code might be deleted) no longer
+  holds. Reference-IdP users are what persona scenarios provision, so the patch
+  operation must be reachable from pytest without the CLI. That is the same goal SR4
+  met for organization lifecycle and provider patching.
+- **Deepening:**
+  - Add `plan_user_patch(kc, options, patch) -> UserPatchPlan` and
+    `apply_user_patch(kc, plan)` beside `plan_user`/`apply_user`, with the same
+    plan-object shape.
+  - `directory_cli` keeps only parsing, prompting and the `run_mutation` call
+    (AR1).
+  - Directory reads move to library `list_*`/`get_*` functions in `keycloak/`.
+- **Deletion test:** `directory_cli` shrinks to an adapter, and the user-lifecycle
+  knowledge concentrates in `keycloak/users.py`.
+- **Tests:** patch tests import from `keycloak.users` and use the existing Keycloak
+  fakes, and the `directory_cli.find_user` monkeypatch goes away.
+
+### 18.4 IdP seam observations
+
+**I1. Keycloak is well contained; one generic module leaks — Low.**
+
+- Only these modules import the `keycloak` package:
+  - the package itself;
+  - `directory_access`, `directory_cli`, `realm_cli` and `group_picker`;
+  - `subscription_cli`, for the opt-in discovery only;
+  - **`cli_support`**, which imports `GroupOptions`, `RealmOptions` and `UserOptions`
+    (`cli_support.py:12-14`) and lists `keycloak.*` field-to-flag mappings
+    (`:23-24`).
+- `cli_support` is the shared CLI helper for every command, so a generic module
+  depends on the reference-IdP kinds.
+- Provider, tenant, inference, subscription-library and organization modules are free
+  of Keycloak.
+- **Recommendation:**
+  - Move the Keycloak option-type usage out of `cli_support` into `realm_cli` or
+    `directory_cli`, or have those modules register their own field-to-flag mappings.
+  - Add a rule to `test_framework_boundaries.py` that only the directory adapters and
+    `subscription_cli` (opt-in) may import `ai_grid_e2e.keycloak`. That keeps the
+    reference IdP from leaking into product-API code.
+
+**I2. Login automation: keep it a single Keycloak adapter; add no IdP seam yet — no
+action.**
+
+- `browser_login.KeycloakLoginPage` is the only automatic form adapter. External
+  IdPs use the generic manual path, `wait_for_login`.
+- With one adapter, an "IdP login" seam would be hypothetical, so don't introduce
+  it now.
+- Introduce it when a second customer IdP needs unattended login. Until then, the
+  user's rule applies: report unsupported external-IdP automation explicitly. The
+  existing refusal to type credentials outside the configured login origin already
+  enforces that.
+
+**I3. Organization onboarding already supports bring-your-own IdP — no action.**
+`organization_cli` accepts `--issuer` or `--idp-config-file` as alternatives to
+`--realm`/`--keycloak-url`, and the help text says "no Keycloak calls". That matches
+the user's decision.
+
+### 18.5 Updated order
+
+1. **V5:** commit the working tree.
+2. **AR6** (§18.3): user-patch plan/apply and directory reads into `keycloak/`.
+3. **I1:** remove the `cli_support` → `keycloak` dependency and add the layering rule.
+4. V1–V3 opportunistically.
+5. AR4 and AR5 on their agreed triggers.
+
+### 18.6 AR6 status check (2026-11-09, after Sol's update)
+
+Sol's response accepts AR6 as follow-up work and withdraws the old boundary-based
+deferral ("User decision: Keycloak directory exceptions" and "Clarification:
+permanent reference-IdP support" in `review-by-sol.md`). It also states that **the
+extraction is not implemented**. The code confirms this:
+
+- `patch_user` is still at `directory_cli.py:38`.
+- `keycloak/users.py` has no user-patch plan/apply functions.
+- `tests/unit/test_resource_extensions.py:17` still imports `patch_user` from
+  `directory_cli`, and `:320` still monkeypatches `directory_cli.find_user`.
+
+**Verdict:** the decision is settled (AR6 is accepted, and both reviews agree); the
+implementation is pending. The §18.3 recommendation and the §18.5 order stand.
+
+---
+
 ## Response log (fix or rebuttal)
 
 Fill in a row when acting on a finding. Use **Status**: `Open` · `Accepted` ·
 `Fixed (commit)` · `Rebutted` · `Deferred`. For a rebuttal, give the reasoning or the
-context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§13.
+context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§18.
 
 | ID | Severity | Status | Owner | Notes / rebuttal |
 | --- | --- | --- | --- | --- |
@@ -1230,7 +2029,7 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | A9 | Medium | Fixed (partial) | Sol | Frozen provider/directory targets, typed tenant mapping and subscription views; native CPA documents await versioned schemas |
 | A10 | Low | Rebutted — accepted | Sol | Protocols differ; generic paginator withdrawn |
 | A11 | Medium | Deferred | Sol | Smoke key isolation implemented; shared AG_RUN_ID marker/receipt migration remains unimplemented. Trigger and full rationale in Sol complete reassessment |
-| A12 | Medium | Fixed in code; deployment pending | Sol | Read path requires `AI_GRID_DIRECTORY_READ_TOKEN`/explicit ref, refuses admin fallback; limited account still to be provisioned |
+| A12 | Low (was Medium) | Fixed in code; deployment pending for opt-in only | Sol | Default subscription path never touches Keycloak; only `--groups-from-keycloak` needs the limited read account (§18.2) |
 | B1 | High | Fixed (3e2d157) | Sol | Verified via `--help` |
 | B2 | Medium | Fixed (3e2d157) | Sol | Verified via `--help` |
 | B3 | High | Fixed (3e2d157) | Sol | Neutral message + `--debug`/`AG_DEBUG=1` |
@@ -1261,5 +2060,39 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | Q9 | Low | Fixed (3e2d157) | Sol | `cluster_discovery.py` |
 | Q10 | Low | Fixed (3e2d157) | Sol | Accepted restraint |
 | R1 | High | Closed (3e2d157) | user | Baseline committed; no private paths or secrets tracked (§13.1) |
-| R2 | Low | Accepted — deferred maintenance | Sol | Typed command context when adapters are next touched; no current behavior failure demonstrated |
-| R3 | Medium | Accepted — open | Sol | Explicit proxy config for HTTPX + Playwright; `SSL_CERT_FILE` still honored and browser proxy not assumed (§13.2 corrections) |
+| R2 | Low | Fixed (uncommitted) | Sol | Immutable `Invocation`; 0 writes to `args` (§17.1); shape residue V2 |
+| R3 | Medium | Fixed in code (uncommitted); live proxy validation pending | Sol | `network.NetworkPolicy` for HTTPX and Playwright (§17.1) |
+| CS1 | Medium | Fixed (uncommitted) | Sol | `confirm_target` prompts only with `--interactive` (§17.1) |
+| CS2 | Low | Fixed (uncommitted) | Sol | Gateway prompt via `configuration.resolve_gateway` |
+| CS3 | Low-Medium | Fixed (uncommitted) | Sol | Shared tenant replay helper |
+| CS4 | Low | Fixed (uncommitted) | Sol | `ask_yes_no`/`confirm_apply`; resource-specific sequencing kept (accepted) |
+| CS5 | Low-Medium | Fixed (uncommitted) | Sol | Audit allowlist derived from parser actions |
+| CS6 | Low | Fixed (uncommitted) | Sol | First sanitized cause kept in the receipt |
+| CP1 | Medium | Resolved pending user confirmation | Sol | `AGENTS.md:132` exception added by Sol; user to confirm wording (V4) |
+| CP2 | High | Fixed (uncommitted) | Sol | New and old organization names validated and protection-checked (§17.1) |
+| CP3 | Low | Accepted limitation | Sol | Keycloak-only dependency model kept; guide documents the window (agreed) |
+| SR1 | High | Fixed in working tree | Sol | Capacity eligibility loss is checked alongside selector membership; focused disable/remove-label/role regressions |
+| SR2 | High | Fixed in working tree | Sol | Post-response audit errors surface only after durable key/receipt storage; pre-request audit failures still prevent POST |
+| SR3 | Medium | Fixed in working tree | Sol | Key/organization inventories use strict private reads, record validation and shared atomic writes |
+| SR4 | Medium | Fixed in working tree | Sol | Organization lifecycle and guarded provider patches exposed as reusable library operations; CLI parity tests |
+| AR1 | Strong | Fixed (uncommitted) | Sol | `mutations.run_mutation` used by all 7 mutating adapters (§17.1); residues V1, V3 |
+| AR2 | Strong | Fixed (uncommitted) | Sol | `Invocation` + typed `CommandContext` (§17.1); residue V2 |
+| AR3 | Strong | Fixed (uncommitted) | Sol | `browser_login` owns sign-in; import cycle removed (§17.1) |
+| AR4 | Worth exploring | Deferred | Sol | Until the next product kind needs it (agreed) |
+| AR5 | Worth exploring | Deferred | Sol | With A11 (agreed) |
+| AR6 | Strong | Accepted — implementation pending | Sol | Decision agreed (Keycloak is the permanent reference IdP); `patch_user` still in `directory_cli.py:38` (§18.6) |
+| MU1 | — | Rejected — user decision | user | Persona comes from the config file per run; intentional (§16) |
+| MU2 | — | Withdrawn | | Out of scope; architecture-level review only (§16) |
+| MU3 | — | Rejected — user decision | user | Per-user secret path is not a concern (§16) |
+| MU4 | — | Withdrawn | | Out of scope (§16) |
+| MU5 | — | Withdrawn | | Out of scope (§16) |
+| SR1 | High | Fixed (uncommitted) | Sol | Sol's self-review: capacity withdrawal bypassed active-model guard; reopened B5 and fixed |
+| SR2 | High | Fixed (uncommitted) | Sol | One-time key kept when post-response audit fails |
+| SR3 | Medium | Fixed (uncommitted) | Sol | Ownership readers through `read_private` with shape checks (completes Q7) |
+| SR4 | Medium | Fixed (uncommitted) | Sol | Library-level organization lifecycle and provider patch operations |
+| V1 | Low | Open |  | Delete dead `cli_support.confirm_removal` |
+| V2 | Low | Open |  | `Invocation.__getattr__` fallthrough: untyped, name shadowing; read resolved targets explicitly |
+| V3 | Low | Watch |  | `run_mutation` has 11 parameters; group into a policy value if it grows |
+| V4 | — | Open — user action |  | Confirm `AGENTS.md:132` TLS exception wording (CP1) |
+| V5 | — | Open — user action |  | Commit the 163-file working tree in logical commits |
+| I1 | Low | Open | | `cli_support` imports Keycloak option types; move them out and add a layering rule for `ai_grid_e2e.keycloak` imports (§18.4) |

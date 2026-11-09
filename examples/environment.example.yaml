@@ -10,6 +10,10 @@ contexts:
     - ai-grid-hub
     - ai-grid-ing-spoke
     - ai-grid-inf-spoke
+    # Explicit proxy policy for HTTPX and browser sessions; oc keeps its environment.
+    # network:
+    #   proxy-env: AI_GRID_PROXY  # URL supplied by shell/Jenkins secret binding
+    #   no-proxy: [localhost, 127.0.0.1, .internal.example.com]
     # Extend built-in protection; these names cannot be removed by utilities.
     # protected:
     #   realms: [production-company]
@@ -32,9 +36,9 @@ contexts:
       # browser: chrome  # Username/password login defaults to installed Google Chrome
       # identities:
       #   acme-alice:  # Selected with --session acme-alice
-      #     username: alice@acme.test
-      #     password-env: QE_ALICE_PASSWORD
-      #     login-idp: qe-acme  # Optional shared-realm broker alias
+      #     username: alice@acme.corp
+      #     password-env: ACME_ALICE_PASSWORD
+      #     login-idp: acme-corp  # Optional shared-realm broker alias
       # user-token-env: AI_GRID_USER_TOKEN  # Optional SSO access token for CI
       # certificate-authority: tenant-ca.pem
       # discovery-context: ai-grid-ing-spoke  # Optional GET-only endpoint discovery

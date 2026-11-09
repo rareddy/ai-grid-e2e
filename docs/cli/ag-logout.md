@@ -15,7 +15,7 @@ ag logout [-h] [--all] [shared configuration options]
 ## Examples
 
 ```bash
-ag logout --session company-admin
+ag logout --session acme-alice
 ag logout --all
 ```
 

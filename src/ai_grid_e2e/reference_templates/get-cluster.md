@@ -4,14 +4,14 @@ command:
 - cluster
 summary: Read a cluster in the selected scope.
 examples:
-- ag get cluster qe-inference
+- ag get cluster inference-east
 guides:
 - resource-utilities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Cluster
   metadata:
-    name: qe-inference
+    name: inference-east
 manifest_options: []
 ---
 

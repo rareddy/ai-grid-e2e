@@ -16,7 +16,7 @@ ag patch -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag patch model qe-model -p '{"spec":{"replicas":2}}'
+ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}'
 ```
 
 ## Resource file
@@ -28,11 +28,11 @@ ag patch --dry-run --patch '{"spec":{"replicas":2}}' -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Model
 metadata:
-  name: qe-model
+  name: acme-opt-125m
 spec:
   uri: hf://facebook/opt-125m
   targetClusters:
-  - qe-inference
+  - inference-east
   replicas: 1
 YAML
 ```
@@ -52,7 +52,7 @@ Save this patch as `patch.json`:
 ```
 
 ```bash
-ag patch model qe-model --patch-file patch.json --dry-run
+ag patch model acme-opt-125m --patch-file patch.json --dry-run
 ```
 
 ## Options

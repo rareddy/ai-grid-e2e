@@ -18,7 +18,7 @@ Aliases: `subscriptions`.
 ## Examples
 
 ```bash
-ag get subscription qe-standard
+ag get subscription acme-standard
 ```
 
 ## Resource file
@@ -26,12 +26,12 @@ ag get subscription qe-standard
 The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
 
 ```bash
-ag get --as tenant --session company-admin -f - <<'YAML'
+ag get --as tenant --session acme-alice -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups:
   - research

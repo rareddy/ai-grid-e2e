@@ -116,7 +116,11 @@ def resolve_directory(
     if target.context and target.kubeconfig is None and environment:
         cluster = cluster_for_context(environment, target.context)
         if cluster:
-            connection = stack.enter_context(connect_cluster(cluster))
+            connection = stack.enter_context(
+                connect_cluster(cluster, environment.network)
+                if environment.network
+                else connect_cluster(cluster)
+            )
             target = replace(target, kubeconfig=connection.kubeconfig)
     values = {key: value for key, value in asdict(target).items() if value is not None}
     for key in ("shared_realm", "app_client", "admin_secret", "deployment", "ca_file"):
@@ -231,6 +235,8 @@ def open_directory(
             else directory_credentials(target, read_only=read_only)
         )
         verify = tls_context(target.ca_file)
-        with http_client(base_url=url + "/", verify=verify) as http:
+        with http_client(
+            base_url=url + "/", verify=verify, network=environment.network if environment else None
+        ) as http:
             client = ReadOnlyKeycloak if read_only else Keycloak
             yield client(http, auth_realm=target.auth_realm, **auth), warnings

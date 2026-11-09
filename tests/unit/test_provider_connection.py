@@ -9,7 +9,7 @@ from ai_grid_e2e import connections
 from ai_grid_e2e.cli import parser
 from ai_grid_e2e.environment import Cluster, Connection, Environment
 from ai_grid_e2e.keycloak.transport import KeycloakError
-from ai_grid_e2e.provider_cli import provider_connection
+from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 
 
 def arguments(*extra):
@@ -94,7 +94,8 @@ def test_separate_provider_context_uses_its_own_connection(monkeypatch, tmp_path
         provider={"context": "provider-hub", "namespace": "console", "route": "provider"},
     )
     args = arguments("-e", str(file), "--context", "keycloak-host")
-    args.kubeconfig = "/tmp/keycloak-session-config"
+    args.kubeconfig = tmp_path / "keycloak-session-config"
+    args.kubeconfig.touch()
 
     @contextmanager
     def connect(cluster):
@@ -110,7 +111,8 @@ def test_separate_provider_context_uses_its_own_connection(monkeypatch, tmp_path
         ) as discover,
         patch("ai_grid_e2e.provider_access.discovery.oc", return_value="provider-token") as oc,
     ):
-        with provider_connection(args):
+        selected = resolve_provider_target(args, directory_selection=True)
+        with provider_connection(selected):
             pass
     discover.assert_called_once_with(
         "provider-hub", "console", "provider", "/tmp/provider-session-config"

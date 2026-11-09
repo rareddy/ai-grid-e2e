@@ -3,9 +3,11 @@
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from typing import Any
 
 from ai_grid_e2e.audit import event
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.errors import AgError, ConfigError
 from ai_grid_e2e.keycloak.groups import GroupOptions
 from ai_grid_e2e.keycloak.realm import RealmOptions
@@ -116,29 +118,13 @@ def show(summary: dict[str, Any], output: str) -> None:
 
 def confirm_removal(args: argparse.Namespace, name: str) -> None:
     """Require target-specific confirmation for every destructive CLI invocation."""
-    confirmation = getattr(args, "confirm_" + args.kind)
-    if confirmation is not None:
-        accepted = confirmation == name
-        source = "flag"
-    else:
-        if not sys.stdin.isatty():
-            raise AgError(
-                f"Deletion requires confirmation. Type the target {args.kind} name in a terminal, "
-                f"or supply --apply --confirm-{args.kind} {name} for unattended execution."
-            )
-        print(
-            f"Destructive cleanup: type {args.kind} target '{name}' to confirm deletion: ",
-            end="",
-            file=sys.stderr,
-            flush=True,
-        )
-        accepted = input() == name
-        source = "terminal"
-    event(
-        "deletion_confirmation", resource=args.kind, target=name, source=source, accepted=accepted
+    args = invocation(args)
+    from ai_grid_e2e.mutations import Confirmation, confirm_target
+
+    confirm_target(
+        Confirmation(args.kind, name, getattr(args, "confirm_" + args.kind)),
+        interactive=args.interactive,
     )
-    if not accepted:
-        raise AgError("Deletion cancelled: confirmation did not exactly match the target name.")
 
 
 def replay_arguments(
@@ -147,48 +133,20 @@ def replay_arguments(
     *,
     apply: bool,
 ) -> list[str]:
-    result = [
-        args.verb,
-        args.kind,
-        options.username if isinstance(options, UserOptions) else options.name,
-        "--url",
-        args.url,
-        "--shared-realm",
-        options.shared_realm,
-        "--apply" if apply else "--dry-run",
-    ]
-    if args.environment.exists():
-        result += ["--environment", str(args.environment.resolve())]
-    for flag, value in (
-        ("environment-context", args.environment_context),
-        ("context", args.context),
-        ("namespace", args.namespace),
-        ("route", args.route),
-        ("deployment", args.deployment),
-        ("ca-file", args.ca_file),
-        ("kubeconfig", args.original_kubeconfig),
-        ("token-env", args.token_env),
-        ("client-id", args.client_id),
-        ("client-secret-env", args.client_secret_env),
-        ("admin-user-env", args.admin_user_env),
-        ("admin-password-env", args.admin_password_env),
-        ("admin-secret", args.admin_secret),
-        ("auth-realm", args.auth_realm),
-    ):
-        if value is not None:
-            result += ["--" + flag, str(value)]
+    args = invocation(args)
     if isinstance(options, SubscriptionOptions):
-        result += ["--organization", options.organization, "--provider-url", args.provider_url]
-        for flag in (
-            "provider_context",
-            "provider_namespace",
-            "provider_route",
-            "provider_token_env",
-            "provider_ca_file",
-        ):
-            value = getattr(args, flag)
-            if value is not None:
-                result += ["--" + flag.replace("_", "-"), str(value)]
+        result = [
+            args.verb,
+            args.kind,
+            options.name,
+            "--organization",
+            options.organization,
+            *args.replay_flags("provider"),
+            "--apply" if apply else "--dry-run",
+        ]
+        if args.verb == "create" and args.groups_from_keycloak:
+            result += ["--groups-from-keycloak", *args.replay_flags("directory")]
+            result += ["--shared-realm", options.shared_realm]
         if options.realm is not None:
             result += ["--realm", options.realm]
         if args.verb == "create":
@@ -211,6 +169,36 @@ def replay_arguments(
         elif args.allow_unmanaged:
             result += ["--allow-unmanaged"]
         return result
+    result = [
+        args.verb,
+        args.kind,
+        options.username if isinstance(options, UserOptions) else options.name,
+        "--url",
+        args.url,
+        "--shared-realm",
+        options.shared_realm,
+        "--apply" if apply else "--dry-run",
+    ]
+    if args.environment.exists():
+        result += ["--environment", str(args.environment.resolve())]
+    for flag, value in (
+        ("environment-context", args.environment_context),
+        ("context", args.context),
+        ("namespace", args.namespace),
+        ("route", args.route),
+        ("deployment", args.deployment),
+        ("ca-file", args.ca_file),
+        ("kubeconfig", command_context(args).original_kubeconfig),
+        ("token-env", args.token_env),
+        ("client-id", args.client_id),
+        ("client-secret-env", args.client_secret_env),
+        ("admin-user-env", args.admin_user_env),
+        ("admin-password-env", args.admin_password_env),
+        ("admin-secret", args.admin_secret),
+        ("auth-realm", args.auth_realm),
+    ):
+        if value is not None:
+            result += ["--" + flag, str(value)]
     if isinstance(options, GroupOptions):
         result += ["--realm", options.realm]
         if args.verb == "remove" and args.allow_unmanaged:
@@ -239,3 +227,36 @@ def replay_arguments(
     if args.verb == "remove" and args.allow_unmanaged:
         result += ["--allow-unmanaged"]
     return result
+
+
+def require_interactive(args: argparse.Namespace) -> None:
+    args = invocation(args)
+    if args.interactive and not sys.stdin.isatty():
+        raise AgError("Interactive mode requires a terminal; omit -i for automation.")
+
+
+def ask_yes_no(question: str, reader: Callable[[str], str] | None = None) -> bool:
+    read = reader or ask
+    while True:
+        value = read(question + " [y/N]: ").strip().lower()
+        if value in ("", "n", "no"):
+            return False
+        if value in ("y", "yes"):
+            return True
+        print("Enter yes or no.", file=sys.stderr)
+
+
+def confirm_apply(
+    args: argparse.Namespace,
+    question: str = "Apply these changes?",
+    *,
+    reader: Callable[[str], str] | None = None,
+) -> bool:
+    args = invocation(args)
+    if args.dry_run:
+        return False
+    return bool(args.apply or args.interactive and ask_yes_no(question, reader))
+
+
+def tenant_replay_arguments(args: argparse.Namespace) -> list[str]:
+    return invocation(args).replay_flags("tenant")

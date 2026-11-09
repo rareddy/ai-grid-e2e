@@ -27,7 +27,7 @@ alone cannot correct a hostname mismatch.
 Configure `tenant.url` under your environment's selected context, or pass the gateway URL:
 
 ```bash
-uv run --extra ui ag create api-key qe-alice \
+uv run --extra ui ag create api-key alice-inference \
   --tenant-url https://maas.apps.example.com --interactive
 ```
 
@@ -49,7 +49,7 @@ Type the exact subscription name, review the preview, then choose whether to cre
 Expiration defaults to `30d`; `--expires-in 8h` changes it. The maximum comes from the
 running tenant API. The key is bound to one subscription and its current entitlements.
 
-The one-time secret goes to `.secrets/qe-alice.key`, mode `0600`. Its directory uses
+The one-time secret goes to `.secrets/alice-inference.key`, mode `0600`. Its directory uses
 `0700`. Use `--secret-file PATH` for a different new file in a private directory.
 Existing files are never overwritten. Secrets are never printed or logged.
 
@@ -65,7 +65,7 @@ For future unattended browser suites with multiple users and organizations, see
 [headless authentication setup and design](headless-authentication.md). The current
 CLI supports named sessions and automatic headless Chrome login for controlled
 Keycloak users. Configure `tenant.login-origin`, then use `ag login --session acme-alice
---username alice@acme.test --password-env QE_ALICE_PASSWORD` before
+--username alice@acme.corp --password-env ACME_ALICE_PASSWORD` before
 running key commands with that session. Credential options can also be given directly
 to create/remove commands, or stored as references under `tenant.identities` keyed
 by session name.
@@ -74,10 +74,10 @@ A live session can also be reused without prompts by supplying
 configured or supplied username/password references to log in again.
 
 ```bash
-uv run ag create api-key qe-alice \
+uv run ag create api-key alice-inference \
   --tenant-url https://maas.apps.example.com \
   --user-token-env AI_GRID_USER_TOKEN \
-  --subscription qe-standard-acme --expires-in 7d --apply
+  --subscription acme-standard --expires-in 7d --apply
 ```
 
 Without `--apply`, commands preview only. `--interactive` offers to apply;
@@ -88,7 +88,7 @@ Without `--apply`, commands preview only. `--interactive` offers to apply;
 Preview removal using the original name or the ID returned at creation:
 
 ```bash
-uv run --extra ui ag remove api-key qe-alice \
+uv run --extra ui ag remove api-key alice-inference \
   --tenant-url https://maas.apps.example.com --interactive
 ```
 
@@ -130,8 +130,11 @@ options, credential references, TLS and interactive defaults.
 The token transport uses `/maas-api/v1`; browser sessions use the portal BFF at
 `/maas-portal/maas/api/v1`. API responses, bodies, credentials and key material are
 excluded from the private `.logs/` audit. Logs include request metadata, IDs, outcomes
-and resolved replay commands. Replay requires authentication again and omits destructive
-confirmation.
+and replay references. A post-response audit failure preserves the one-time secret
+and ownership receipt before stopping; no creation retry or readback follows it.
+Ownership files use strict private regular-file reads and validated records;
+symlinks and corrupt inventories stop the operation rather than resetting ownership.
+Replay requires authentication again and omits destructive confirmation.
 
 Sign-in and session reuse follow [tenant authentication](tenant-authentication.md). API-key ownership and mutation behavior remain separate from login.
 

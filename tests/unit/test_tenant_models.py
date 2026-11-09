@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, Mock
 import httpx
 import pytest
 
-from ai_grid_e2e import connections, tenant_auth, tenant_connection, tenant_model_cli
+from ai_grid_e2e import connections, tenant_auth, tenant_model_cli
 from ai_grid_e2e.audit import Audit, active, safe_argv
 from ai_grid_e2e.cli import parser, run
 from ai_grid_e2e.keycloak.transport import KeycloakError
@@ -57,7 +57,7 @@ def invoke(monkeypatch, tmp_path, api, *arguments, terminal=False):
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(tenant_model_cli, "user_connection", connection)
-    monkeypatch.setattr(tenant_model_cli.sys.stdin, "isatty", lambda: terminal)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: terminal)
     code = run([*arguments, "--tenant-url", ORIGIN])
     return code, seen
 
@@ -195,9 +195,8 @@ def test_rejected_or_missing_token_can_signin_before_action(monkeypatch, token):
     manager = MagicMock()
     manager.__enter__.return_value = runtime
     monkeypatch.setattr(
-        tenant_connection,
-        "importlib",
-        SimpleNamespace(import_module=lambda _: SimpleNamespace(sync_playwright=lambda: manager)),
+        "ai_grid_e2e.browser_login.load_playwright",
+        lambda: SimpleNamespace(sync_playwright=lambda: manager),
     )
     monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("No Enter prompt")))
     with tenant_auth.user_connection(
@@ -213,7 +212,7 @@ def test_rejected_token_never_opens_browser_unattended(monkeypatch):
     http.request.return_value = httpx.Response(401, json={})
     monkeypatch.setattr(connections.httpx, "Client", lambda **kwargs: http)
     loader = Mock(side_effect=AssertionError("No browser in unattended mode"))
-    monkeypatch.setattr(tenant_connection, "importlib", SimpleNamespace(import_module=loader))
+    monkeypatch.setattr("ai_grid_e2e.browser_login.load_playwright", loader)
     with pytest.raises(TenantAuthenticationError):
         with tenant_auth.user_connection(
             {"url": ORIGIN, "user_token_env": "TENANT_USER_TOKEN"}, interactive=False
@@ -232,7 +231,7 @@ def test_auth_expiry_during_operation_is_not_retried(monkeypatch):
     ]
     monkeypatch.setattr(connections.httpx, "Client", lambda **kwargs: http)
     loader = Mock(side_effect=AssertionError("No login retry after action started"))
-    monkeypatch.setattr(tenant_connection, "importlib", SimpleNamespace(import_module=loader))
+    monkeypatch.setattr("ai_grid_e2e.browser_login.load_playwright", loader)
     with pytest.raises(TenantAuthenticationError):
         with tenant_auth.user_connection(
             {"url": ORIGIN, "user_token_env": "TENANT_USER_TOKEN", "ephemeral": True},

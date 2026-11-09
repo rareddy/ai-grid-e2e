@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 from ai_grid_e2e.resource_cli import provider_arguments
@@ -55,6 +56,7 @@ def usage_arguments(command: argparse.ArgumentParser) -> None:
 
 
 def usage_command(args: argparse.Namespace) -> None:
+    args = invocation(args)
     window = Window.resolve(args.since, args.start, args.end)
     filters = {
         field: getattr(args, "filter_" + name)
@@ -102,8 +104,11 @@ def usage_command(args: argparse.Namespace) -> None:
             value = getattr(args, name)
             if value is not None:
                 resolved += ["--" + name.replace("_", "-"), str(value)]
-        if args.original_kubeconfig:
-            resolved += ["--kubeconfig", str(Path(args.original_kubeconfig).expanduser().resolve())]
+        if original_kubeconfig := command_context(args).original_kubeconfig:
+            resolved += [
+                "--kubeconfig",
+                str(Path(original_kubeconfig).expanduser().resolve()),
+            ]
         for name in GROUPS:
             value = getattr(args, "filter_" + name)
             if value is not None:

@@ -1,78 +1,83 @@
 # Create and remove subscriptions
 
-`ag create subscription` starts from an **organization name or UUID**, resolves it
-through the cloud provider admin (CPA) `Tenants/List` and `Tenants/Get` APIs, finds its
-linked company realm, and offers that realm's defined groups. Model choices come
-from the provider catalog. No group or model names are hardcoded.
+`ag create subscription` resolves an **organization name or UUID** through the
+cloud provider admin (CPA) `Tenants/List` and `Tenants/Get` APIs. Supply group names
+directly with repeated `--group NAME` flags, a resource file's `spec.groups`, or
+interactive text input. Model choices come from the provider catalog.
 
-The command uses the same provider API as the cloud provider console. The backend
-writes the subscription and its managed `<name>-policy` access policy to Git; Argo CD
-then delivers them. The utility does not write Kubernetes resources directly or
-create/change users, groups, organizations, or model deployments.
-
-**Approved Keycloak exception:** subscription creation retains read-only group
-discovery. It uses the CPA-resolved organization UUID to read the IdP association,
-select the linked company realm, validate its broker/group claim contract and list
-group definitions. It does not list or resolve organizations through Keycloak and
-does not write any directory resources. This lookup needs separate Keycloak read
-permissions; the CPA credential is not reused as a directory credential.
-Subscription removal uses CPA alone and does not connect to Keycloak.
-
-Before creation, configure a limited directory reader: supply
-`AI_GRID_DIRECTORY_READ_TOKEN`, a dedicated `--token-env` reference, or
-`--client-id qe-directory-reader --auth-realm saas --client-secret-env QE_DIRECTORY_SECRET`.
-The shared `AI_GRID_KEYCLOAK_TOKEN`, administrator password and bootstrap Secret are
-not fallbacks for this read path. The account needs the GET permissions for shared
-IdP/client/scope/mapper configuration and company groups; see
-[directory authentication](cli/configuration.md#directory-discovery-and-credentials).
+Creation and removal use CPA. The backend writes the subscription and its managed
+`<name>-policy` access policy to Git; Argo CD then delivers them. These commands do
+not create directory groups, assign users, or deploy models. Supplied group names
+must match the names emitted in users' tokens; manual mode does not check the IdP.
+This supports customer directories such as LDAP or an external OIDC IdP without
+requiring Keycloak directory access.
 
 ## Interactive use
 
 ```bash
-uv run ag create subscription --organization acme-corp --cluster ai-grid-hub --interactive
+uv run ag create subscription --organization acme-corp --cluster ai-grid-hub -i
 ```
 
 If `--organization` is omitted, it is the first interactive question. Use the exact
-organization name or UUID. A non-unique match stops rather than guessing.
-The command resolves the actual UUID and the local company realm through the
-organization's linked OIDC provider during the approved group lookup. Use `--realm NAME` to disambiguate multiple
-local company providers. Remote/external identity providers cannot supply group
-choices through the local Keycloak admin API.
+organization name or UUID; ambiguous matches stop. Enter the subscription name,
+then group names separated by commas or spaces. Supply flags to skip those prompts.
+Select models and enter a token limit/window, or enter `unlimited` explicitly.
+The window prompt defaults to `1m`; there is no default token budget. Limits apply
+separately to each selected model. The command previews changes before offering to
+apply. Add `--dry-run` to suppress that offer.
 
-After organization selection, supply the subscription name, answer yes/no for each
-available group and model, and enter a token limit and window. The window prompt
-defaults to `1m`; there is no default token budget. Enter `unlimited` explicitly
-instead of a limit when intended. The selected limit/window applies separately to
-each selected model. The command shows a plan before offering to apply it. Use
-`--dry-run` with `--interactive` to suppress the apply offer.
+Without `-i`, no resource-input prompts occur: provide the group names, models and
+limits through flags or a [resource file](resource-files.md).
 
-Groups come from definitions, including groups with no members. Existing user
-assignments are not a catalog, and neither this utility nor the realm command
-inserts default group names. Create groups with [the group utility](groups.md) first.
-The deployed provider backend accepts bare group names, so nested group paths are
-excluded from subscription choices and rejected when supplied as flags.
+## Optional Keycloak group choices
+
+```bash
+uv run ag create subscription acme-standard --organization acme-corp \
+  --groups-from-keycloak -i
+
+# Validate explicit group names against the linked realm instead of prompting.
+uv run ag create subscription acme-standard --organization acme-corp \
+  --groups-from-keycloak --group research --model opt-125m \
+  --token-limit 1000 --window 1m --dry-run
+```
+
+`--groups-from-keycloak` opts into the approved read-only Keycloak exception.
+The CLI uses the CPA organization UUID to read its IdP association, select the
+linked local company realm, validate broker/group claims, and read group definitions
+including groups without members. With `-i`, choose yes/no from the complete list;
+without `-i`, provide repeated `--group` flags. Explicit names are validated against
+the discovered definitions. A failed lookup stops; it does not fall back to manual
+entry. Use `--realm NAME` to disambiguate linked local realms. No groups are hardcoded.
+
+Only this option requires a separate limited directory reader:
+`AI_GRID_DIRECTORY_READ_TOKEN`, a dedicated `--token-env` reference, or
+`--client-id directory-reader --auth-realm saas --client-secret-env AI_GRID_DIRECTORY_SECRET`.
+The shared administrator token, password and bootstrap Secret are not fallbacks.
+Configure Keycloak and CPA separately when hosted on different clusters; see
+[directory authentication](cli/configuration.md#directory-discovery-and-credentials).
+A configured Keycloak deployment alone never enables discovery. Removal does not
+connect to Keycloak.
 
 ## Flag-only preview and apply
 
 ```bash
-uv run ag create subscription qe-standard-acme \
+uv run ag create subscription acme-standard \
   --organization acme-corp --cluster ai-grid-hub \
   --group ai-grid-users --model opt-125m --token-limit 1000 --window 1m
 
 # Add --apply to save the catalog entry and managed policy.
-uv run ag create subscription qe-standard-acme \
+uv run ag create subscription acme-standard \
   --organization acme-corp --cluster ai-grid-hub \
   --group ai-grid-users --model opt-125m --token-limit 1000 --window 1m --apply
 ```
 
-Repeat `--group NAME` and `--model ID` for multiple selections. These must exist in
-this organization's linked realm and the provider catalog respectively. On the updated
-contract, subscription owner groups and managed policy subject groups must exactly match
-the plain token group names, with the organization UUID stored separately. Qualified
-`ORG_ID/group` owners or policies are rejected rather than accepted as equivalent.
-Complete legacy connections retain their qualified policy groups. Preview/results show
-`identity_contract`, expected `maas_groups` and `policy_groups`. The utility verifies
-the company broker binding before provisioning; see [security compatibility](security-contract-update.md).
+Repeat `--group NAME` and `--model ID` for multiple selections. Models must exist in
+the provider catalog. Groups are supplied unchanged as bare names; nested paths are
+rejected. Default creation uses the current flat-group contract: owner and policy
+groups match plain token groups, with the organization UUID stored separately.
+Opt-in Keycloak discovery detects complete legacy connections and retains their
+qualified policy-group checks. Preview/results show `identity_contract`, expected
+`maas_groups` and `policy_groups`.
 `--priority` defaults to `0`; `--description` is optional.
 
 Token limits must be between 1 and 1,000,000,000. Windows accept 1–9999 followed by
@@ -87,21 +92,47 @@ an `ag-owner` metadata annotation. Both ownership readback and the managed polic
 group references are checked after creation. Failure may leave partial catalog state;
 inspect the preview before retrying. No automatic rollback or mutation retry occurs.
 
+## Python library
+
+The lifecycle library takes the supplied group list and never opens Keycloak.
+Using an existing authenticated provider client:
+
+```python
+from ai_grid_e2e.subscriptions import SubscriptionOptions, apply_subscription, plan_subscription
+
+options = SubscriptionOptions(
+    name="acme-standard",
+    organization="acme-corp",
+    groups=["research", "engineering"],
+    models=("opt-125m",),
+    token_limit=1000,
+    window="1m",
+)
+preview = plan_subscription(provider, options).summary()
+# Apply after reviewing the preview:
+result = apply_subscription(provider, options)
+```
+
+See [Python provider setup](automation.md#provider-environment-resolution) to obtain
+`provider`. `remove_subscription(provider, options)` uses the same CPA client.
+The optional CLI discovery is separate from these lifecycle functions; callers
+handling a legacy connection can explicitly select `identity_contract="legacy"`.
+
 ## Removal
 
 ```bash
 # Read-only preview.
-uv run ag remove subscription qe-standard-acme \
+uv run ag remove subscription acme-standard \
   --organization acme-corp --cluster ai-grid-hub
 
-# A terminal asks you to type acme-corp/qe-standard-acme.
-uv run ag remove subscription qe-standard-acme \
-  --organization acme-corp --cluster ai-grid-hub --apply
+# With -i, type acme-corp/acme-standard when prompted.
+uv run ag remove subscription acme-standard \
+  --organization acme-corp --cluster ai-grid-hub --apply -i
 
 # Unattended deletion uses the exact organization alias/name shown in preview.
-uv run ag remove subscription qe-standard-acme \
+uv run ag remove subscription acme-standard \
   --organization acme-corp --cluster ai-grid-hub \
-  --apply --confirm-subscription acme-corp/qe-standard-acme
+  --apply --confirm-subscription acme-corp/acme-standard
 ```
 
 Removal requires the same organization and utility ownership. `--allow-unmanaged`
@@ -121,9 +152,7 @@ before applying deletion.
 See [shared configuration](cli/configuration.md) for environment YAML, connection
 options, credential references, TLS and interactive defaults.
 
-Creation uses CPA for organization/model operations and a separate read-only
-Keycloak connection to discover company groups. Configure both targets when they
-run on different clusters. Removal uses CPA only.
+Creation uses CPA alone unless `--groups-from-keycloak` is selected. Removal uses CPA only.
 
 The private [audit log](audit.md) pins the organization UUID and selected
 groups/models/limits. Replay requires fresh deletion confirmation.

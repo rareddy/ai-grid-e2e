@@ -6,6 +6,7 @@ import pytest
 
 from ai_grid_e2e import cli_reference, configuration, tenant_auth
 from ai_grid_e2e.cli import parser
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.query_cli import query_settings
 
@@ -81,11 +82,12 @@ def test_shared_gateway_overrides_and_context_defaults(environment_file, command
     resolve = query_settings if command == "query" else tenant_auth.settings
     assert resolve(args)["url"] == "https://second.test"
     args = arguments(command, "-e", str(environment_file), "--tenant-url", "https://override.test")
+    args = invocation(args)
     config = resolve(args)
     assert args.environment_context == "first"
     assert config["url"] == "https://override.test"
     assert config["ca_file"] == str(environment_file.parent / "ca.pem")
-    args.tenant_ca_file = "override.pem"
+    args = args.with_options(tenant_ca_file="override.pem")
     assert resolve(args)["ca_file"] == "override.pem"
 
 
@@ -97,6 +99,7 @@ def test_inference_configuration_does_not_resolve_configured_identities(
     assert query_settings(args) == {
         "url": "https://first.test",
         "ca_file": str(environment_file.parent / "ca.pem"),
+        "network": {},
     }
     for flag in ("--session", "--username", "--provider-token-env"):
         with pytest.raises(SystemExit):

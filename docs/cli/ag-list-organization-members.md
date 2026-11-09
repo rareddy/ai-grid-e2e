@@ -15,7 +15,7 @@ ag list organization-members [-h] [--as {provider}] [name] [shared configuration
 ## Examples
 
 ```bash
-ag list organization-members qe-company
+ag list organization-members acme-corp
 ```
 
 ## Input

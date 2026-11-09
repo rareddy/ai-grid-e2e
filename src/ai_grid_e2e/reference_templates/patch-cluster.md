@@ -4,14 +4,14 @@ command:
 - cluster
 summary: Patch a provider cluster using restricted JSON merge semantics.
 examples:
-- ag patch cluster qe-inference -p '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}'
+- ag patch cluster inference-east -p '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}'
 guides:
 - resource-utilities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Cluster
   metadata:
-    name: qe-inference
+    name: inference-east
 manifest_options:
 - --dry-run
 - --patch

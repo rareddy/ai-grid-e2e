@@ -146,7 +146,24 @@ def test_provider_preview_apply_and_dry_run(updates, capsys):
 
 def test_provider_apply_locks_and_reads_back(updates):
     assert patch_model("--apply") == 0
-    assert [p.rsplit("/", 1)[1] for p, _ in updates["calls"]] == ["Get", "Update", "Get"]
+    assert [p.rsplit("/", 1)[1] for p, _ in updates["calls"]] == ["Get", "Get", "Update", "Get"]
+
+
+def test_direct_python_patch_locks_verifies_and_rejects_stale_preview(updates):
+    from ai_grid_e2e.provider_access import ProviderOverrides, open_provider
+    from ai_grid_e2e.provider_resources import patch_resource
+
+    with open_provider(None, ProviderOverrides(url="https://provider.example.test")) as provider:
+        result = patch_resource(
+            provider, "Models", "qe-model", {"spec": {"replicas": 2}}, expected_version=1
+        )
+        assert result["status"] == "saved" and result["version"] == 2
+        with pytest.raises(KeycloakError, match="changed after preview"):
+            patch_resource(
+                provider, "Models", "qe-model", {"spec": {"replicas": 3}}, expected_version=1
+            )
+    writes = [body for path, body in updates["calls"] if path.endswith("/Update")]
+    assert len(writes) == 1 and writes[0]["lock"] is True
 
 
 @pytest.mark.parametrize("failure", ["conflict", "drop"])

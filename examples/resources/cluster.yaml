@@ -1,4 +1,4 @@
 apiVersion: ai-grid.io/v1alpha1
 kind: Cluster
 metadata:
-  name: qe-inference
+  name: inference-east

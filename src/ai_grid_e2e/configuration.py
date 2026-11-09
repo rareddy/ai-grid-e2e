@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ai_grid_e2e.cluster_discovery import base_url
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.environment import load_environment as read_environment
 from ai_grid_e2e.errors import ConfigError
@@ -236,25 +237,34 @@ def add_common_arguments(command: argparse.ArgumentParser, *names: str) -> None:
 
 def load_environment(args: argparse.Namespace) -> Environment | None:
     """Load the selected Grid context; only the default file may be absent."""
+    args = invocation(args)
+    state = args.state
+    if state.environment_loaded:
+        protection_policy.set(state.environment.protected if state.environment else {})
+        return state.environment
     if not args.environment.exists():
         if args.environment != DEFAULT_ENVIRONMENT or args.environment_context:
             raise ConfigError("The selected environment file does not exist.")
         protection_policy.set({})
+        state.environment_loaded = True
         return None
     environment = read_environment(args.environment, args.environment_context)
     protection_policy.set(getattr(environment, "protected", {}))
-    args.environment_context = environment.selected_context
+    state.environment = environment
+    state.environment_loaded = True
     return environment
 
 
 def section_settings(args: argparse.Namespace, section: str) -> dict[str, Any]:
     """Copy one configuration section; never resolve credentials as a side effect."""
+    args = invocation(args)
     environment = load_environment(args)
     return dict(getattr(environment, section)) if environment else {}
 
 
 def gateway_settings(args: argparse.Namespace, configured: dict[str, Any]) -> dict[str, Any]:
     """Merge gateway overrides without importing sign-in or browser machinery."""
+    args = invocation(args)
     result = configured.copy()
     for name in ("tenant_url", "tenant_ca_file"):
         value = getattr(args, name)
@@ -265,6 +275,7 @@ def gateway_settings(args: argparse.Namespace, configured: dict[str, Any]) -> di
 
 def resolve_gateway(args: argparse.Namespace, configured: dict[str, Any]) -> str:
     """Validate a gateway origin, prompting only when explicitly interactive."""
+    args = invocation(args)
     gateway = configured.get("url")
     if not gateway and args.interactive:
         gateway = input("Tenant gateway HTTPS URL: ").strip()

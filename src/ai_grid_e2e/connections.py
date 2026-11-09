@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from ai_grid_e2e.errors import ConfigError
+from ai_grid_e2e.network import NetworkPolicy
 
 if TYPE_CHECKING:
     from ai_grid_e2e.environment import Cluster, Environment
@@ -28,8 +29,10 @@ def http_client(
     base_url: str = "",
     timeout: float = 30,
     headers: dict[str, str] | None = None,
+    network: dict[str, object] | None = None,
 ) -> httpx.Client:
     """Never follow credential redirects or implicitly use process proxy settings."""
+    policy = NetworkPolicy.resolve(network)
     return httpx.Client(
         base_url=base_url,
         verify=verify,
@@ -37,6 +40,8 @@ def http_client(
         headers=headers,
         follow_redirects=False,
         trust_env=False,
+        proxy=policy.proxy if "*" not in policy.bypass else None,
+        mounts=policy.mounts() if policy.proxy and "*" not in policy.bypass else None,
     )
 
 

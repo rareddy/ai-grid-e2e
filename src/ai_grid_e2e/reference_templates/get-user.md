@@ -4,7 +4,7 @@ command:
 - user
 summary: Read a user in the selected scope.
 examples:
-- ag get user bob --realm qe-company
+- ag get user bob --realm acme-corp
 guides:
 - users.md
 - command-identities.md
@@ -13,15 +13,14 @@ manifest:
   kind: User
   metadata:
     name: bob
-    realm: qe-company
+    realm: acme-corp
   spec:
-    email: bob@company.test
+    email: bob@acme.corp
     groups:
     - research
-    passwordEnv: QE_BOB_PASSWORD
+    passwordEnv: ACME_BOB_PASSWORD
     permanentPassword: true
-    verifyTestEmail: true
 manifest_options: []
 ---
 
-Uses Keycloak administration credentials. This existing user/group operation is a known deviation from the provider/tenant API boundary; see command identities.
+Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.

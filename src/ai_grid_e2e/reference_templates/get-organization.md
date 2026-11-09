@@ -4,7 +4,7 @@ command:
 - organization
 summary: Read an organization in the selected scope.
 examples:
-- ag get organization qe-company
+- ag get organization acme-corp
 guides:
 - organizations.md
 - provider-inventory.md
@@ -12,12 +12,12 @@ manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Organization
   metadata:
-    name: qe-company
+    name: acme-corp
   spec:
-    realm: qe-company
+    realm: acme-corp
     domains:
-    - company.test
-    clientSecretName: qe-company-broker
+    - acme.corp
+    clientSecretName: acme-corp-broker
 manifest_options: []
 ---
 

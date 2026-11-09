@@ -6,10 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
-from ai_grid_e2e.provider import Provider
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
+from ai_grid_e2e.provider_resources import catalog_items as catalog_items
 from ai_grid_e2e.rendering import table
 
 PROVIDER_OPTIONS = (
@@ -65,6 +66,7 @@ def catalog_arguments(command: argparse.ArgumentParser, *, provider_only: bool =
 
 
 def validate_catalog_access(args: argparse.Namespace) -> None:
+    args = invocation(args)
     incompatible = TENANT_OPTIONS if args.access == "provider" else PROVIDER_OPTIONS
     supplied = ["--" + name.replace("_", "-") for name in incompatible if getattr(args, name, None)]
     if args.access == "provider" and getattr(args, "login_timeout", 300) != 300:
@@ -74,39 +76,6 @@ def validate_catalog_access(args: argparse.Namespace) -> None:
             f"Options {', '.join(supplied)} do not apply to --as {args.access}; "
             "select the intended identity/API explicitly."
         )
-
-
-def catalog_items(provider: Provider, service: str, name: str | None) -> list[dict[str, Any]]:
-    if name is None:
-        items = provider.items(service)
-    elif service == "Tenants":
-        items = [
-            item
-            for item in provider.items(service)
-            if name in (item.get("id"), item.get("metadata", {}).get("name"))
-        ]
-        if len(items) != 1:
-            raise AgError("Organization name/ID is missing or ambiguous in the provider catalog.")
-    else:
-        response = provider.call(service, "Get", {"id": name}, optional=True)
-        if response is None:
-            raise AgError("Resource is not available in the provider catalog.")
-        item = response.get("object")
-        if not isinstance(item, dict):
-            raise AgError("Provider returned invalid catalog resource metadata.")
-        items = [item]
-    if any(
-        not isinstance(item, dict)
-        or not isinstance(item.get("id"), str)
-        or not item["id"].strip()
-        or not isinstance(item.get("spec", {}), dict)
-        or not isinstance(item.get("status", {}), dict)
-        for item in items
-    ):
-        raise AgError("Provider returned invalid catalog resource metadata.")
-    if name is not None and service != "Tenants" and items[0]["id"] != name:
-        raise AgError("Provider returned a different resource than requested.")
-    return items
 
 
 def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> None:
@@ -165,6 +134,7 @@ def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> Non
 
 
 def provider_catalog_command(args: argparse.Namespace) -> None:
+    args = invocation(args)
     resolve_provider_target(args)
     service = {
         "tenant-models": "Models",
@@ -185,8 +155,11 @@ def provider_catalog_command(args: argparse.Namespace) -> None:
             value = getattr(args, name)
             if value is not None:
                 resolved += ["--" + name.replace("_", "-"), str(value)]
-        if args.original_kubeconfig:
-            resolved += ["--kubeconfig", str(Path(args.original_kubeconfig).expanduser().resolve())]
+        if original_kubeconfig := command_context(args).original_kubeconfig:
+            resolved += [
+                "--kubeconfig",
+                str(Path(original_kubeconfig).expanduser().resolve()),
+            ]
         resolved += ["--output", args.output]
         event("execution", apply=False, **replay(resolved))
         # Render before recording success so malformed display metadata fails as an error.

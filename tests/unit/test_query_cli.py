@@ -115,6 +115,7 @@ def test_missing_gateway_fails_without_login_or_prompt(query_setup, capsys):
 
 
 def test_interactive_only_collects_missing_gateway(query_setup, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     prompts = []
 
     def url_input(prompt):

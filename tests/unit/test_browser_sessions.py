@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from ai_grid_e2e import browser_sessions, configuration, session_cli, tenant_auth, tenant_connection
+from ai_grid_e2e import browser_sessions, configuration, session_cli, tenant_auth
 from ai_grid_e2e.browser_sessions import (
     BrowserOwner,
     BrowserResponse,
@@ -25,6 +25,7 @@ from ai_grid_e2e.browser_sessions import (
     write_private,
 )
 from ai_grid_e2e.cli import parser
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.tenant import TenantAPI, TenantAuthenticationError
 
@@ -53,7 +54,7 @@ def owner(config):
     result.context = Mock()
     result.page = Mock()
     result.page.is_closed.return_value = False
-    result.api = Mock(identity={"sub": "alice"})
+    result.api = Mock(identity={"sub": "alice"}, origin=ORIGIN)
     result.api.authenticate.return_value = {"sub": "alice", "email": "alice@example.test"}
     return result
 
@@ -142,7 +143,7 @@ def test_expired_session_can_login_again_as_same_user(owner, monkeypatch):
     owner.bind({"sub": "alice"})
     owner.api.authenticate.side_effect = TenantAuthenticationError("HTTP 401")
     completed = Mock()
-    monkeypatch.setattr(tenant_connection, "wait_for_login", completed)
+    monkeypatch.setattr("ai_grid_e2e.browser_login.wait_for_login", completed)
     assert owner.acquire(acquire_request(owner, interactive=True))["reused"] is False
     completed.assert_called_once()
     assert read_private(owner.metadata)["subject"] == "alice"
@@ -338,7 +339,7 @@ def test_missing_token_fallback_never_uses_cached_identity(config, monkeypatch):
     managed = Mock(side_effect=AssertionError("Must not borrow cached identity"))
     monkeypatch.setattr(browser_sessions, "managed_browser_session", managed)
     loader = Mock(side_effect=ImportError)
-    monkeypatch.setattr(tenant_connection, "importlib", SimpleNamespace(import_module=loader))
+    monkeypatch.setattr("ai_grid_e2e.browser_login.importlib.import_module", loader)
     with pytest.raises(KeycloakError, match="Browser login needs"):
         with tenant_auth.user_connection(
             {**config, "user_token_env": "QE_MISSING_USER_TOKEN"}, interactive=True
@@ -360,6 +361,7 @@ def test_explicit_session_overrides_configured_token_reference(tmp_path, monkeyp
     path = tmp_path / "environment.yaml"
     path.touch()
     args = parser().parse_args(["login", "--session", "alice", "--environment", str(path)])
+    args = invocation(args)
     result = tenant_auth.settings(args)
     assert "user_token_env" not in result
     assert args.environment_context == "resolved-environment"
@@ -417,7 +419,7 @@ def test_automatic_headless_login_binds_selector_and_keeps_password_out_of_metad
 
     old_browser = owner.browser
     new_browser, new_context, new_page = Mock(), Mock(), Mock()
-    api = Mock(identity={"sub": "alice"})
+    api = Mock(identity={"sub": "alice"}, origin=ORIGIN)
 
     def launch():
         owner.browser, owner.context, owner.page, owner.api = (
@@ -490,7 +492,7 @@ def test_failed_automatic_login_closes_browser_without_resource_request(owner, m
 
     def launch():
         owner.context, owner.page, owner.browser = Mock(), Mock(), Mock()
-        owner.api = Mock(identity={"sub": "alice"})
+        owner.api = Mock(identity={"sub": "alice"}, origin=ORIGIN)
 
     monkeypatch.setattr(owner, "launch", launch)
     monkeypatch.setattr(

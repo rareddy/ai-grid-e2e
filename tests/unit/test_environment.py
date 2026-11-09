@@ -7,7 +7,9 @@ import httpx
 import pytest
 import yaml
 
-from ai_grid_e2e.cli import parser, resolve_target
+from ai_grid_e2e.cli import parser
+from ai_grid_e2e.command_context import invocation
+from ai_grid_e2e.directory_cli import resolve_target
 from ai_grid_e2e.environment import Cluster, Connection, Environment, connect_cluster, login_token
 from ai_grid_e2e.keycloak.target import find_targets
 from ai_grid_e2e.keycloak.transport import KeycloakError
@@ -173,6 +175,7 @@ def test_environment_drives_target_and_namespace_without_questions(tmp_path: Pat
         patch("ai_grid_e2e.directory_access.connect_cluster", existing_connection),
         patch("builtins.input", side_effect=AssertionError("Must not prompt")),
     ):
+        args = invocation(args)
         resolve_target(args, stack)
     assert args.context == "hub"
     assert args.namespace == "identity"

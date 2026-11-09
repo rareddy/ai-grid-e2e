@@ -4,7 +4,7 @@ command:
 - group
 summary: Define a group in a company realm.
 examples:
-- ag create group research --realm qe-company --dry-run
+- ag create group research --realm acme-corp --dry-run
 guides:
 - groups.md
 - command-identities.md
@@ -13,9 +13,9 @@ manifest:
   kind: Group
   metadata:
     name: research
-    realm: qe-company
+    realm: acme-corp
 manifest_options:
 - --dry-run
 ---
 
-Uses Keycloak administration credentials. This existing user/group operation is a known deviation from the provider/tenant API boundary; see command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Creates a directory definition; users select membership separately. Existing groups are discovered dynamically without synthetic additions.
+Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Creates a directory definition; users select membership separately. Existing groups are discovered dynamically without synthetic additions.

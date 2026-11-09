@@ -30,23 +30,29 @@ No automatic rotation beyond daily filenames or deletion is performed.
 To group several invocations into a session:
 
 ```bash
-export AG_SESSION_ID=qe-company-onboarding
-uv run ag create realm qe-demo --cluster ai-grid-hub --dry-run
-uv run ag create realm qe-demo --cluster ai-grid-hub --apply
-uv run ag remove realm qe-demo --cluster ai-grid-hub --dry-run
+export AG_SESSION_ID=acme-corp-onboarding
+uv run ag create realm acme-corp --cluster ai-grid-hub --dry-run
+uv run ag create realm acme-corp --cluster ai-grid-hub --apply
+uv run ag remove realm acme-corp --cluster ai-grid-hub --dry-run
 ```
 
 Without `AG_SESSION_ID`, each invocation is its own session. Override the directory
 with `AG_AUDIT_DIR`, for example an access-restricted Jenkins workspace directory.
 The CLI stops if it cannot open or write its audit log. A failure while recording a
 response/end event can happen after an operation completed; inspect state before retrying.
+For API-key creation, a post-response audit failure is delayed only long enough to
+save the received one-time secret and ownership receipt. The command then fails
+before readback or another network request; it never retries creation. A failure
+before the request still prevents it. Storage failures can still require recovery.
+
+Safe option names and argument shapes derive from the parser. Inline patch bodies
+are marked omitted at registration; unknown options/values remain redacted.
 
 `execution` events include `replay_argv` and a shell-quoted `replay_command` with resolved
 interactive inputs and target settings. Preview commands retain `--dry-run`; applied
-commands retain `--apply`. Deletion confirmation is logged separately; replay commands
-omit `--confirm-realm`, `--confirm-user`, `--confirm-group`, and `--confirm-subscription`
-so removal must be
-confirmed again. Credentials must still be available through the configured
+commands retain `--apply`. Exact-target consent is logged separately for lifecycle removals and disruptive
+cluster patches, including missing or incorrect consent. Replay commands omit all
+`--confirm-*` flags so destructive operations must be confirmed again. Credentials must still be available through the configured
 environment variables, kubeconfig, or bootstrap Secret. Temporary login kubeconfig
 paths are not embedded in the replay command. Configuration and referenced files must
 remain available; rerun from the recorded working directory.
@@ -106,9 +112,10 @@ listing records only request metadata, counts and a provider-scoped replay comma
 Organization lifecycle uses CPA alone. Its private local creation receipts are under
 `.state/organizations/`; audit/replay retain only CPA targets and configuration/Secret
 references. They never include IdP JSON contents or retrieve broker secrets.
-Subscription organization lookups are CPA requests; the separately approved read-only
-Keycloak group discovery still records sanitized request metadata. Subscription
-removal performs no Keycloak requests.
+Subscription organization lookups are CPA requests. Only `--groups-from-keycloak`
+adds read-only directory discovery and its sanitized request metadata. Replays retain
+the selected group names and that option when used. Default creation and removal
+perform no Keycloak requests.
 
 Patch events retain target, fields, version and SHA-256; raw inline JSON and patch
 contents are excluded. Replay preserves `--patch-file` references; keep the reviewed

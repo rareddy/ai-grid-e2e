@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any
 
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import AgError
 
 
@@ -32,17 +33,18 @@ def accepted(label: str) -> bool:
 
 def interactive_login_details(
     args: argparse.Namespace, config: dict[str, Any], identities: dict[str, Any]
-) -> None:
+) -> argparse.Namespace:
+    args = invocation(args)
     if args.user_token_env:
-        return
+        return args
     if (
         config.get("user_token_env")
         and not (args.session or args.username or args.password_env)
         and args.verb != "login"
     ):
         if accepted(f"Use configured end-user token reference {config['user_token_env']}?"):
-            args.user_token_env = config["user_token_env"]
-            return
+            args = args.with_options(user_token_env=config["user_token_env"])
+            return args
     config.pop("user_token_env", None)
     if not args.session and not args.ephemeral:
         default = "default"
@@ -50,7 +52,7 @@ def interactive_login_details(
             print("Configured sessions: " + ", ".join(sorted(identities)), file=sys.stderr)
             if len(identities) == 1:
                 default = next(iter(identities))
-        args.session = prompt("Browser session", default)
+        args = args.with_options(session=prompt("Browser session", default))
     identity = identities.get(args.session or "default", {})
     defaults = {
         "tenant_url": args.tenant_url or config.get("url"),
@@ -74,15 +76,14 @@ def interactive_login_details(
         )
         reuse = accepted("Use these login settings?")
     if not reuse:
-        args.tenant_url = defaults["tenant_url"] = prompt(
-            "Tenant gateway HTTPS URL", defaults["tenant_url"]
-        )
+        defaults["tenant_url"] = prompt("Tenant gateway HTTPS URL", defaults["tenant_url"])
+        args = args.with_options(tenant_url=defaults["tenant_url"])
         method = prompt("Sign-in method (password or browser)", "password")
         if method == "browser":
-            args.username = args.password_env = args.login_idp = None
-            args.headed = False  # Manual browser sign-in is always headed.
+            args = args.with_options(username=None, password_env=None, login_idp=None)
+            args = args.with_options(headed=False)  # Manual browser sign-in is always headed.
             config["manual_login"] = True
-            return
+            return args
         if method != "password":
             raise AgError("Choose password or browser for the sign-in method.")
         defaults["username"] = prompt("Username or company email", defaults["username"])
@@ -96,7 +97,7 @@ def interactive_login_details(
             optional=True,
         )
     for name, value in defaults.items():
-        setattr(args, name, value)
+        args = args.with_options(**{name: value})
     if not args.username or not args.login_origin:
         raise AgError("Username and trusted Keycloak origin are required for password login.")
     if not args.password_env or not os.environ.get(args.password_env):
@@ -104,3 +105,5 @@ def interactive_login_details(
         if not password:
             raise AgError("A password is required for password login.")
         config["password_input"] = PasswordInput(password)
+
+    return args

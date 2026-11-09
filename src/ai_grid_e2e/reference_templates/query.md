@@ -3,8 +3,8 @@ command:
 - query
 summary: Run OpenAI chat inference with a tenant API key.
 examples:
-- ag query opt-125m --api-key-file .secrets/qe-key.key --request-file .state/chat.json
-- ag query opt-125m --api-key-env QE_API_KEY --request-file .state/chat.json --stream
+- ag query opt-125m --api-key-file .secrets/alice-inference.key --request-file .state/chat.json
+- ag query opt-125m --api-key-env ACME_API_KEY --request-file .state/chat.json --stream
 guides:
 - resource-utilities.md
 - api-keys.md

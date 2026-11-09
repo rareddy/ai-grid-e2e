@@ -344,7 +344,7 @@ def test_remove_protects_grid_realms(
         (False, None, ["--confirm-realm", "wrong-realm"], 1),
         (False, None, ["--confirm-realm", "qe-example"], 0),
         (True, "wrong-realm", [], 1),
-        (True, "qe-example", [], 0),
+        (True, "qe-example", [], 1),
         (True, "qe-example", ["--interactive"], 0),
     ],
 )

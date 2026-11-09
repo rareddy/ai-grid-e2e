@@ -3,7 +3,7 @@ command:
 - logout
 summary: Close local managed browser sessions.
 examples:
-- ag logout --session company-admin
+- ag logout --session acme-alice
 - ag logout --all
 guides:
 - tenant-authentication.md

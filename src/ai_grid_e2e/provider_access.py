@@ -101,7 +101,11 @@ def open_provider(
                 cluster = replace(
                     cluster, kubeconfig=str(Path(target.kubeconfig).expanduser().resolve())
                 )
-            connection = stack.enter_context(connect_cluster(cluster))
+            connection = stack.enter_context(
+                connect_cluster(cluster, environment.network)
+                if environment and environment.network
+                else connect_cluster(cluster)
+            )
             kubeconfig = connection.kubeconfig
         if context:
             url = verify_route(
@@ -125,5 +129,7 @@ def open_provider(
             raise ConfigError(f"Set {variable} to an OpenShift provider-console token.")
         verify = tls_context(target.ca_file, label="trusted provider")
         event("provider_target", provider_url=url, context=context, namespace=target.namespace)
-        with http_client(base_url=url + "/", verify=verify) as http:
+        with http_client(
+            base_url=url + "/", verify=verify, network=environment.network if environment else None
+        ) as http:
             yield Provider(http, token)

@@ -15,7 +15,7 @@ ag get organization-members [-h] [--as {provider}] [name] [shared configuration 
 ## Examples
 
 ```bash
-ag get organization-members qe-company
+ag get organization-members acme-corp
 ```
 
 ## Input

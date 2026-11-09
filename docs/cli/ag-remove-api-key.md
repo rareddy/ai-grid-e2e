@@ -18,7 +18,7 @@ ag remove -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag remove api-key qe-key --session company-admin --dry-run
+ag remove api-key alice-inference --session acme-alice --dry-run
 ```
 
 ## Resource file
@@ -26,13 +26,13 @@ ag remove api-key qe-key --session company-admin --dry-run
 The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
 
 ```bash
-ag remove --session company-admin --dry-run -f - <<'YAML'
+ag remove --session acme-alice --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: APIKey
 metadata:
-  name: qe-key
+  name: alice-inference
 spec:
-  subscription: qe-standard
+  subscription: acme-standard
   expiresIn: 30d
 YAML
 ```

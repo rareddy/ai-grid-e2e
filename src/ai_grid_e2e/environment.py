@@ -16,6 +16,7 @@ import yaml
 from ai_grid_e2e.cluster_discovery import base_url
 from ai_grid_e2e.connections import http_client, tls_context
 from ai_grid_e2e.errors import ConfigError
+from ai_grid_e2e.network import NetworkPolicy
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class Environment:
     selected_context: str | None = None
     protected: dict[str, tuple[str, ...]] = field(default_factory=dict)
     source: Path | None = None
+    network: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path, context_name: str | None = None) -> "Environment":
@@ -70,6 +72,10 @@ class Environment:
                     "Select a valid current-context in the YAML or choose an environment context."
                 )
             context = contexts[selected]
+            network = context.get("network", {})
+            if not isinstance(network, dict):
+                raise ConfigError("network must be a configuration mapping.")
+            NetworkPolicy.resolve(network)
             entries = data.get("clusters", [])
             inventory = {entry["name"]: entry["cluster"] for entry in entries}
             if len(inventory) != len(entries):
@@ -216,6 +222,7 @@ class Environment:
                 selected_context=selected,
                 protected={key: tuple(value) for key, value in protected.items()},
                 source=path.resolve(),
+                network=network,
             )
         except KeyError as error:
             key = error.args[0]
@@ -260,7 +267,7 @@ def secret(value: str | None, variable: str | None) -> str | None:
     return value
 
 
-def login_token(cluster: Cluster) -> str:
+def login_token(cluster: Cluster, network: dict[str, Any] | None = None) -> str:
     """Exchange cluster-admin credentials via the trusted OpenShift OAuth endpoint."""
     token = secret(cluster.token, cluster.token_env)
     if token:
@@ -270,7 +277,7 @@ def login_token(cluster: Cluster) -> str:
         raise ConfigError("Cluster login needs a token or username/password and api_server.")
     try:
         verify = tls_context(cluster.ca_file)
-        with http_client(verify=verify) as http:
+        with http_client(verify=verify, network=network) as http:
             metadata = http.get(cluster.api_server + "/.well-known/oauth-authorization-server")
             if not metadata.is_success:
                 raise ConfigError("Cannot discover OpenShift OAuth; check api_server and CA trust.")
@@ -297,7 +304,9 @@ def login_token(cluster: Cluster) -> str:
 
 
 @contextmanager
-def connect_cluster(cluster: Cluster) -> Iterator[Connection]:
+def connect_cluster(
+    cluster: Cluster, network: dict[str, Any] | None = None
+) -> Iterator[Connection]:
     """Keep login tokens out of command arguments and the user's kubeconfig."""
     from ai_grid_e2e.cluster_discovery import oc
 
@@ -324,7 +333,7 @@ def connect_cluster(cluster: Cluster) -> Iterator[Connection]:
             raise ConfigError("Cluster context disables TLS verification; configure CA trust.")
         yield Connection(cluster.name, cluster.context, cluster.kubeconfig)
         return
-    token = login_token(cluster)
+    token = login_token(cluster, network) if network else login_token(cluster)
     with tempfile.TemporaryDirectory(prefix="ai-grid-kube-") as directory:
         path = Path(directory) / "config"
         server: dict[str, Any] = {"server": cluster.api_server}

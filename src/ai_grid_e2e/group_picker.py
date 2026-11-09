@@ -3,6 +3,7 @@
 import sys
 from collections.abc import Callable
 
+from ai_grid_e2e.cli_support import ask_yes_no
 from ai_grid_e2e.keycloak.users import validate_group
 
 
@@ -21,12 +22,6 @@ def select_groups(catalog: list[str], ask: Callable[[str], str]) -> tuple[str, .
         print(f"  - {name}", file=sys.stderr)
     selected = []
     for name in names:
-        while True:
-            value = ask(f"Assign {name}? [y/N]: ").strip().lower()
-            if value in ("", "n", "no"):
-                break
-            if value in ("y", "yes"):
-                selected.append(name)
-                break
-            print("Enter yes or no.", file=sys.stderr)
+        if ask_yes_no(f"Assign {name}?", ask):
+            selected.append(name)
     return tuple(sorted(selected))

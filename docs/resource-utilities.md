@@ -7,8 +7,8 @@ follow [command identities](command-identities.md).
 ## Tenant API keys and inference
 
 ```bash
-uv run --extra ui ag list api-keys --session acme-admin
-uv run --extra ui ag get api-key qe-key --session acme-admin
+uv run --extra ui ag list api-keys --session acme-alice
+uv run --extra ui ag get api-key alice-inference --session acme-alice
 ```
 
 These commands use the shared tenant login/session and list the caller's own keys.
@@ -24,9 +24,9 @@ Save an OpenAI chat request in a private, gitignored file:
 
 ```bash
 uv run ag query smollm2-135m-instruct \
-  --api-key-file .secrets/qe-key.key --request-file .state/chat.json
+  --api-key-file .secrets/alice-inference.key --request-file .state/chat.json
 uv run ag query smollm2-135m-instruct \
-  --api-key-env QE_API_KEY --request-file .state/chat.json --stream
+  --api-key-env ACME_API_KEY --request-file .state/chat.json --stream
 ```
 
 `query` sends the request directly to `tenant.url` (or `--tenant-url`) at
@@ -66,12 +66,12 @@ provider's camelCase JSON field names.
 
 ```bash
 # Preview; add --apply to save. --dry-run always previews.
-uv run ag patch subscription qe-standard \
+uv run ag patch subscription acme-standard \
   -p '{"spec":{"owner":{"groups":["research","engineering"]}}}'
-uv run ag patch subscription qe-standard --patch-file .state/subscription-patch.json
-uv run ag patch model qe-model -p '{"spec":{"replicas":2}}'
-uv run ag patch organization qe-company \
-  -p '{"metadata":{"name":"qe-company-renamed"},"spec":{"domains":["example.test"]}}'
+uv run ag patch subscription acme-standard --patch-file .state/subscription-patch.json
+uv run ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}'
+uv run ag patch organization acme-corp \
+  -p '{"metadata":{"name":"acme-research"},"spec":{"domains":["example.test"]}}'
 ```
 
 Provider connection options/configuration are shared with
@@ -92,7 +92,7 @@ A subscription model/limit replacement looks like:
 {
   "spec": {
     "modelRefs": [
-      {"name":"qe-model","tokenRateLimits":[{"limit":"1000","window":"1m"}]}
+      {"name":"acme-opt-125m","tokenRateLimits":[{"limit":"1000","window":"1m"}]}
     ]
   }
 }
@@ -127,15 +127,15 @@ gitignored location. Audit retains file references/digests, not inline JSON.
 
 ```bash
 uv run ag list realms
-uv run ag get realm qe-company
-uv run ag list users --realm qe-company
-uv run ag get user bob --realm qe-company
-uv run ag list groups --realm qe-company
-uv run ag get group research --realm qe-company
-uv run ag patch user bob --realm qe-company \
+uv run ag get realm acme-corp
+uv run ag list users --realm acme-corp
+uv run ag get user bob --realm acme-corp
+uv run ag list groups --realm acme-corp
+uv run ag get group research --realm acme-corp
+uv run ag patch user bob --realm acme-corp \
   -p '{"groups":["research","engineering"],"roles":["users"]}'
-uv run ag patch user bob --realm qe-company -p '{"enabled":false}' --apply
-uv run ag patch user bob --realm qe-company -p '{"enabled":true}' --apply
+uv run ag patch user bob --realm acme-corp -p '{"enabled":false}' --apply
+uv run ag patch user bob --realm acme-corp -p '{"enabled":true}' --apply
 ```
 
 These commands use Keycloak administration credentials, separate from provider
@@ -163,21 +163,22 @@ in the test plan.
 ## Members and Grid membership
 
 ```bash
-uv run ag list organization-members qe-company
+uv run ag list organization-members acme-corp
 uv run ag list clusters
 uv run ag get cluster inf-spoke
 # Join an already imported spoke to the Grid; preview first:
-uv run ag patch cluster qe-inference \
+uv run ag patch cluster inference-east \
   -p '{"metadata":{"labels":{"ai-grid/enabled":"true","ai-grid/role":"inference"}}}'
 # Leave the Grid; this does not delete the OpenShift cluster or ManagedCluster:
-uv run ag patch cluster qe-inference \
+uv run ag patch cluster inference-east \
   -p '{"metadata":{"labels":{"ai-grid/enabled":null}}}'
 ```
 
 These are provider operations. Cluster IDs come from the provider's ManagedCluster
 inventory and may differ from local kubeconfig context names. Cluster label changes
 require exact `--confirm-cluster NAME` alongside `--apply` when capacity changes.
-Updates that withdraw a deployed model placement are refused; unrelated models
+Updates that withdraw a deployed model placement or disable its selected inference
+capacity are refused, including when its name selector still matches; unrelated models
 and subscriptions do not block ordinary metadata updates. Incomplete placement
 information blocks capacity withdrawal conservatively. The hub and last available ingress are protected. The backend
 also enforces its placement/dependency checks. Use designated disposable spokes;

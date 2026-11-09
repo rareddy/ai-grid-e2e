@@ -7,6 +7,8 @@ import re
 import shlex
 import stat
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +21,44 @@ class AuditError(Exception):
 
 
 active: ContextVar["Audit | None"] = ContextVar("ag_audit", default=None)
+_recovery_errors: ContextVar[list[AuditError] | None] = ContextVar(
+    "ag_audit_recovery", default=None
+)
+
+
+@contextmanager
+def preserve_response() -> Iterator[None]:
+    """Delay response-event failures only while saving an irreversible result locally.
+
+    Request-start audit failures still stop the request. Exit raises before the
+    caller can make a subsequent network request; no exception text is persisted.
+    """
+    failures: list[AuditError] = []
+    token = _recovery_errors.set(failures)
+    try:
+        yield
+    finally:
+        _recovery_errors.reset(token)
+    if failures:
+        raise failures[0]
+
+
+def response_event(name: str, **fields: Any) -> None:
+    try:
+        event(name, **fields)
+    except AuditError as error:
+        failures = _recovery_errors.get()
+        if failures is None:
+            raise
+        failures.append(error)
+
+
+_option_policies: Callable[[], dict[str, str]] = dict
+
+
+def register_audit_options(provider: Callable[[], dict[str, str]]) -> None:
+    global _option_policies
+    _option_policies = provider
 
 
 def sanitized(value: Any) -> Any:
@@ -44,130 +84,9 @@ def sanitized(value: Any) -> Any:
 
 def safe_argv(argv: list[str]) -> list[str]:
     """Allow only supported non-secret options, including their reference values."""
-    values = {
-        "--filename",
-        "-f",
-        "--since",
-        "--start",
-        "--end",
-        "--datasource",
-        "--group-by",
-        "--organization-id",
-        "--user-id",
-        "--usage-cluster",
-        "--keycloak-url",
-        "--issuer",
-        "--broker-client-id",
-        "--client-secret-name",
-        "--idp-config-file",
-        "--patch-file",
-        "--type",
-        "--confirm-cluster",
-        "--api-key-file",
-        "--api-key-env",
-        "--request-file",
-        "--endpoint",
-        "--as",
-        "--context",
-        "--environment",
-        "-e",
-        "--environment-context",
-        "--kubeconfig",
-        "--cluster",
-        "--namespace",
-        "-n",
-        "--route",
-        "--deployment",
-        "--url",
-        "--ca-file",
-        "--shared-realm",
-        "--app-client",
-        "--organization-alias",
-        "--confirm-realm",
-        "--confirm-user",
-        "--confirm-group",
-        "--confirm-subscription",
-        "--confirm-organization",
-        "--confirm-model",
-        "--organization",
-        "--provider-url",
-        "--provider-context",
-        "--provider-namespace",
-        "--provider-route",
-        "--provider-ca-file",
-        "--provider-token-env",
-        "--tenant-url",
-        "--tenant-ca-file",
-        "--login-timeout",
-        "--session",
-        "--username",
-        "--login-origin",
-        "--login-idp",
-        "--browser",
-        "--user-token-env",
-        "--discovery-context",
-        "--state-dir",
-        "--subscription",
-        "--expires-in",
-        "--secret-file",
-        "--confirm-api-key",
-        "--uri",
-        "--target-cluster",
-        "--replicas",
-        "--base-ref",
-        "--runtime",
-        "--image",
-        "--request",
-        "--limit",
-        "--model",
-        "--token-limit",
-        "--window",
-        "--priority",
-        "--description",
-        "--realm",
-        "--email",
-        "--first-name",
-        "--last-name",
-        "--group",
-        "--role",
-        "--password-env",
-        "--display-name",
-        "--idp-alias",
-        "--domain",
-        "--admin-secret",
-        "--token-env",
-        "--client-id",
-        "--client-secret-env",
-        "--admin-user-env",
-        "--admin-password-env",
-        "--auth-realm",
-        "--output",
-        "-o",
-    }
-    flags = {
-        "--debug",
-        "--verbose",
-        "-v",
-        "--summary",
-        "--stream",
-        "--trust-email",
-        "--no-trust-email",
-        "--insecure",
-        "--ephemeral",
-        "--headed",
-        "--all",
-        "--interactive",
-        "-i",
-        "--apply",
-        "--dry-run",
-        "--no-groups",
-        "--unlimited",
-        "--permanent-password",
-        "--verify-test-email",
-        "--allow-unmanaged",
-        "--help",
-        "-h",
-    }
+    policies = _option_policies()
+    values = {name for name, policy in policies.items() if policy == "value"}
+    flags = {name for name, policy in policies.items() if policy == "flag"}
     result = ["ag"]
     positional = 0
     index = 0

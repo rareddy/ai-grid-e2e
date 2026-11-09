@@ -4,15 +4,17 @@ import argparse
 import getpass
 import os
 import sys
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack
 from dataclasses import replace
+from typing import Any
 
-from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.audit import event
 from ai_grid_e2e.cli_support import ask as ask
 from ai_grid_e2e.cli_support import confirm_removal as confirm_removal
 from ai_grid_e2e.cli_support import prompt as prompt
 from ai_grid_e2e.cli_support import replay_arguments as replay_arguments
 from ai_grid_e2e.cli_support import show as show
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.directory_cli import credentials as credentials
 from ai_grid_e2e.directory_cli import directory_overrides as directory_overrides
@@ -40,6 +42,7 @@ from ai_grid_e2e.keycloak.users import (
     plan_user_removal,
     remove_user,
 )
+from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.organization_cli import organization_arguments
 
 
@@ -190,7 +193,9 @@ def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) 
         "--organization",
         help="Exact organization name, alias, or ID; collected first interactively",
     )
-    command.add_argument("--realm", help="Disambiguate the organization's linked company realm")
+    command.add_argument(
+        "--realm", help="Disambiguate the linked company realm for --groups-from-keycloak"
+    )
     add_common_arguments(
         command,
         "provider_url",
@@ -202,10 +207,15 @@ def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) 
     )
     if creating:
         command.add_argument(
+            "--groups-from-keycloak",
+            action="store_true",
+            help="Discover/validate group choices using the linked Keycloak realm (read-only)",
+        )
+        command.add_argument(
             "--group",
             action="append",
             metavar="NAME",
-            help="Defined company group name; repeat for each",
+            help="Company group name; repeat for each",
         )
         command.add_argument(
             "--model",
@@ -236,12 +246,11 @@ def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) 
 
 
 def collect(args: argparse.Namespace) -> RealmOptions:
-    if args.interactive and not sys.stdin.isatty():
-        raise AgError("Interactive mode requires a terminal; supply command-line options for CI.")
+    args = invocation(args)
     if not args.name:
         if not args.interactive:
             raise AgError("Provide a realm NAME or use --interactive.")
-        args.name = prompt("Company realm name")
+        args = args.with_options(name=prompt("Company realm name"))
     options = RealmOptions(
         args.name,
         shared_realm=args.shared_realm or "saas",
@@ -257,7 +266,7 @@ def collect(args: argparse.Namespace) -> RealmOptions:
 
 
 def realm_command(args: argparse.Namespace) -> None:
-    args.original_kubeconfig = args.kubeconfig
+    args = invocation(args)
     with ExitStack() as stack:
         resolve_target(args, stack)
         options = collect(args)
@@ -265,17 +274,17 @@ def realm_command(args: argparse.Namespace) -> None:
 
 
 def user_command(args: argparse.Namespace) -> None:
-    args.original_kubeconfig = args.kubeconfig
+    args = invocation(args)
     with ExitStack() as stack:
         resolve_target(args, stack)
         if not args.name:
             if not args.interactive:
                 raise AgError("Provide a username or use --interactive.")
-            args.name = prompt("Username")
+            args = args.with_options(name=prompt("Username"))
         if not args.realm:
             if not args.interactive:
                 raise AgError("Provide --realm or use --interactive.")
-            args.realm = prompt("Company realm")
+            args = args.with_options(realm=prompt("Company realm"))
         options = UserOptions(args.realm, args.name, shared_realm=args.shared_realm)
         options.validate()
         with keycloak_connection(args) as (kc, warnings):
@@ -288,13 +297,19 @@ def user_command(args: argparse.Namespace) -> None:
                             ("last_name", "Last name"),
                         ):
                             if getattr(args, flag) is None:
-                                setattr(args, flag, ask(label + " (optional): ").strip() or None)
+                                args = args.with_options(
+                                    **{flag: ask(label + " (optional): ").strip() or None}
+                                )
                     if args.group is None and not args.no_groups:
                         discovery_options = replace(
                             options, organization_alias=args.organization_alias
                         )
-                        args.group = list(
-                            select_groups(list(discover_user_groups(kc, discovery_options)), ask)
+                        args = args.with_options(
+                            group=list(
+                                select_groups(
+                                    list(discover_user_groups(kc, discovery_options)), ask
+                                )
+                            )
                         )
                 options = replace(
                     options,
@@ -311,17 +326,17 @@ def user_command(args: argparse.Namespace) -> None:
 
 
 def group_command(args: argparse.Namespace) -> None:
-    args.original_kubeconfig = args.kubeconfig
+    args = invocation(args)
     with ExitStack() as stack:
         resolve_target(args, stack)
         if not args.name:
             if not args.interactive:
                 raise AgError("Provide a group NAME or use --interactive.")
-            args.name = prompt("Group name/path")
+            args = args.with_options(name=prompt("Group name/path"))
         if not args.realm:
             if not args.interactive:
                 raise AgError("Provide --realm or use --interactive.")
-            args.realm = prompt("Company realm")
+            args = args.with_options(realm=prompt("Company realm"))
         options = GroupOptions(args.realm, args.name, args.shared_realm)
         options.validate()
         with keycloak_connection(args) as (kc, warnings):
@@ -329,6 +344,7 @@ def group_command(args: argparse.Namespace) -> None:
 
 
 def user_password(args: argparse.Namespace) -> str:
+    args = invocation(args)
     value = os.environ.get(args.password_env)
     if value:
         return value
@@ -341,6 +357,7 @@ def user_password(args: argparse.Namespace) -> str:
 
 
 def execute_realm(args: argparse.Namespace, options: RealmOptions) -> None:
+    args = invocation(args)
     with keycloak_connection(args) as (kc, warnings):
         execute_options(kc, args, options, warnings)
 
@@ -351,6 +368,7 @@ def execute_options(
     options: RealmOptions | UserOptions | GroupOptions,
     warnings: list[str],
 ) -> None:
+    args = invocation(args)
     removing = args.verb == "remove"
     plan: RealmPlan | RemovalPlan | UserPlan | GroupPlan
     if isinstance(options, GroupOptions):
@@ -382,36 +400,8 @@ def execute_options(
         "namespace": args.namespace,
     }
     event("plan", summary={**plan.summary(), **extra})
-    apply = args.apply
-    offered_apply = args.interactive and not args.dry_run and bool(plan.actions)
-    json_deferred = args.output == "json" and (apply or offered_apply)
-    # JSON apply mode emits one final JSON object, suitable for scripts/Jenkins.
-    if not json_deferred:
-        show({"status": "preview", **plan.summary(), **extra}, args.output)
-    elif offered_apply or (
-        removing and apply and plan.actions and not getattr(args, "confirm_" + args.kind)
-    ):
-        with redirect_stdout(sys.stderr):
-            show({"status": "preview", **plan.summary(), **extra}, "text")
-    if removing and (apply or offered_apply) and plan.actions:
-        target = (
-            options.realm + "/" + options.username
-            if isinstance(options, UserOptions)
-            else options.realm + "/" + options.name
-            if isinstance(options, GroupOptions)
-            else options.name
-        )
-        confirm_removal(args, target)
-        apply = True
-    elif offered_apply and not args.apply:
-        apply = ask("Apply these changes? [y/N]: ").strip().lower() in ("y", "yes")
-    event(
-        "execution",
-        apply=apply,
-        target={"keycloak_url": args.url, "context": args.context, "namespace": args.namespace},
-        **replay(replay_arguments(args, options, apply=apply)),
-    )
-    if apply:
+
+    def apply_changes() -> dict[str, Any]:
         if isinstance(options, GroupOptions):
             result = (
                 remove_group(kc, options, allow_unmanaged=args.allow_unmanaged)
@@ -441,8 +431,25 @@ def execute_options(
                 if removing
                 else apply_realm(kc, options)
             )
-        show({**result, **extra}, args.output)
-    elif args.output != "json" and plan.actions:
-        print("Preview only. Re-run with --apply to execute the listed changes.")
-    elif json_deferred:
-        show({"status": "preview", **plan.summary(), **extra}, args.output)
+        return {**result, **extra}
+
+    target = (
+        options.realm + "/" + options.username
+        if isinstance(options, UserOptions)
+        else options.realm + "/" + options.name
+        if isinstance(options, GroupOptions)
+        else options.name
+    )
+    run_mutation(
+        args,
+        {"status": "preview", **plan.summary(), **extra},
+        apply=apply_changes,
+        replay_arguments=lambda execute: replay_arguments(args, options, apply=execute),
+        render=show,
+        reader=ask,
+        changed=bool(plan.actions),
+        confirmation=Confirmation(args.kind, target, getattr(args, "confirm_" + args.kind))
+        if removing
+        else None,
+        target={"keycloak_url": args.url, "context": args.context, "namespace": args.namespace},
+    )

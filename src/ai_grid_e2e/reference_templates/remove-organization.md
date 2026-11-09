@@ -4,19 +4,19 @@ command:
 - organization
 summary: Delete an organization through the provider Tenants API.
 examples:
-- ag remove organization qe-company --dry-run
+- ag remove organization acme-corp --dry-run
 guides:
 - organizations.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Organization
   metadata:
-    name: qe-company
+    name: acme-corp
   spec:
-    realm: qe-company
+    realm: acme-corp
     domains:
-    - company.test
-    clientSecretName: qe-company-broker
+    - acme.corp
+    clientSecretName: acme-corp-broker
 manifest_options:
 - --dry-run
 ---

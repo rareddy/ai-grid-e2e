@@ -18,7 +18,7 @@ Aliases: `clusters`.
 ## Examples
 
 ```bash
-ag get cluster qe-inference
+ag get cluster inference-east
 ```
 
 ## Resource file
@@ -30,7 +30,7 @@ ag get -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Cluster
 metadata:
-  name: qe-inference
+  name: inference-east
 YAML
 ```
 

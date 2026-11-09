@@ -4,7 +4,7 @@ command:
 - organization-members
 summary: Read organization-members in the selected scope.
 examples:
-- ag list organization-members qe-company
+- ag list organization-members acme-corp
 guides:
 - resource-utilities.md
 ---

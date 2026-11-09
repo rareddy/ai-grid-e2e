@@ -1,5 +1,9 @@
 # Create and remove realm groups
 
+Keycloak is the framework’s maintained reference customer IdP. These utilities
+manage that reference directory; production customers bring their own IdP. See
+[the identity model](command-identities.md#customer-idp-and-keycloak-reference-implementation).
+
 `ag create group` defines an available Keycloak group in a company realm.
 `ag create user` offers those definitions dynamically and assigns both directory
 membership. Native group membership directly supplies the plain MaaS group claim. Creating a definition
@@ -14,17 +18,17 @@ authentication, TLS verification, JSON output, preview/apply flow, and private
 
 ```bash
 # Preview, then explicitly create. These names are examples, not defaults.
-uv run ag create group ai-grid-users --realm qe-company --cluster ai-grid-hub
-uv run ag create group ai-grid-users --realm qe-company --cluster ai-grid-hub --apply
-uv run ag create group ai-grid-admins --realm qe-company --cluster ai-grid-hub --apply
+uv run ag create group ai-grid-users --realm acme-corp --cluster ai-grid-hub
+uv run ag create group ai-grid-users --realm acme-corp --cluster ai-grid-hub --apply
+uv run ag create group ai-grid-admins --realm acme-corp --cluster ai-grid-hub --apply
 
 # Collect the group name and company realm interactively.
 uv run ag create group --cluster ai-grid-hub --interactive
 
 # Select available groups during user creation, or use repeatable --group flags.
-uv run ag create user qe-bob --realm qe-company --cluster ai-grid-hub --interactive
-uv run ag create user qe-bob --realm qe-company --cluster ai-grid-hub \
-  --email bob@company.test --group ai-grid-users --apply
+uv run ag create user bob --realm acme-corp --cluster ai-grid-hub --interactive
+uv run ag create user bob --realm acme-corp --cluster ai-grid-hub \
+  --email bob@acme.corp --group ai-grid-users --apply
 ```
 
 Use relative names/paths such as `research` or `engineering/inference`. For nested
@@ -43,7 +47,8 @@ subscription owner-group reference; it does not create a Keycloak group or assig
 Select the company organization and enter the exact emitted plain group name.
 The earlier backend qualified subscription and policy groups with an organization UUID;
 the updated contract stores the organization ID separately and requires plain groups.
-The subscription utility verifies these according to the detected contract. Creating an
+The subscription utility uses the current plain-group contract by default. Optional
+`--groups-from-keycloak` discovery detects the linked realm contract for policy verification. Creating an
 organization or a group with `ag` does not populate the console's group selector.
 
 This historical browser check reproduced the empty options, observed the manual Add group option,
@@ -56,14 +61,14 @@ subscription-creation acceptance test.
 ## Removal
 
 ```bash
-uv run ag remove group ai-grid-users --realm qe-company --cluster ai-grid-hub
+uv run ag remove group ai-grid-users --realm acme-corp --cluster ai-grid-hub
 
-# A terminal asks you to type qe-company/ai-grid-users.
-uv run ag remove group ai-grid-users --realm qe-company --cluster ai-grid-hub --apply
+# A terminal asks you to type acme-corp/ai-grid-users.
+uv run ag remove group ai-grid-users --realm acme-corp --cluster ai-grid-hub --apply
 
 # Unattended cleanup still requires exact target confirmation.
-uv run ag remove group ai-grid-users --realm qe-company --cluster ai-grid-hub \
-  --apply --confirm-group qe-company/ai-grid-users
+uv run ag remove group ai-grid-users --realm acme-corp --cluster ai-grid-hub \
+  --apply --confirm-group acme-corp/ai-grid-users
 ```
 
 New definitions carry an `ai-grid-e2e.owner` group attribute. Deletion requires that

@@ -19,7 +19,7 @@ ag remove -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag remove organization qe-company --dry-run
+ag remove organization acme-corp --dry-run
 ```
 
 ## Resource file
@@ -31,12 +31,12 @@ ag remove --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Organization
 metadata:
-  name: qe-company
+  name: acme-corp
 spec:
-  realm: qe-company
+  realm: acme-corp
   domains:
-  - company.test
-  clientSecretName: qe-company-broker
+  - acme.corp
+  clientSecretName: acme-corp-broker
 YAML
 ```
 

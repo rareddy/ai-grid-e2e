@@ -3,6 +3,25 @@
 Use ordinary command flags or [resource documents with `-f`](resource-files.md).
 Use `-o json` where supported for machine-readable results.
 
+## CLI execution and Python reuse
+
+CLI adapters capture parsed options in a read-only invocation. Provider, directory
+and tenant targets resolve independently and are cached for that invocation;
+interactive choices replace option values rather than modifying parser inputs.
+The configured persona remains the identity for each scenario/test invocation.
+
+Lifecycle and patch commands share preview, consent, replay and output handling.
+`--dry-run` never prompts to apply or performs writes. Without `-i`, applying a
+destructive change requires its exact `--confirm-*` flag, even in a terminal.
+Interactive destructive changes use one exact-target prompt. JSON output contains
+one final object on stdout; any apply preview goes to stderr. Replays omit
+confirmation flags and require fresh consent.
+
+Python tests continue to call the reusable operations and access factories below;
+they do not construct CLI invocations or use the terminal mutation runner.
+Managed and ephemeral browser login share launch/navigation/authentication helpers.
+Only the managed worker owns session leases, identity binding and idle lifetime.
+
 ## Provider environment resolution
 
 Provider fixtures can resolve an `Environment` and open a client without building
@@ -26,6 +45,31 @@ Route against an explicit URL, and resolves the appropriate token and CA. It
 never prompts or modifies the environment/overrides. Credentials remain
 references, not dataclass values. Provider CLI commands use these same routines.
 
+## Subscription group input
+
+The subscription lifecycle library accepts explicit group names and uses CPA alone:
+
+```python
+from ai_grid_e2e.subscriptions import SubscriptionOptions, apply_subscription, plan_subscription
+
+with open_provider(environment, ProviderOverrides()) as provider:
+    options = SubscriptionOptions(
+        "acme-standard",
+        "acme-corp",
+        groups=["research", "engineering"],
+        models=("opt-125m",),
+        token_limit=1000,
+        window="1m",
+    )
+    preview = plan_subscription(provider, options).summary()
+    result = apply_subscription(provider, options)
+```
+
+Groups must match names emitted by the customer IdP. CLI `--group` flags and resource
+`spec.groups` use this same path; `-i` can collect names manually. Only the explicit
+CLI `--groups-from-keycloak` option discovers definitions and validates claims using
+separate read-only directory access. See [subscriptions](subscriptions.md).
+
 ## Keycloak environment resolution
 
 Realm utilities and approved GET-only directory discovery can use the same loader
@@ -36,7 +80,7 @@ from ai_grid_e2e.directory_access import DirectoryOverrides, open_directory
 
 # Reuse the environment loaded above; discover its Keycloak hosting cluster.
 with open_directory(environment, DirectoryOverrides()) as (directory, warnings):
-    realm = directory.api("/admin/realms/qe-company")
+    realm = directory.api("/admin/realms/acme-corp")
 ```
 
 Overrides select a hosting cluster/context or direct HTTPS URL. Ambiguous discovery
@@ -101,11 +145,48 @@ safety checks, not a replacement for server authorization.
 ## HTTP, output and local storage
 
 All utility-owned HTTPX clients use `connections.py`: verified TLS, no automatic
-redirects and `trust_env=False`. Process proxy variables are ignored consistently.
+redirects and `trust_env=False`. Process proxy variables are ignored consistently;
+the selected environment's [explicit network policy](cli/configuration.md#explicit-proxy-configuration)
+configures HTTPX and Playwright proxies, with credentials resolved from references.
 TLS uses the configured CA or Python/OpenSSL default trust, including its default
-CA environment settings. Browser connections use Chromium's independent trust/proxy
-configuration. Tenant/inference callers may explicitly opt out of verification;
+CA environment settings. Browser connections use Chromium's independent trust
+store and receive the explicit proxy at launch. Tenant/inference callers may explicitly opt out of verification;
 provider, directory and cluster-login callers always verify.
+
+## Provider lifecycle and patches from Python
+
+```python
+from ai_grid_e2e.organizations import (
+    OrganizationInventory,
+    OrganizationOptions,
+    apply_organization,
+    plan_organization,
+)
+from ai_grid_e2e.private_files import state_root
+from ai_grid_e2e.provider_resources import patch_resource
+
+with open_provider(environment) as provider:
+    inventory = OrganizationInventory(state_root() / "organizations", provider.base)
+    options = OrganizationOptions("acme-corp", ("acme.corp",))
+    preview = plan_organization(provider, inventory, options)
+    # Explicit execution; broker clients/Secrets remain preconfigured prerequisites.
+    result = apply_organization(provider, inventory, options)
+    patched = patch_resource(
+        provider,
+        "Tenants",
+        result["organization_id"],
+        {"spec": {"domains": ["acme.corp", "extra.acme.corp"]}},
+    )
+```
+
+`apply_organization(..., removing=True, expected_version=VERSION)` rechecks current
+dependencies/ownership under the private operation lock. `patch_resource` replans,
+checks an optional preview version, uses optimistic backend locking, and verifies
+saved fields. Disruptive cluster patches require `confirmed_cluster` even for Python
+callers; active-model capacity withdrawal is refused. CLI adapters use these same
+functions and keep terminal consent/replay outside the library. `CommandContext`
+types their selected environment, resolved targets and original kubeconfig, including
+direct adapter callers. Resulting organization names must be valid and unprotected.
 
 `TenantAPI.subscription_views()` exposes a consistent typed subscription view for
 portal and token connections. `subscriptions()` and `request_raw()` preserve native

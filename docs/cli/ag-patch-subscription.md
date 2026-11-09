@@ -18,7 +18,7 @@ ag patch -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag patch subscription qe-standard -p '{"spec":{"priority":1}}'
+ag patch subscription acme-standard -p '{"spec":{"priority":1}}'
 ```
 
 ## Resource file
@@ -30,8 +30,8 @@ ag patch --dry-run --patch '{"spec":{"priority":1}}' -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups:
   - research
@@ -57,7 +57,7 @@ Save this patch as `patch.json`:
 ```
 
 ```bash
-ag patch subscription qe-standard --patch-file patch.json --dry-run
+ag patch subscription acme-standard --patch-file patch.json --dry-run
 ```
 
 ## Arguments

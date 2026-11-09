@@ -54,8 +54,8 @@ by the current Jenkinsfile.
 For a local shell, collect the password without putting it in shell history:
 
 ```bash
-read -rsp 'Alice password: ' QE_ALICE_PASSWORD; echo
-export QE_ALICE_PASSWORD
+read -rsp 'Alice password: ' ACME_ALICE_PASSWORD; echo
+export ACME_ALICE_PASSWORD
 
 uv run --extra ui ag login --session acme-alice
 
@@ -65,12 +65,12 @@ uv run --extra ui ag get models --session acme-alice
 The session name selects its `tenant.identities` entry. You can instead supply
 `--username` and `--password-env` explicitly. A matching live session can be reused
 while its password variable is unset; a new or expired login needs that variable.
-Listing/logout never require passwords. In Jenkins, bind `QE_ALICE_PASSWORD` from the
+Listing/logout never require passwords. In Jenkins, bind `ACME_ALICE_PASSWORD` from the
 credential store instead of using `read`. For explicit credentials and a broker alias:
 
 ```bash
 uv run --extra ui ag login --session acme-bob \
-  --username bob --password-env QE_BOB_PASSWORD --login-idp qe-acme
+  --username bob --password-env ACME_BOB_PASSWORD --login-idp acme-corp
 ```
 
 The broker alias is the IdP alias in the shared realm, not necessarily the company
@@ -95,7 +95,7 @@ and check organization effects through supported product contracts.
 uv run ag get sessions
 uv run ag logout --session acme-alice
 uv run ag logout --all
-unset QE_ALICE_PASSWORD
+unset ACME_ALICE_PASSWORD
 ```
 
 Logout closes local browsers/workers; it does not revoke API keys or terminate other

@@ -419,3 +419,286 @@ Validation for this recheck:
 
 The earlier 788-test/86%-coverage result remains the last full-suite result; it was
 not rerun or relabeled as a new execution in this documentation-only review.
+
+## Independent self-review with Opus fifth pass (2026-11-09)
+
+Reviewed the current source at `9bfc825`, the repository instructions and Opus
+sections 12–13. This pass examined authentication, connection configuration,
+resource mutation safeguards, local ownership, inference and smoke support. It is
+a source review with offline reproductions, not a deployed-product audit. The
+working tree was clean at the start. No runtime fixes or live mutations were made.
+
+### Findings, in priority order
+
+**SR1 — High: capacity withdrawal can bypass the active-model guard.**
+In [cluster_guard](src/ai_grid_e2e/resource_cli.py:104), a model is affected only
+when its placement label selector matched before the patch and stops matching
+afterward. Models created by our own `ModelOptions.desired()` select clusters by
+`name`. Disabling `ai-grid/enabled`, deleting that label or changing an inference
+role can therefore leave the selector matching. `capacity_changed` requests
+confirmation but does not add these models to `affected`, so the utility permits
+the Update attempt instead of refusing it. This contradicts the documented local
+guard and the earlier B5 closure. A backend rejection may provide another layer;
+this reproduction does not establish whether a deployed backend accepts it.
+
+Offline reproduction: a model targeting `qe-inf` by its generated `name In`
+selector, a cluster labeled `name=qe-inf`, `ai-grid/enabled=true` and
+`ai-grid/role=inference`, and an update to `ai-grid/enabled=false`.
+`cluster_guard` returned `True` rather than raising. No provider mutation was sent.
+
+Required change: evaluate selector membership together with effective enabled/role
+eligibility, and refuse loss of inference capacity for matching models. Preserve
+ordinary unrelated metadata updates. Add regressions for disable, label deletion,
+inference-role withdrawal, and unrelated models/metadata. Do not treat a typed
+confirmation as a substitute for the dependency guard.
+
+**SR2 — High: an audit failure can discard a successful one-time key response.**
+[TenantAPI.request_raw](src/ai_grid_e2e/tenant.py:101) records the response event
+before decoding/returning the creation result. If that event raises `AuditError`,
+the caller never receives the key. There is a second vulnerable event in
+[mint](src/ai_grid_e2e/api_keys.py:65), before writing the secret. Either failure can
+leave an active server-side key with an empty reserved output file and no ownership
+receipt. The secret cannot be retrieved later. The existing documentation warns
+about uncertain writes, but inspection cannot recover this one-time value.
+
+Offline reproduction: MockTransport returned HTTP 201 with an ID and dummy key;
+the post-response `tenant_request` event raised an injected `AuditError`. Exactly
+one POST occurred, the output file contained **zero bytes**, and no inventory file
+existed. No actual key was issued.
+
+Required change: retain the already-received successful response and durably store
+the one-time secret and minimal ownership receipt before surfacing a post-response
+audit failure. Continue refusing subsequent network mutations and never log the
+secret. Merely moving `api_key_created` is insufficient because the transport's
+response event can fail first. Add separate regressions for both event sites,
+including portal-envelope responses and proof that the POST is never retried.
+
+**SR3 — Medium: key ownership files bypass the shared strict reader.**
+[KeyInventory.__init__](src/ai_grid_e2e/api_keys.py:25) follows symlinks through
+`stat()`/`read_text()` and accepts arbitrary JSON values despite annotating them as
+a dictionary. An inventory containing `[]` loads successfully and then raises an
+unstructured `AttributeError` during `owned()`. A mode-0600 symlink target is also
+accepted. The organization reader has different checks again; Q7 centralized
+helpers but did not actually migrate these ownership readers to them.
+
+Both behaviors were reproduced using temporary files and a dummy authenticated
+identity. This is a local metadata-integrity/recovery issue, not evidence of a
+remote authorization bypass: tenant authorization still applies.
+
+Required change: route ownership reads through `read_private`, validate each
+record's shape and ID against its dictionary key, and fail before any mutation on
+invalid metadata. Use the common atomic writer while retaining the existing
+operation locks and scopes. Cover malformed JSON shapes, malformed records,
+symlinks and valid old inventories; do not silently discard corrupt ownership data.
+
+**R3 — Medium: Opus's explicit-proxy gap remains valid.**
+[connections.http_client](src/ai_grid_e2e/connections.py:39) still disables process
+proxy settings with no configured replacement. Opus section 13 correctly
+distinguishes HTTPX, Playwright and `oc`. An explicit selected network policy must
+cover cluster OAuth HTTPX, provider/directory APIs, token-based tenant calls,
+inference and browser-backed tenant calls. Browser-session reuse must account for
+changed network settings; otherwise it can silently keep the old proxy. Keep proxy
+credentials out of configuration examples, metadata, replay and logs. Preserve
+explicit CA trust, disabled redirects, and the corrected observation that default
+OpenSSL CA environment settings still apply. This remains accepted and unfixed;
+the earlier offline proxy-construction probe established the behavior.
+
+**SR4 — Medium: some resource operations are still only reusable through CLI state.**
+The connection factories are now independent of argparse, but organization
+creation/removal still lives inside
+[organization_command](src/ai_grid_e2e/organization_cli.py:198), and the provider
+patch workflow lives inside
+[provider_resource_command](src/ai_grid_e2e/resource_cli.py:131). The reusable
+`prepare`/`verify_patch` functions do not execute the guarded, locked operation.
+Future tests must therefore construct a Namespace or duplicate lifecycle,
+dependency, receipt and readback logic to use these operations. That falls short
+of the repository's CLI-plus-Python-helper goal; the existing tenant smoke does
+not exercise these provider operations.
+
+Required change: extract typed plan/apply/remove organization functions and a
+provider patch function taking an explicit client and operation inputs. Leave
+prompts, terminal output, replay and user confirmation in the CLI; preserve the
+library's own dependency, protection and optimistic-lock checks. Test direct
+Python and CLI parity. Coordinate this with Opus R2's typed command-state cleanup
+when touching the adapters, rather than introducing a second refactor afterward.
+
+### Validation and disposition
+
+- `.venv/bin/pytest tests/unit -q --tb=short`: **788 passed in 49.64s**.
+- Ruff lint and format passed (**245 files**); strict mypy passed (**66 source
+  files**); generated CLI reference check passed with zero changes.
+- Focused offline fault-injection/file/guard probes reproduced SR1–SR3. They used
+  temporary private files, MockTransport/dummy identities and no live backend.
+- These reproductions are not yet committed regression tests, and the runtime
+  findings remain open. A passing existing suite does not refute an uncovered
+  failure path. No new coverage percentage was measured.
+
+Recommended fix order: **SR1, SR2, SR3, R3, then SR4/R2**. Opus's baseline closure
+and its deployment/schema/run-ownership deferrals remain accurate. The earlier
+claim that all local safety/framework concerns were closed was too broad: B5 needs
+the SR1 regression, Q7 needs ownership-reader migration, and the resource-level
+library boundary still has the SR4 gaps.
+
+
+## Implementation response to self-review and Opus section 14 (2026-11-09)
+
+This section supersedes the open implementation statuses above. The ordered plan
+is in [review-remediation](docs/review-remediation.md#active-implementation-pass).
+The pre-existing review prose and dated results remain historical. Code changes
+are in the working tree; this response does not claim a commit or live deployment.
+
+| Finding | Disposition | Implementation and regression evidence |
+| --- | --- | --- |
+| SR1 | Fixed | `provider_resources.cluster_guard` checks loss of enabled/inference-role eligibility as well as selector membership. Name-only placement cannot bypass the refusal. Disable, deleted-label and role-loss regressions pass; unrelated metadata remains supported. |
+| CP2 | Fixed | `organizations.validate_organization_name` is shared by creation and patching. Both original and resulting names are protected; invalid, seeded and configured-protected targets fail before Update. DNS names may contain valid labels separated by dots, matching the documented name contract. |
+| CS1 | Fixed | Typed destructive prompts require explicit `interactive`; attached terminals do not change automated behavior. Exact confirmation flags remain available. Existing realm tests now cover the corrected terminal-without-i outcome. |
+| SR2 | Fixed | `audit.preserve_response` defers only post-response audit failures during local recovery storage. `mint` saves the secret and minimal ownership record, then surfaces the original audit failure before readback. Four token/portal/event-site regressions confirm exactly one POST; a request-start failure confirms zero POSTs. |
+| CS6 | Fixed | Cleanup records the first sanitized exception type and HTTP status/product code in its private receipt; raw messages/bodies are omitted. Subsequent cleanup failure does not replace the first diagnostic. Receipt/audit persistence errors do not mask the cleanup-required result. |
+| SR3 | Fixed | Key and organization ownership use `read_private`/`write_private` with record-shape checks. Symlinks, invalid JSON shapes, mismatched IDs and nonregular files fail closed; FIFO opening is nonblocking before type verification. Existing operation locks and valid receipt layouts remain. |
+| R3 | Fixed in code; real proxy validation pending | `network` selects proxy URLs or environment references and explicit bypass hosts/suffixes. All HTTPX factories and Playwright launch paths consume it, including cluster OAuth, smoke and inference. Ambient HTTPX proxies remain ignored. Browser metadata stores only a hash, network changes refuse reuse, and protocol 3 prevents old workers ignoring the policy. Offline transport-selection/launch-setting checks pass; no real corporate proxy was used. |
+| SR4 | Fixed | `OrganizationOptions`, `plan_organization`, `apply_organization`, `plan_patch` and `patch_resource` expose guarded operations without Namespace. Operation locks, dependencies, protections, preview versions, backend optimistic locking and readback remain in the library. Direct-Python lifecycle/patch regressions verify reuse and stale/dependency refusal. |
+| R2 | Fixed | `CommandContext` types the environment, provider/directory targets and original kubeconfig. CLI initialization and direct adapter calls share the helper. Cached provider targets avoid override rebuilding/resolution; temporary directory kubeconfig lifetime remains with its existing stack. |
+| CS2 | Fixed | Gateway prompting goes through `configuration.resolve_gateway`. Explicit or configured discovery context avoids the missing-gateway prompt. |
+| CS3 | Fixed | Tenant model/subscription reads, keys and sessions use one replay-argument helper. Credential references, TLS, session, headless/headed and interactive selections retain their existing meanings. |
+| CS4 | Fixed shared mechanics; summary sequencing retained | `ask_yes_no` handles all choice loops; `confirm_apply` shares ordinary apply handling. Resource-specific preview/consent sequencing uses the same yes/no primitive. Dispatch checks terminal availability once; credential-specific terminal checks remain where required. |
+| CS5 | Fixed | `cli_audit` derives option arity/policy from parser actions. Inline patch values are explicitly omitted at registration; unknown values stay redacted. The neutral audit module accepts a policy callback and does not import the CLI/parser. A traversal regression covers all registered options. |
+| CP1 | Resolved by existing user instruction | The user explicitly requested unverified HTTPS and later unattended execution. AGENTS now records that exception for explicit tenant/inference test connections, including automation, while preserving default verification, warning and audit. No new CI-specific prohibition was introduced. |
+| CP3 | Accepted existing limitation; optional check declined | Realm removal keeps its Keycloak-only dependency model. The guide now explicitly distinguishes reconciled directory dependencies/local receipts from pending CPA-only organizations. Full rationale below. |
+
+### Intentional choices
+
+**CP1: preserve the requested option.** The earlier user instruction, “actually can
+we do like non verified https?”, authorized the opt-in behavior; later requests
+required unattended operation. Removing it or banning it solely because Jenkins
+is present would contradict those instructions. The generic TLS rule in AGENTS
+was stale relative to the session decision. It is now corrected, not used to ask
+for the same permission again. Provider, directory and cluster OAuth still verify
+TLS; tenant/inference never switch to insecure after a certificate error.
+
+**CP3: no best-effort CPA dependency check.** Adding it would require CPA endpoint,
+credentials and availability to influence a realm-only operation. Making failures
+only warnings would still leave the same gap and could imply that all pending
+organizations had been checked. A reliable cross-system check needs an explicit
+CPA-aware onboarding/cleanup contract; it should not appear as an optional side
+request hidden inside directory deletion. The guide identifies the reconciliation
+window and instructs completion/removal of pending onboarding first. Existing
+Keycloak dependency and protected-name checks still run before an ownership
+bypass. This accepted risk is not labeled as eliminated.
+
+**CS4: retain domain-specific consent sequencing.** Shared prompts handle the
+choice mechanics, but realm/subscription deletion still presents its dependency
+plan before typed consent. Model deployment and key creation keep their own
+summary/output timing. Collapsing that sequencing into one generic summary function
+would hide useful resource details and is unnecessary to make choices consistent.
+
+**R3: explicit settings, separate process paths.** Environment configuration uses
+`network: {proxy-env: NAME, no-proxy: [...]}` or a credential-free `proxy` URL.
+HTTPX and Playwright receive the selected policy; `oc` retains its existing process
+and kubeconfig proxy handling. Bypass entries support exact hostnames, domain
+suffixes and `*`; CIDR/port/path forms are rejected rather than silently interpreted
+differently by HTTPX and Chromium. Explicit bypass-all selects Chromium's direct
+transport. Proxy credentials travel only in private process/IPC memory, not saved
+browser metadata, audit or replay. The default CA environment behavior remains as
+corrected in Opus section 13. Real proxy/backend validation remains an integration
+check, not an offline pass claim.
+
+### Final validation of the implementation response
+
+The full offline suite passed: **821 tests**, **86% coverage**, in 55.18 seconds.
+Ruff lint, Ruff formatting (251 files), strict mypy (71 source files), generated
+CLI-reference freshness, local Markdown paths/heading links and `git diff --check`
+passed. The default functional/API and UI smoke selection reported **2 skipped**
+without live opt-in. No live resources were changed; live backend acceptance,
+real proxy verification, authoritative schema checks and directory-account
+permission verification remain unclaimed.
+
+## Architecture response to Opus sections 15–16 (2026-11-09)
+
+The latest review proposes architecture changes rather than new product utilities.
+I accepted AR2, AR1 and AR3, in that order. Their interface choices were recorded
+before implementation in [the plan](docs/review-remediation.md#architecture-follow-up-opus-sections-1516).
+This response supersedes earlier implementation descriptions where applicable;
+the reviewer’s findings remain intact. Changes are in the working tree.
+
+| Finding | Disposition | Result and verification |
+| --- | --- | --- |
+| AR2 | Implemented | `Invocation` snapshots parser selections without rewriting them. Interactive resource choices produce replacement values; typed invocation state holds separately resolved provider, directory and tenant targets, original kubeconfig and command diagnostics. Configuration and targets are cached for the invocation. Subscription setup no longer clears/restores hosting fields. Shared connection replay reads resolved targets. Tests exercise both resolution orders, snapshot immutability, independent identity replacements and single tenant resolution. |
+| AR1 | Implemented | `mutations.run_mutation` owns preview placement, dry-run/apply choice, audited exact-target consent, execution replay and final output. Realm/user/group lifecycle, subscription, model lifecycle, organization, API-key, provider patch and directory patch adapters use it. Organization deletion now audits missing, wrong and accepted consent; API-key revocation and disruptive cluster patches use the same consent implementation. Mutation replay happens after consent, rather than in dispatch. Runner tests cover no prompts/writes on dry-run, terminal-without-i refusal, one JSON stdout object and audit-failure refusal. Existing transport tests cover resource-specific safeguards. |
+| AR3 | Implemented | `browser_login` owns optional runtime loading, browser/context launch, navigation, automatic/manual sign-in, authenticated completion and sanitized errors. Ephemeral connections and `BrowserOwner` use those same functions. Partial launch closes acquired resources without leaking browser errors. `TenantTarget` moved to a neutral module and stays typed into `user_connection`. Browser login no longer imports the tenant connection module; the daemon no longer imports tenant connection helpers. The worker still owns leases, subject binding and lifetime. Existing and new browser fakes exercise these seams; the real socket-worker protocol test also passes. |
+| AR4 | Deferred | CP2 is already fixed directly in shared organization validation/protection, with regressions. A single descriptor spanning parser syntax, product fields, provider services, identity exceptions and domain policy would be a second substantial redesign. The current kinds are stable; this pass adds none. First design that descriptor around the next supported product kind and demonstrate that its distinct rules fit, then migrate existing kinds. Removing tables now without that contract risks replacing visible duplication with implicit cross-layer coupling. This is an accepted exploration, not a claim that the nine representations are unified. |
+| AR5 | Deferred with A11 | The review explicitly conditions this work on A11 and a second scenario-provisioned resource. Existing local receipts and backend markers encode different ownership scopes and deletion guarantees; combining them needs versioned migration and backward compatibility. This pass provisions no new scenario resource. Renaming their modules without that migration would not produce the proposed ownership interface. Current strict private files, scoped inventories and protected-resource checks remain in place. |
+| AR6 | Accepted follow-up; prior deferral superseded | The user explicitly approved direct Keycloak user/group management because no product API supports it. The boundary objection no longer applies. Extracting user-patch domain logic into reusable plan/apply library operations remains applicable future implementation work; this policy/documentation update does not claim that extraction is complete. |
+| CP2 | Existing fix retained | Both current and resulting organization names pass shared protection/validation before provider Update. Existing rename/protected-name regression cases remain part of the suite. |
+| MU1–MU5 | Withdrawn/rejected proposals remain excluded | Configuration still chooses the persona; one test acts as one persona. No per-test persona override framework, extra persona session cache or per-user secret-path redesign was introduced. |
+
+### Interface and compatibility choices
+
+The parser still returns `argparse.Namespace`. CLI entry adapters convert it to an
+`Invocation`; converting an existing invocation returns the same value. Inheriting
+Namespace preserves the adapters’ existing argument-acceptance surface, while the
+frozen snapshot rejects field writes and copies list selections. Typed cached
+resolution state is intentionally mutable during connection discovery: discovered
+URLs and temporary kubeconfigs become available only then. It is separate from the
+original selections. Connection or identity replacements invalidate the relevant
+cache; resource-only replacements retain it. No original Namespace is modified.
+
+Resource summaries keep their existing native shapes. The runner takes the
+adapter's renderer rather than inventing a common product-result envelope. Domain
+plans, ownership checks, dependency checks, optimistic locking and post-write
+verification remain in their library operations. This retains direct Python test
+reuse and keeps terminal policy out of product operations. Ordinary interactive
+changes use yes/no; destructive changes use one exact-target prompt, rather than
+an extra yes/no prompt followed by a second confirmation. `--dry-run` always wins.
+All exact-target attempts use the `deletion_confirmation` audit event, including
+disruptive cluster patches; replay omits all confirmation flags.
+
+`tenant_auth` is now documented as a CLI selection/prompt adapter. Its existing
+connection-helper imports remain compatibility exports for callers; they contain
+no alternate implementation. Tests patch browser sign-in/runtime seams in
+`browser_login`, rather than relying on function-local cross-imports. The remaining
+lazy import from tenant transport to the worker is intentional optional transport
+selection; the worker has no reverse import into that transport.
+
+No CLI commands, product endpoint choices, credential grants or dependencies were
+added. No live backend or browser acceptance run is claimed. Existing external
+schema, directory-account and real proxy validation prerequisites remain open.
+
+### Architecture-pass validation
+
+- **848 offline unit tests passed**, with **87% coverage**, in 55.89 seconds.
+  The shared mutation runner has 100% statement coverage; this is an offline
+  support-code result, not product acceptance.
+- Ruff lint and formatting (254 files), strict mypy (73 source files), generated
+  command-reference freshness and `git diff --check` passed.
+- Local Markdown checks passed for 82 files and 284 heading links. An AST check
+  found no remaining assignments to parsed `args` fields in CLI modules.
+- The two live smoke cases skipped without live opt-in. The offline suite ran
+  outside the sandbox because it blocks the worker's local Unix socket.
+  No live resource mutations, real browser login or backend acceptance run occurred.
+
+
+## User decision: Keycloak directory exceptions (2026-11-09)
+
+The user confirmed that no product API supports user/group management and asked to
+add it to the exception list. Approved direct Keycloak operations now include realm
+lifecycle/inventory; user and group lifecycle/inventory; user enabled-state,
+membership and broker-role patches; and the existing read-only subscription group
+discovery. AGENTS, command identities and generated command references reflect this
+scope. Organization identity/lifecycle and subscription writes remain CPA-only.
+
+This supersedes the historical AR6 boundary rationale, including Opus section 17's
+agreement with it. AR6 is accepted follow-up work; its implementation is not part of
+this documentation-only change. No unrelated Keycloak operations are authorized.
+
+
+### Clarification: permanent reference-IdP support
+
+The user clarified that production customers bring their own IdP and Keycloak is
+this framework’s reference implementation. Keycloak directory utilities are
+permanent supported capabilities, not temporary product-API substitutes. Their
+continued maintenance and reusable library extraction must be evaluated on that
+basis; waiting for a Grid customer-directory API is not a valid deferral reason.
+External IdP onboarding stays with CPA's supported identity-provider contract;
+Keycloak-specific administration/group discovery/password-form helpers do not
+imply equivalent support for every customer IdP. The standing guidance, walkthrough
+and command references now record this model.

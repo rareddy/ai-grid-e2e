@@ -3,6 +3,7 @@
 import argparse
 from importlib import import_module
 
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import ContractError
 
 HANDLERS = {
@@ -29,6 +30,7 @@ HANDLERS = {
 
 
 def invoke(args: argparse.Namespace) -> None:
+    args = invocation(args)
     if args.kind in ("tenant-models", "tenant-subscriptions", "provider-organizations"):
         from ai_grid_e2e.catalog_cli import provider_catalog_command, validate_catalog_access
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import (
     add_common_arguments,
     gateway_settings,
@@ -41,11 +42,17 @@ def query_arguments(command: argparse.ArgumentParser) -> None:
 
 def query_settings(args: argparse.Namespace) -> dict[str, Any]:
     """Read connection settings only; never resolve tenant credentials or sessions."""
+    args = invocation(args)
     config = gateway_settings(args, section_settings(args, "tenant"))
-    return {"url": resolve_gateway(args, config), "ca_file": config.get("ca_file")}
+    return {
+        "url": resolve_gateway(args, config),
+        "ca_file": config.get("ca_file"),
+        "network": section_settings(args, "network"),
+    }
 
 
 def query_command(args: argparse.Namespace) -> None:
+    args = invocation(args)
     config = query_settings(args)
     try:
         if args.api_key_file:
@@ -69,16 +76,16 @@ def query_command(args: argparse.Namespace) -> None:
     event("inference_tls", verify_certificates=not args.insecure)
     if args.insecure:
         print("Warning: HTTPS certificate verification disabled for inference.", file=sys.stderr)
-    with http_client(verify=verify, timeout=120) as http:
+    with http_client(verify=verify, timeout=120, network=config.get("network")) as http:
 
         def record_response(response: Any) -> None:
-            args.response_metadata = {
+            args.state.response_metadata = {
                 "status_code": response.status_code,
                 "headers": response.headers,
                 "elapsed_seconds": response.elapsed_seconds,
             }
             if getattr(args, "verbose", 0):
-                print(json.dumps(args.response_metadata), file=sys.stderr)
+                print(json.dumps(args.state.response_metadata), file=sys.stderr)
 
         for value in chat(http, url, key, body, evidence=record_response):
             print(json.dumps(value), flush=True)

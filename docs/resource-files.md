@@ -21,8 +21,8 @@ and other existing flag commands remain supported.
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups: [research]
   models: [opt-125m]
@@ -36,7 +36,7 @@ The equivalent JSON is accepted by the same `-f` option:
 {
   "apiVersion": "ai-grid.io/v1alpha1",
   "kind": "Subscription",
-  "metadata": {"name": "qe-standard", "organization": "qe-company"},
+  "metadata": {"name": "acme-standard", "organization": "acme-corp"},
   "spec": {
     "groups": ["research"],
     "models": ["opt-125m"],
@@ -53,7 +53,7 @@ ag create --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Realm
 metadata:
-  name: qe-company
+  name: acme-corp
 YAML
 ```
 
@@ -95,7 +95,9 @@ Existing operation validation/defaults remain in force.
 
 Model deployment requires `uri` and `targetClusters`. Subscription creation needs
 `groups`, `models`, and explicit token budgets (`tokenLimit`/`window`) or
-`unlimited: true`. API-key creation requires `subscription`. Passwords use an
+`unlimited: true`. The groups list is passed directly to CPA; no directory lookup
+is required. Add `--groups-from-keycloak` outside the document to validate names
+against the linked Keycloak realm. API-key creation requires `subscription`. Passwords use an
 environment-variable reference; the API-key output path is the `--secret-file`
 flag. Organization broker clients/Secrets must already exist; `spec.realm` uses
 `keycloak.url` from configuration. `spec.issuer` is an alternative for an existing
@@ -112,8 +114,8 @@ state automatically; there is no `ag apply` command.
 Keep JSON merge patches separate from resource documents:
 
 ```bash
-ag patch model qe-model -p '{"spec":{"replicas":2}}' --dry-run
-ag patch model qe-model --patch-file .state/model-patch.json --dry-run
+ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}' --dry-run
+ag patch model acme-opt-125m --patch-file .state/model-patch.json --dry-run
 ag patch -f examples/resources/model.yaml -p '{"spec":{"replicas":2}}' --dry-run
 ```
 
@@ -128,7 +130,7 @@ For example, after reviewing the preview:
 
 ```bash
 ag remove -f examples/resources/subscription.yaml --apply \
-  --confirm-subscription qe-company/qe-standard
+  --confirm-subscription acme-corp/acme-standard
 ```
 
 Other resources have their own confirmation formats; organization deletion uses
@@ -145,10 +147,10 @@ arguments still require fresh destructive consent.
 Login, logout, list/usage commands and inference have no resource document input:
 
 ```bash
-ag login --session company-admin
-ag list models --as tenant --session company-admin -o json
+ag login --session acme-alice
+ag list models --as tenant --session acme-alice -o json
 ag get usage --since 1h -o json
-ag query opt-125m --api-key-file .secrets/qe-key.key --request-file .state/chat.json
+ag query opt-125m --api-key-file .secrets/alice-inference.key --request-file .state/chat.json
 ```
 
 Inference's `--request-file` remains the native OpenAI request body and needs no UI

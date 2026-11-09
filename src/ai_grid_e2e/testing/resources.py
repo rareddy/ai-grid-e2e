@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,7 @@ import httpx
 from ai_grid_e2e.api_keys import KeyInventory, mint, revoke
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.connections import http_client, tls_context
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, HttpStatusError
 from ai_grid_e2e.inference import build_chat_request, chat
 from ai_grid_e2e.private_files import (
     private_directory,
@@ -145,9 +145,16 @@ class OwnedTestKey:
             self.save_receipt()
             self.secret_file.unlink(missing_ok=True)
             event("smoke_cleanup", run_id=self.run_id, status="revoked")
-        except Exception:
+        except Exception as error:
             self.receipt["status"] = "cleanup-required"
-            self.save_receipt()
+            cause: dict[str, Any] = {"exception_type": type(error).__name__}
+            if isinstance(error, HttpStatusError):
+                cause.update(status_code=error.status_code, product_code=error.product_code)
+            self.receipt.setdefault("cleanup_error", cause)
+            with suppress(Exception):
+                self.save_receipt()
+            with suppress(Exception):
+                event("smoke_cleanup", run_id=self.run_id, status="cleanup-required", **cause)
             raise AgError(
                 f"Key cleanup is unconfirmed; keep {self.directory}/run.json and its ownership "
                 "inventory for recovery. The one-time key expires after one day."
@@ -158,7 +165,7 @@ class OwnedTestKey:
 def inference_client(config: dict[str, Any]) -> Iterator[httpx.Client]:
     """A separate verified-TLS client; never send the browser's SSO credentials to inference."""
     verify = tls_context(config.get("ca_file"), label="configured tenant")
-    with http_client(verify=verify, timeout=120) as http:
+    with http_client(verify=verify, timeout=120, network=config.get("network")) as http:
         yield http
 
 

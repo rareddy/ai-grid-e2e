@@ -2,15 +2,14 @@
 
 import argparse
 import json
-import sys
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.cli_support import tenant_replay_arguments
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
-from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.rendering import table
 from ai_grid_e2e.tenant_auth import (
-    browser_login_replay,
     settings,
     tenant_arguments,
     user_connection,
@@ -51,29 +50,11 @@ def print_models(models: list[dict[str, Any]], output: str) -> None:
 
 
 def tenant_models_command(args: argparse.Namespace) -> None:
-    if args.interactive and not sys.stdin.isatty():
-        raise AgError("Interactive sign-in requires a terminal; use --user-token-env for CI.")
+    args = invocation(args)
     config = settings(args)
     with user_connection(config, interactive=args.interactive) as api:
         resolved = ["get", "models"] + ([args.name] if args.name else [])
-        resolved += ["--tenant-url", api.origin, "--environment", str(args.environment)]
-        for flag in (
-            "environment_context",
-            "tenant_ca_file",
-            "user_token_env",
-            "login_timeout",
-            "session",
-        ):
-            value = getattr(args, flag)
-            if value:
-                resolved += ["--" + flag.replace("_", "-"), str(value)]
-        if args.interactive:
-            resolved += ["--interactive"]
-        resolved += browser_login_replay(args)
-        if args.insecure:
-            resolved += ["--insecure"]
-        if args.ephemeral:
-            resolved += ["--ephemeral"]
+        resolved += ["--tenant-url", api.origin] + tenant_replay_arguments(args)
         resolved += ["--output", args.output]
         event("execution", apply=False, **replay(resolved))
         models = api.models(args.name)

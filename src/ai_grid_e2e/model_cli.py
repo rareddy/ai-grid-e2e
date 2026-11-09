@@ -2,13 +2,16 @@
 
 import argparse
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
+from typing import Any
 
-from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.audit import event
+from ai_grid_e2e.cli_support import ask_yes_no
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.models import ModelOptions, apply_model, placement_clusters, plan_model
+from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.provider_cli import resolve_provider_target
 
 
@@ -73,6 +76,7 @@ def model_arguments(command: argparse.ArgumentParser, *, undeploying: bool = Fal
 def model_replay(
     args: argparse.Namespace, options: ModelOptions | str, *, apply: bool
 ) -> list[str]:
+    args = invocation(args)
     name = options if isinstance(options, str) else options.name
     result = [args.verb, "model", name, "--apply" if apply else "--dry-run"]
     if args.environment.exists():
@@ -89,8 +93,11 @@ def model_replay(
         value = getattr(args, attribute)
         if value is not None:
             result += ["--" + attribute.replace("_", "-"), str(value)]
-    if args.original_kubeconfig:
-        result += ["--kubeconfig", str(Path(args.original_kubeconfig).expanduser().resolve())]
+    if original_kubeconfig := command_context(args).original_kubeconfig:
+        result += [
+            "--kubeconfig",
+            str(Path(original_kubeconfig).expanduser().resolve()),
+        ]
     if isinstance(options, str):
         return result
     result += ["--uri", options.uri, "--replicas", str(options.replicas)]
@@ -110,6 +117,7 @@ def model_replay(
 
 
 def model_command(args: argparse.Namespace) -> None:
+    args = invocation(args)
     from ai_grid_e2e.cli_support import ask, prompt, show
     from ai_grid_e2e.provider_cli import provider_connection
 
@@ -121,7 +129,7 @@ def model_command(args: argparse.Namespace) -> None:
         if not getattr(args, attribute):
             if not args.interactive:
                 raise AgError("Provide a model NAME and --uri, or use --interactive.")
-            setattr(args, attribute, prompt(label))
+            args = args.with_options(**{attribute: prompt(label)})
     with provider_connection(args) as provider:
         if args.target_cluster is None and args.interactive:
             clusters = placement_clusters(provider)
@@ -130,18 +138,13 @@ def model_command(args: argparse.Namespace) -> None:
             print("Available inference clusters:", file=sys.stderr)
             for cluster in clusters:
                 print("  - " + cluster, file=sys.stderr)
-            args.target_cluster = []
+            args = args.with_options(target_cluster=[])
             for cluster in clusters:
-                while True:
-                    answer = ask(f"Deploy on {cluster}? [y/N]: ").strip().lower()
-                    if answer in ("", "n", "no", "y", "yes"):
-                        if answer in ("y", "yes"):
-                            args.target_cluster.append(cluster)
-                        break
-                    print("Enter yes or no.", file=sys.stderr)
+                if ask_yes_no(f"Deploy on {cluster}?", ask):
+                    args = args.with_options(target_cluster=[*args.target_cluster, cluster])
         if args.interactive and args.base_ref is None and args.image is None:
             ref = ask("Installed serving preset (blank uses KServe defaults): ").strip()
-            args.base_ref = [ref] if ref else []
+            args = args.with_options(base_ref=[ref] if ref else [])
         options = ModelOptions(
             args.name,
             args.uri,
@@ -155,32 +158,21 @@ def model_command(args: argparse.Namespace) -> None:
         )
         summary = plan_model(provider, options)
         event("plan", summary=summary)
-        apply = args.apply
-        offered = args.interactive and not args.dry_run and not apply
-        if args.output == "json" and (apply or offered):
-            if offered:
-                with redirect_stdout(sys.stderr):
-                    show(summary, "text")
-        else:
-            show(summary, args.output)
-        if offered:
-            apply = ask("Apply this deployment? [y/N]: ").strip().lower() in ("y", "yes")
-        event(
-            "execution",
-            apply=apply,
+        run_mutation(
+            args,
+            summary,
+            apply=lambda: apply_model(provider, options),
+            replay_arguments=lambda execute: model_replay(args, options, apply=execute),
+            render=show,
+            reader=ask,
+            question="Apply this deployment?",
             target={"provider_url": provider.base},
-            **replay(model_replay(args, options, apply=apply)),
         )
-        if apply:
-            show(apply_model(provider, options), args.output)
-        elif args.output == "json" and offered:
-            show(summary, args.output)
-        elif args.output != "json":
-            print("Preview only. Re-run with --apply to deploy.")
 
 
 def undeploy_command(args: argparse.Namespace) -> None:
-    from ai_grid_e2e.cli_support import confirm_removal, prompt, show
+    args = invocation(args)
+    from ai_grid_e2e.cli_support import prompt, show
     from ai_grid_e2e.models import plan_undeploy, undeploy_model
     from ai_grid_e2e.provider_cli import provider_connection
 
@@ -188,43 +180,33 @@ def undeploy_command(args: argparse.Namespace) -> None:
     if not args.name:
         if not args.interactive:
             raise AgError("Provide a model NAME or use --interactive.")
-        args.name = prompt("Model deployment name to undeploy")
+        args = args.with_options(name=prompt("Model deployment name to undeploy"))
     with provider_connection(args) as provider:
         summary = plan_undeploy(provider, args.name, allow_unmanaged=args.allow_unmanaged)
         event("plan", summary=summary)
-        execute = args.apply or (args.interactive and not args.dry_run)
-        deferred = args.output == "json" and execute
-        if deferred and summary["actions"]:
-            with redirect_stdout(sys.stderr):
-                show(summary, "text")
-        elif not deferred:
-            show(summary, args.output)
-        if execute and summary["actions"]:
-            confirm_removal(args, args.name)
-        # Reuse resolved host replay fields; no deployment inputs or destructive
-        # confirmation is included, so replay requires fresh confirmation.
-        replay_args = model_replay(args, args.name, apply=execute)
-        if args.allow_unmanaged:
-            replay_args += ["--allow-unmanaged"]
-        event(
-            "execution",
-            apply=execute,
+
+        def apply_changes() -> dict[str, Any]:
+            if not summary["actions"]:
+                return {**summary, "status": "catalog-entry-absent", "completed_actions": []}
+            return undeploy_model(
+                provider,
+                args.name,
+                allow_unmanaged=args.allow_unmanaged,
+                expected_version=summary["resource_version"],
+            )
+
+        def replay_fields(execute: bool) -> list[str]:
+            return model_replay(args, args.name, apply=execute) + (
+                ["--allow-unmanaged"] if args.allow_unmanaged else []
+            )
+
+        run_mutation(
+            args,
+            summary,
+            apply=apply_changes,
+            replay_arguments=replay_fields,
+            render=show,
+            changed=bool(summary["actions"]),
+            confirmation=Confirmation("model", args.name, args.confirm_model),
             target={"provider_url": provider.base},
-            **replay(replay_args),
         )
-        if execute and summary["actions"]:
-            show(
-                undeploy_model(
-                    provider,
-                    args.name,
-                    allow_unmanaged=args.allow_unmanaged,
-                    expected_version=summary["resource_version"],
-                ),
-                args.output,
-            )
-        elif execute:
-            show(
-                {**summary, "status": "catalog-entry-absent", "completed_actions": []}, args.output
-            )
-        elif args.output != "json":
-            print("Preview only. Re-run with --apply to undeploy.")

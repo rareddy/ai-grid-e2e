@@ -5,6 +5,11 @@ The utility never calls Keycloak directly to create, inspect or delete an
 organization, IdP, broker client or mapper. The CPA backend owns its Keycloak work.
 Realm lifecycle remains separate.
 
+Customers bring their own IdP in production. Keycloak is the framework’s reference
+customer IdP; creating a company realm is needed only when provisioning that
+reference directory. To onboard an existing external OIDC IdP, use the supported
+CPA `--idp-config-file` path below and retain the customer’s directory and accounts.
+
 ## Inventory
 
 ```bash
@@ -21,7 +26,7 @@ credentials, URL/Route discovery and TLS settings follow
 Create an organization record without an IdP:
 
 ```bash
-uv run ag create organization qe-company --context ai-grid-hub --domain company.test
+uv run ag create organization acme-corp --context ai-grid-hub --domain acme.corp
 # Add --apply after reviewing the preview.
 ```
 
@@ -35,9 +40,9 @@ where CPA is configured to read IdP secrets, with key `client-secret`. This is a
 external setup prerequisite; the utility neither reads nor writes that Secret.
 
 ```bash
-uv run ag create organization qe-company --context ai-grid-hub \
-  --realm qe-company --keycloak-url https://keycloak.example.test \
-  --client-secret-name qe-company-broker --domain company.test
+uv run ag create organization acme-corp --context ai-grid-hub \
+  --realm acme-corp --keycloak-url https://keycloak.example.test \
+  --client-secret-name acme-corp-broker --domain acme.corp
 ```
 
 `--keycloak-url` can default from `keycloak.url` in the environment YAML. It is
@@ -52,10 +57,10 @@ For an external OIDC issuer, use `--idp-config-file FILE` containing the CPA
 
 ```json
 {
-  "title": "qe-company",
+  "title": "acme-corp",
   "config": {
     "clientId": "company-broker",
-    "clientSecretSecretName": "qe-company-broker",
+    "clientSecretSecretName": "acme-corp-broker",
     "issuer": "https://idp.example.test",
     "authorizationUrl": "https://idp.example.test/authorize",
     "tokenUrl": "https://idp.example.test/token",
@@ -66,7 +71,7 @@ For an external OIDC issuer, use `--idp-config-file FILE` containing the CPA
 ```
 
 ```bash
-uv run ag create organization qe-company --context ai-grid-hub \
+uv run ag create organization acme-corp --context ai-grid-hub \
   --idp-config-file .config/company-idp.json --apply
 ```
 
@@ -88,8 +93,8 @@ UUID, name, domains and requested IdP configuration, not UI login or reconciliat
 ## Remove
 
 ```bash
-uv run ag remove organization qe-company --context ai-grid-hub
-uv run ag remove organization qe-company --context ai-grid-hub --interactive
+uv run ag remove organization acme-corp --context ai-grid-hub
+uv run ag remove organization acme-corp --context ai-grid-hub --interactive
 # CI: use the exact UUID printed in the preview:
 uv run ag remove organization ORGANIZATION_UUID --context ai-grid-hub \
   --apply --confirm-organization ORGANIZATION_UUID
@@ -111,6 +116,9 @@ by this command; its cleanup scope is CPA's `Tenants/Delete` contract.
 
 `AG_STATE_DIR/organizations` selects a stable default receipt location across
 working directories; `--state-dir` overrides it. Existing receipts are not moved.
+Receipts use strict private regular-file reads and validated record shapes; symlinks
+and corrupt inventories stop the operation. The [Python lifecycle helpers](automation.md#provider-lifecycle-and-patches-from-python)
+share the CLI's operation lock, dependency checks, version pinning and readback.
 
 CPA deletes the organization and any IdP it recorded as part of that organization.
 It does not delete the company realm, upstream broker client, users/groups, LDAP

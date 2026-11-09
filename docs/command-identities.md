@@ -9,36 +9,64 @@ A tenant administrator is not a cloud provider administrator. Select the identit
 for each operation, not just for the resource name. Backend authorization remains
 authoritative; a session alias does not grant a role.
 
+## Customer IdP and Keycloak reference implementation
+
+Production customers bring their own identity provider. Customer users, groups and
+directory policies belong to that IdP; Grid organization onboarding connects the
+existing identity system through the supported CPA contract.
+
+This framework uses Keycloak as its maintained reference customer IdP. Realm,
+user/group and membership/role utilities provision and manage that reference
+implementation. They are permanent supported exceptions to the product-API rule,
+not temporary substitutes awaiting a Grid user-management API.
+
+A customer does not need a new Keycloak company realm to onboard an external IdP.
+Use the supported CPA identity-provider configuration described in
+[organization onboarding](organizations.md#create). Keep the customer directory
+separate from Grid's shared identity broker and from the Grid organization record.
+
+Keycloak provisioning endpoints, subscription group discovery and controlled
+password-form automation are specific to the reference implementation. They do
+not establish support for arbitrary customer IdP administration or unattended
+login. Use supported federation/browser flows and record unsupported capabilities
+explicitly. Utilities must preserve the customer's existing directory and accounts.
+
 ## API boundary audit
 
 The agreed boundary is the cloud provider admin API or the tenant admin API.
-Realm utilities and read-only subscription group discovery are the approved direct
-Keycloak exceptions. Subscription group discovery includes the linked realm/IdP
-association and broker-claim checks needed to validate the choices; organization
-identity comes exclusively from CPA. Unsupported product
-operations must be reported as gaps rather than implemented against lower-level
-systems. The command table below describes current implementation, including
-these deviations identified on 2026-11-08; it does not authorize them:
+The approved direct Keycloak exceptions are:
 
-| Existing command | Deviation |
+| Operation | Keycloak scope |
 | --- | --- |
-| `create/remove user`, `list/get users`, `patch user` | Direct Keycloak user, group-membership and broker-role APIs |
-| `create/remove group`, `list/get groups` | Direct Keycloak directory APIs |
+| Realm create/remove and get/list | Company directory lifecycle and inventory |
+| User create/remove and get/list | Users in the selected company realm |
+| Group create/remove and get/list | Group definitions in the selected company realm |
+| User patch | Enabled state, direct group membership and broker-role assignments |
+| Subscription group discovery (`--groups-from-keycloak`, read-only) | Optional group definitions, linked realm/IdP association and broker-claim checks |
+
+Reference-IdP user/group management is explicitly and permanently supported through
+Keycloak. These exceptions use separate Keycloak credentials; they do not grant
+tenant sessions directory administrator permissions. Organization identity comes
+exclusively from CPA. Outside the listed exceptions, unsupported product operations
+must be reported as gaps rather than implemented against lower-level systems.
 
 Organization lifecycle/reads, provider resource patches (including `patch organization`),
 model deployment/removal, cluster inventory/membership patches and provider member
 listing use the provider API. Tenant model/subscription reads and API-key management
 use tenant APIs. Local login/session, configuration and audit commands are supporting
 mechanics. Inference uses the previously requested tenant API-key data plane.
-Subscription organization lookup and create/remove use CPA. Creation retains the
-documented read-only Keycloak group lookup; removal never connects to Keycloak.
+Subscription organization lookup and create/remove use CPA. Only CLI creation with
+`--groups-from-keycloak` adds the documented read-only directory lookup. Supplied
+groups and manual interactive entry need CPA only. The lifecycle library never
+connects to Keycloak; removal also needs CPA only.
 
 Endpoint discovery and authentication also use read-only OpenShift calls for
 Routes/HTTPRoutes and context credentials. These support connection setup; they must
 not become an alternate implementation of a provider/tenant resource operation.
 
-This audit records policy and existing behavior. The deviations above still exist
-in the code and require migration to supported product APIs or removal from the CLI.
+The exception list records the approved scope. Organization and subscription
+writes remain CPA operations; user/group exceptions do not authorize direct
+Keycloak organization onboarding or unrelated resource operations.
 
 ## Commands and intended access
 
@@ -53,7 +81,7 @@ that access distinction; implementation status follows it.
 | `ag list organizations`, `ag get organization NAME_OR_ID` | Cloud provider admin; provider credential | Platform organizations through the provider `Tenants` API |
 | `ag create/remove group` | Cloud provider admin; Keycloak administrator credential | Group definitions in the selected company realm |
 | `ag create/remove user` | Cloud provider admin; Keycloak administrator credential | Company users, selected groups and organization role |
-| `ag create/remove subscription` | Cloud provider admin; provider credential; separate read-only Keycloak group credential for creation | CPA organization identity and subscription lifecycle; documented group-discovery exception; removal needs CPA only |
+| `ag create/remove subscription` | Cloud provider admin; provider credential; separate directory reader only with `--groups-from-keycloak` | CPA organization identity and subscription lifecycle; optional CLI group-discovery exception; library/removal use CPA only |
 | `ag deploy/undeploy model` | Cloud provider admin; provider credential | Model deployment and inference-cluster placement |
 | `ag create/remove api-key` | Tenant admin's domain identity | Eligible subscription selection; creation/revocation restricted to this user's utility-owned keys |
 | `ag list api-keys`, `ag get api-key NAME_OR_ID` | Tenant domain identity | Own key metadata; never returns a secret |
@@ -84,8 +112,9 @@ See [shared configuration](cli/configuration.md) for connection setup and
 ## Credentials
 
 Provider operations, including organization lifecycle, use the configured OpenShift
-context/token. Subscription creation separately uses a read-only Keycloak credential
-for group lookup; its organization UUID/name come from CPA. Realm, group and
+context/token. Only subscription creation with `--groups-from-keycloak` separately
+uses a read-only Keycloak credential for group lookup; its organization UUID/name
+come from CPA. Realm, group and
 user operations use a Keycloak administrator credential; cluster access can discover
 the deployment and obtain configured bootstrap credentials. These are different
 authentication mechanisms within the cloud administrator's provisioning workflow.

@@ -1,8 +1,8 @@
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups:
   - research

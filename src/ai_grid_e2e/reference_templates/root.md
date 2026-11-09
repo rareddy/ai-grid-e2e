@@ -3,8 +3,8 @@ command: []
 summary: Manage AI Grid resources with provider and tenant APIs.
 examples:
 - ag list models
-- ag get organization qe-company
-- ag create realm qe-company -i
+- ag get organization acme-corp
+- ag create realm acme-corp -i
 guides:
 - command-identities.md
 - audit.md

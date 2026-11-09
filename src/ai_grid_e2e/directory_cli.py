@@ -12,6 +12,7 @@ from typing import Any
 
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.cli_support import prompt
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import load_environment
 from ai_grid_e2e.directory_access import (
     DirectoryCredentialsRequired,
@@ -29,6 +30,7 @@ from ai_grid_e2e.keycloak.roles import client_roles
 from ai_grid_e2e.keycloak.target import Target
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
 from ai_grid_e2e.keycloak.users import UserOptions, find_user
+from ai_grid_e2e.mutations import run_mutation
 from ai_grid_e2e.policy import is_protected
 from ai_grid_e2e.rendering import render
 
@@ -115,13 +117,13 @@ def patch_user(
 
 def directory_command(args: argparse.Namespace) -> None:
 
-    args.original_kubeconfig = args.kubeconfig
+    args = invocation(args)
     with ExitStack() as stack:
         resolve_target(args, stack)
         with keycloak_connection(args) as (kc, _warnings):
             if args.resource != "realm" and not args.realm:
                 if args.interactive:
-                    args.realm = input("Company realm: ").strip()
+                    args = args.with_options(realm=input("Company realm: ").strip())
                 if not args.realm:
                     raise AgError("Provide --realm.")
             if args.kind == "directory-patch":
@@ -135,34 +137,36 @@ def directory_command(args: argparse.Namespace) -> None:
                 result = patch_user(
                     kc, args.realm, args.name, patch, apply=False, shared_realm=args.shared_realm
                 )
-                deferred = (
-                    args.output == "json" and not args.dry_run and (args.apply or args.interactive)
-                )
-                render(result, args.output, stream=sys.stderr if deferred else sys.stdout)
-                apply = args.apply
-                if args.interactive and not apply and not args.dry_run:
-                    apply = input("Apply user grants/state? [y/N]: ").lower() in ("y", "yes")
-                if apply and not args.dry_run:
-                    event(
+                run_mutation(
+                    args,
+                    result,
+                    apply=lambda: patch_user(
+                        kc, args.realm, args.name, patch, apply=True, shared_realm=args.shared_realm
+                    ),
+                    replay_arguments=lambda execute: [
+                        "patch",
+                        "user",
+                        args.name,
+                        "--realm",
+                        args.realm,
+                        *args.replay_flags("directory"),
+                        *(
+                            ["--patch-file", str(args.patch_file)]
+                            if args.patch_file
+                            else ["--patch", args.patch]
+                        ),
+                        "--apply" if execute else "--dry-run",
+                    ],
+                    render=lambda value, output: render(value, output),
+                    question="Apply user grants/state?",
+                    before_apply=lambda: event(
                         "directory_patch",
                         realm=args.realm,
                         user=args.name,
                         fields=sorted(patch),
                         patch_sha256=hashlib.sha256(raw.encode()).hexdigest(),
-                    )
-                    render(
-                        patch_user(
-                            kc,
-                            args.realm,
-                            args.name,
-                            patch,
-                            apply=True,
-                            shared_realm=args.shared_realm,
-                        ),
-                        args.output,
-                    )
-                elif deferred:
-                    render(result, args.output)
+                    ),
+                )
                 return
             fields: tuple[str, ...]
             if args.resource == "realm":
@@ -215,6 +219,7 @@ def directory_command(args: argparse.Namespace) -> None:
 
 def directory_overrides(args: argparse.Namespace) -> DirectoryOverrides:
     """Translate CLI selections once; the directory library does not depend on argparse."""
+    args = invocation(args)
     return DirectoryOverrides(
         **{
             name: getattr(args, name)
@@ -225,7 +230,8 @@ def directory_overrides(args: argparse.Namespace) -> DirectoryOverrides:
 
 
 def credentials(args: argparse.Namespace) -> dict[str, Any]:
-    target = getattr(args, "directory_target", None) or DirectoryTarget(
+    args = invocation(args)
+    target = command_context(args).directory_target or DirectoryTarget(
         **{k: v for k, v in vars(directory_overrides(args)).items() if v is not None}
     )
     try:
@@ -242,8 +248,9 @@ def credentials(args: argparse.Namespace) -> dict[str, Any]:
 
 def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
     """CLI prompting adapter around the explicit directory resolver."""
-    if args.interactive and not sys.stdin.isatty():
-        raise AgError("Interactive mode requires a terminal; use flags for CI.")
+    args = invocation(args)
+    if args.state.directory_target is not None:
+        return
     environment = load_environment(args)
 
     def choose(targets: list[Target]) -> Target:
@@ -295,21 +302,22 @@ def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
                 route=entered.route,
             )
         target = resolve_directory(environment, overrides, stack)
-    for name in DirectoryOverrides.__dataclass_fields__:
-        setattr(args, name, getattr(target, name))
-    args.directory_target = target
-    args.directory_environment = environment
+    command_context(args).directory_target = target
+    command_context(args).environment = environment
 
 
 @contextmanager
 def keycloak_connection(
     args: argparse.Namespace, *, read_only: bool = False
 ) -> Iterator[tuple[Keycloak, list[str]]]:
+    args = invocation(args)
     with open_directory(
-        getattr(args, "directory_environment", None),
-        getattr(args, "directory_target", None) or directory_overrides(args),
+        command_context(args).environment,
+        command_context(args).directory_target or directory_overrides(args),
         read_only=read_only,
         credential_loader=None if read_only else lambda _: credentials(args),
     ) as (kc, warnings):
-        args.url = kc.base
+        target = args.state.directory_target
+        if target is not None:
+            args.state.directory_target = replace(target, url=kc.base)
         yield kc, warnings

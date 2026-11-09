@@ -6,7 +6,7 @@
 
 Delete a subscription from the provider catalog.
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Removal uses CPA only; shared Keycloak discovery/auth options are not needed. Requires ownership or explicit --allow-unmanaged, version checks and exact organization/name confirmation from the preview. Existing API keys can lose their subscription entitlement; this does not revoke/delete those keys.
+Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Removal uses CPA only; shared Keycloak discovery/auth options are not needed. Requires ownership or explicit --allow-unmanaged, version checks and exact organization/name confirmation from the preview. Existing API keys can lose their subscription entitlement; this does not revoke/delete those keys. Typed deletion prompts require --interactive; otherwise provide the exact --confirm-* flag, even with a terminal attached.
 
 ```text
 ag remove subscription [-h] [--apply | --dry-run] [--organization ORGANIZATION]
@@ -19,8 +19,8 @@ ag remove -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag remove subscription qe-standard --organization qe-company --dry-run
-ag remove subscription qe-standard --organization qe-company --apply --confirm-subscription qe-company/qe-standard
+ag remove subscription acme-standard --organization acme-corp --dry-run
+ag remove subscription acme-standard --organization acme-corp --apply --confirm-subscription acme-corp/acme-standard
 ```
 
 ## Resource file
@@ -32,8 +32,8 @@ ag remove --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups:
   - research
@@ -62,7 +62,7 @@ The file example previews the operation. Replace `--dry-run` with `--apply` to e
 | `--apply` | flag | `false` | Execute the previewed changes |
 | `--dry-run` | flag | `false` | Preview only, even interactively |
 | `--organization` | string | `—` | Exact organization name, alias, or ID; collected first interactively |
-| `--realm` | string | `—` | Disambiguate the organization's linked company realm |
+| `--realm` | string | `—` | Disambiguate the linked company realm for --groups-from-keycloak |
 | `--confirm-subscription` | ORGANIZATION_ALIAS/NAME | `—` | Exact target printed in preview; required for CI |
 | `--allow-unmanaged` | flag | `false` | Allow removal of a reviewed subscription without a utility ownership marker |
 | `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |

@@ -3,18 +3,18 @@ command:
 - deploy
 summary: Deploy a workload through the cloud provider admin API.
 examples:
-- ag deploy model qe-model -i
+- ag deploy model acme-opt-125m -i
 guides:
 - models.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Model
   metadata:
-    name: qe-model
+    name: acme-opt-125m
   spec:
     uri: hf://facebook/opt-125m
     targetClusters:
-    - qe-inference
+    - inference-east
     replicas: 1
 manifest_options:
 - --dry-run

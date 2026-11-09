@@ -10,6 +10,9 @@ Browse the [ag command reference](docs/cli/README.md) for kubectl-style command 
 examples and all options. Start with [ag create](docs/cli/ag-create.md),
 [ag list](docs/cli/ag-list.md), or [ag query](docs/cli/ag-query.md) for inference.
 
+See the [code architecture diagrams](docs/architecture.md) for the CLI, reusable
+library, authentication paths and API boundaries.
+
 Cloud provider admin and tenant admin are separate identities. The cloud provider
 admin provisions realms, organizations, users/groups, subscriptions and model deployments. Both
 identities can read models and subscriptions through different APIs: the provider
@@ -23,6 +26,12 @@ API-key inference (including streaming), and `ag patch` for subscriptions, deplo
 models, organizations, cluster membership/placement labels and user grants/state.
 See [inventory, patches and inference](docs/resource-utilities.md) for commands,
 supported fields, confirmation requirements and backend limitations.
+
+Configure network proxies once through the shared
+[network policy](docs/cli/configuration.md#explicit-proxy-configuration), including
+HTTPX and browser-based tools. Python tests can call the same guarded
+[organization and patch helpers](docs/automation.md#provider-lifecycle-and-patches-from-python)
+as the CLI.
 
 Follow the [end-to-end example](#end-to-end-example) to onboard a company, deploy a
 model, grant a subscription, create a tenant API key, run inference and inspect usage.
@@ -91,7 +100,7 @@ Use individual command flags or kubectl-style YAML/JSON resource documents:
 ag create -f examples/resources/subscription.yaml --dry-run
 ag deploy -f examples/resources/model.yaml --dry-run
 ag get -f examples/resources/model.yaml --as provider -o json
-ag patch model qe-model -p '{"spec":{"replicas":2}}' --dry-run
+ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}' --dry-run
 ```
 
 See [resource files](docs/resource-files.md) for kinds, fields, stdin examples and
@@ -105,9 +114,13 @@ directories; explicit output/state flags take precedence.
 
 ## End-to-end example
 
-This example uses a fresh company realm/organization `qe-demo`, group
-`ai-grid-users`, tenant administrator `qe-alice`, model `qe-demo-smollm2`, subscription
-`qe-demo-standard` and key `qe-demo-key`. Use a fresh company/model prefix for each
+Keycloak is the maintained reference customer IdP for this walkthrough. Production
+customers bring their own IdP; see [the identity model](docs/command-identities.md#customer-idp-and-keycloak-reference-implementation)
+and [external IdP onboarding](docs/organizations.md#create).
+
+This example uses a fresh company realm/organization `acme-corp`, group
+`ai-grid-users`, tenant administrator `alice`, model `acme-smollm2`, subscription
+`acme-standard` and key `alice-inference`. Use a fresh company/model prefix for each
 run and replace it consistently. These are example names, not resources assumed to
 exist in your environment.
 
@@ -141,8 +154,8 @@ Commands: [create realm](docs/cli/ag-create-realm.md),
 [create group](docs/cli/ag-create-group.md).
 
 ```bash
-uv run ag create realm qe-demo --apply
-uv run ag create group ai-grid-users --realm qe-demo --apply
+uv run ag create realm acme-corp --apply
+uv run ag create group ai-grid-users --realm acme-corp --apply
 ```
 
 The group is the entitlement group to select later for both the user and the
@@ -155,10 +168,10 @@ Before connecting this new realm, prepare its `saas-broker` confidential client,
 [Keycloak guide's broker client](../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md#3-create-the-broker-client)
 and [claim mapper](../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md#4-add-the-outgoing-group-and-role-claims)
 steps. The callback must use the configured Keycloak URL and company alias:
-`<keycloak-url>/realms/saas/broker/qe-demo/endpoint`.
+`<keycloak-url>/realms/saas/broker/acme-corp/endpoint`.
 
 An administrator must also make the broker client secret available in an existing
-CPA-readable Secret named `qe-demo-broker`, under key `client-secret`, as described
+CPA-readable Secret named `acme-corp-broker`, under key `client-secret`, as described
 in [organization prerequisites](docs/organizations.md#create). These are manual
 prerequisites; the realm and organization commands do not create this client or
 Secret. Use the CPA command below for the shared organization/IdP connection.
@@ -167,9 +180,9 @@ Commands: [create organization](docs/cli/ag-create-organization.md),
 [get organization](docs/cli/ag-get-organization.md).
 
 ```bash
-uv run ag create organization qe-demo --realm qe-demo \
-  --domain qe-demo.test --client-secret-name qe-demo-broker --apply
-uv run ag get organization qe-demo -o json
+uv run ag create organization acme-corp --realm acme-corp \
+  --domain acme.corp --client-secret-name acme-corp-broker --apply
+uv run ag get organization acme-corp -o json
 ```
 
 `keycloak.url` supplies the company issuer. CPA creates the organization and its
@@ -186,19 +199,21 @@ same shell for user creation and tenant login; in Jenkins, bind this variable fr
 a credential instead.
 
 ```bash
-read -r -s -p 'Password for qe-alice: ' QE_DEMO_PASSWORD
+read -r -s -p 'Password for alice: ' ACME_ALICE_PASSWORD
 printf '\n'
-export QE_DEMO_PASSWORD
+export ACME_ALICE_PASSWORD
 
-uv run ag create user qe-alice --realm qe-demo \
-  --email alice@qe-demo.test --first-name Alice --last-name Demo \
-  --group ai-grid-users --role admins --organization-alias qe-demo \
-  --password-env QE_DEMO_PASSWORD --permanent-password --verify-test-email --apply
+uv run ag create user alice --realm acme-corp \
+  --email alice@acme.corp --first-name Alice --last-name Morgan \
+  --group ai-grid-users --role admins --organization-alias acme-corp \
+  --password-env ACME_ALICE_PASSWORD --permanent-password --apply
 ```
 
 `--role admins` grants the AI Grid organization administrator role; `--group`
-controls subscription membership. The explicit email-verification option is for
-this controlled fictitious `.test` account. Real addresses must complete verification.
+controls subscription membership. Complete email verification for
+`alice@acme.corp` before tenant login, including in the shared realm when required.
+The `--verify-test-email` shortcut accepts only `.test` addresses and cannot be
+used with this domain. The utility does not send verification messages.
 
 ### 5. Deploy the model — CPA
 
@@ -208,9 +223,9 @@ Commands: [list clusters](docs/cli/ag-list-clusters.md),
 
 ```bash
 uv run ag list clusters
-uv run ag deploy model qe-demo-smollm2 \
+uv run ag deploy model acme-smollm2 \
   --uri hf://HuggingFaceTB/SmolLM2-135M-Instruct --interactive
-uv run ag get model qe-demo-smollm2 --as provider -o json
+uv run ag get model acme-smollm2 --as provider -o json
 ```
 
 The deployment command offers eligible inference clusters dynamically. Select the
@@ -229,21 +244,19 @@ Commands: [create subscription](docs/cli/ag-create-subscription.md),
 [get subscription](docs/cli/ag-get-subscription.md).
 
 ```bash
-uv run ag create subscription qe-demo-standard --organization qe-demo \
-  --realm qe-demo --group ai-grid-users --model qe-demo-smollm2 \
+uv run ag create subscription acme-standard --organization acme-corp \
+  --group ai-grid-users --model acme-smollm2 \
   --token-limit 10000 --window 1m --apply
-uv run ag get subscription qe-demo-standard --as provider -o json
+uv run ag get subscription acme-standard --as provider -o json
 ```
 
 The subscription grants this organization's `ai-grid-users` group access to the
 model with a 10,000-token/minute limit. Allow the saved subscription/access policy
 to reconcile before tenant checks. Creation reads organization/model information
-and writes through CPA; its read-only Keycloak lookup validates available groups
-and broker claims.
-Prepare a limited read credential in `AI_GRID_DIRECTORY_READ_TOKEN` (or select a
-dedicated service account with the documented flags) before subscription creation.
-This read path does not use realm-administrator password/bootstrap fallback. See
-[subscription prerequisites](docs/subscriptions.md).
+and writes through CPA. Group names are supplied directly and must match token
+groups. To select or validate groups from the reference Keycloak IdP, add
+`--groups-from-keycloak`; only that option requires separate read-only directory
+credentials. See [subscription prerequisites](docs/subscriptions.md).
 
 ### 7. Sign in as the new tenant administrator — TA
 
@@ -251,10 +264,10 @@ Add this entry under the selected environment's `tenant.identities` mapping; use
 the gateway and trusted Keycloak origin already set in shared configuration:
 
 ```yaml
-qe-demo-admin:
-  username: alice@qe-demo.test
-  password-env: QE_DEMO_PASSWORD
-  login-idp: qe-demo
+acme-alice:
+  username: alice@acme.corp
+  password-env: ACME_ALICE_PASSWORD
+  login-idp: acme-corp
 ```
 
 Commands: [login](docs/cli/ag-login.md),
@@ -262,13 +275,13 @@ Commands: [login](docs/cli/ag-login.md),
 [list subscriptions](docs/cli/ag-list-subscriptions.md).
 
 ```bash
-uv run --extra ui ag login --session qe-demo-admin
-uv run --extra ui ag list models --as tenant --session qe-demo-admin
-uv run --extra ui ag list subscriptions --as tenant --session qe-demo-admin
+uv run --extra ui ag login --session acme-alice
+uv run --extra ui ag list models --as tenant --session acme-alice
+uv run --extra ui ag list subscriptions --as tenant --session acme-alice
 ```
 
 These commands authenticate as Alice using headless Chrome and reuse her verified
-session. Confirm that `qe-demo-smollm2` is visible and ready and the intended
+session. Confirm that `acme-smollm2` is visible and ready and the intended
 subscription is administered by Alice. If access has not appeared, check
 reconciliation and the organization/group/role mapping before proceeding.
 
@@ -278,19 +291,19 @@ Commands: [create api-key](docs/cli/ag-create-api-key.md),
 [list api-keys](docs/cli/ag-list-api-keys.md).
 
 ```bash
-uv run --extra ui ag create api-key qe-demo-key --session qe-demo-admin \
-  --expires-in 1h --secret-file .secrets/qe-demo-key.key --interactive
-uv run --extra ui ag list api-keys --session qe-demo-admin
+uv run --extra ui ag create api-key alice-inference --session acme-alice \
+  --expires-in 1h --secret-file .secrets/alice-inference.key --interactive
+uv run --extra ui ag list api-keys --session acme-alice
 ```
 
-Choose the accessible subscription corresponding to `qe-demo-standard` from the
+Choose the accessible subscription corresponding to `acme-standard` from the
 list, review the preview and approve creation. The picker uses the tenant API's
 exact `subscription_id_header`; do not assume it equals the provider display name.
 For unattended creation, replace `--interactive` with
 `--subscription EXACT_TENANT_SUBSCRIPTION_ID --apply`.
 
 The key inherits that subscription's model access and limits. Its secret is saved
-once in `.secrets/qe-demo-key.key` with private permissions; it is not printed and
+once in `.secrets/alice-inference.key` with private permissions; it is not printed and
 an existing file is never overwritten.
 
 ### 9. Run inference — tenant API-key identity
@@ -301,15 +314,15 @@ Save the request and call the configured tenant gateway:
 
 ```bash
 mkdir -p .state
-cat > .state/qe-demo-chat.json <<'JSON'
+cat > .state/acme-chat.json <<'JSON'
 {
   "messages": [{"role": "user", "content": "Say hello in one sentence."}],
   "max_tokens": 32
 }
 JSON
 
-uv run ag query qe-demo-smollm2 \
-  --api-key-file .secrets/qe-demo-key.key --request-file .state/qe-demo-chat.json
+uv run ag query acme-smollm2 \
+  --api-key-file .secrets/alice-inference.key --request-file .state/acme-chat.json
 ```
 
 Check for a successful OpenAI chat response. Add `--stream` to receive streaming
@@ -322,8 +335,8 @@ quota; failed requests are not automatically retried.
 Command: [get usage](docs/cli/ag-get-usage.md).
 
 ```bash
-uv run ag get usage --since 15m --model qe-demo-smollm2 --limit 20 -o json
-uv run ag get usage --summary --since 15m --model qe-demo-smollm2 -o json
+uv run ag get usage --since 15m --model acme-smollm2 --limit 20 -o json
+uv run ag get usage --summary --since 15m --model acme-smollm2 -o json
 ```
 
 The first command returns recorded usage metadata; the second aggregates request
@@ -338,8 +351,8 @@ independently of Alice's session. See [usage interpretation](docs/usage.md).
 Close Alice's local browser with [logout](docs/cli/ag-logout.md):
 
 ```bash
-uv run ag logout --session qe-demo-admin
-unset QE_DEMO_PASSWORD
+uv run ag logout --session acme-alice
+unset ACME_ALICE_PASSWORD
 ```
 
 Logout leaves the API key active. When finished with the resources, revoke it with

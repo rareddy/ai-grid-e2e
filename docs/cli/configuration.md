@@ -47,9 +47,9 @@ contexts:
       browser: chrome
       identities:
         acme-alice:
-          username: alice@acme.test
-          password-env: QE_ALICE_PASSWORD
-          login-idp: qe-acme
+          username: alice@acme.corp
+          password-env: ACME_ALICE_PASSWORD
+          login-idp: acme-corp
       # user-token-env: AI_GRID_USER_TOKEN
       # certificate-authority: tenant-ca.pem
       # discovery-context: ai-grid-ing-spoke
@@ -100,8 +100,9 @@ relative to the file; CLI CA paths resolve from the working directory.
 
 Provider commands use `provider.context`, an explicit host, or a single configured
 hub/sole cluster. Route and namespace default to `ai-grid-provider-console`.
-`--provider-context` can select a different provider host from Keycloak during
-subscription creation. A supplied provider URL must match the discovered Route
+`--provider-context` can select a different provider host from Keycloak when
+subscription creation uses `--groups-from-keycloak`. Without that option, hosting
+flags select CPA and directory settings are not used. A supplied provider URL must match the discovered Route
 when a context is selected. Direct URL access needs a provider token reference.
 Authentication uses `AI_GRID_PROVIDER_TOKEN` (or `--provider-token-env`) then the
 hosting context's OpenShift token. An explicitly named alternative token variable
@@ -158,11 +159,14 @@ Realm-administration credentials are selected in this order:
 Service accounts/password grants default to auth realm `master` and need appropriate
 administrator permissions. Bootstrap credentials may become stale after password
 changes. Directory TLS verification is always enabled. Subscription creation uses
-CPA for organization/model operations, with the documented read-only Keycloak group
-lookup exception; removal needs CPA only. Existing direct-Keycloak user/group
-commands remain known deviations from the API ground rule.
+CPA with supplied group names by default. Only --groups-from-keycloak enables
+the read-only directory lookup and requires directory configuration/credentials;
+removal needs CPA only. User/group lifecycle, inventory and
+user-grant/state patches are permanent approved direct Keycloak exceptions for the
+reference customer IdP. Production customers bring their own IdP; see
+[the identity model](../command-identities.md#customer-idp-and-keycloak-reference-implementation).
 
-Read-only subscription group discovery never uses administrator password or
+Opt-in subscription group discovery (--groups-from-keycloak) never uses administrator password or
 bootstrap-secret fallback. With the default token reference it reads
 `AI_GRID_DIRECTORY_READ_TOKEN` instead of `AI_GRID_KEYCLOAK_TOKEN`. Alternatively,
 select a dedicated `--token-env`, or a service account with `--client-id`,
@@ -172,14 +176,46 @@ admin Secret read. The actual account must have only the required read permissio
 ## TLS and private files
 
 Utility-owned HTTPX clients share verified TLS and disabled redirects. They ignore
-HTTP proxy environment variables (`trust_env=False`); use network access to the
-configured endpoints. TLS contexts use configured CA files or Python/OpenSSL default
-trust. Chromium keeps its independent browser trust/proxy settings.
+HTTP proxy environment variables (`trust_env=False`); select an explicit proxy below
+when direct access is unavailable. TLS contexts use configured CA files or
+Python/OpenSSL default trust, including default CA environment settings.
+
+## Explicit proxy configuration
+
+Configure the selected `contexts[].context` once:
+
+```yaml
+network:
+  proxy-env: AI_GRID_PROXY
+  no-proxy: [localhost, 127.0.0.1, .internal.example.com]
+```
+
+Bind `AI_GRID_PROXY` to an HTTP/HTTPS proxy URL through your shell or Jenkins secret
+store. Proxy credentials belong in that referenced variable. Alternatively use
+`proxy: http://proxy.example.com:8080` for a URL without credentials; do not set both
+keys. `no-proxy` accepts a list or comma-separated string of exact hosts, `.domain`
+suffixes, or `*` for direct access everywhere. CIDRs, host ports and URL paths are
+not supported in bypass entries.
+
+The policy applies to cluster OAuth, provider and Keycloak HTTPX calls, tenant-token
+calls, browser-backed tenant calls, and inference. Missing referenced variables or
+invalid settings fail before connection. HTTPX still ignores ambient proxy/netrc
+settings. `oc` retains its own process environment and kubeconfig proxy behavior;
+configure its `HTTPS_PROXY`/`NO_PROXY` separately when needed. Browser CAs still need
+browser trust. Proxy selection does not disable TLS checks or enable redirects.
+
+Browser sessions retain only a network fingerprint, not proxy credentials. Changing
+the selected proxy/bypass or its referenced value requires logout/relogin or a new
+session. Proxy values are excluded from audit/replay and stored browser metadata.
+
+## TLS choices
 
 Verified HTTPS is the default. Configure `certificate-authority` in the appropriate
 YAML section or its matching CA flag. Browser login also needs tenant/IdP CAs trusted
 by the browser. Explicit `--insecure` is accepted only for tenant/inference test
 connections; it skips certificate/hostname checks, prints a warning and is audited.
+This user-approved opt-in also works in unattended runs; it is never an automatic
+fallback after certificate errors.
 Use consistent TLS settings when reusing a session.
 
 Keep passwords, tokens, API keys and browser data out of Git and reports. Use secret

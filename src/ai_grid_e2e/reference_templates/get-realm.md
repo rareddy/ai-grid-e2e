@@ -4,14 +4,14 @@ command:
 - realm
 summary: Read a realm in the selected scope.
 examples:
-- ag get realm qe-company
+- ag get realm acme-corp
 guides:
 - create-realm.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Realm
   metadata:
-    name: qe-company
+    name: acme-corp
 manifest_options: []
 ---
 

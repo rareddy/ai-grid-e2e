@@ -16,8 +16,8 @@ ag create -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag create realm qe-company -i
-ag create organization qe-company --dry-run
+ag create realm acme-corp -i
+ag create organization acme-corp --dry-run
 ```
 
 ## Resource file
@@ -29,8 +29,8 @@ ag create --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups:
   - research

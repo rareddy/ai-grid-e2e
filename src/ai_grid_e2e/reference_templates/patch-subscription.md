@@ -4,15 +4,15 @@ command:
 - subscription
 summary: Patch a provider subscription using restricted JSON merge semantics.
 examples:
-- ag patch subscription qe-standard -p '{"spec":{"priority":1}}'
+- ag patch subscription acme-standard -p '{"spec":{"priority":1}}'
 guides:
 - resource-utilities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Subscription
   metadata:
-    name: qe-standard
-    organization: qe-company
+    name: acme-standard
+    organization: acme-corp
   spec:
     groups:
     - research

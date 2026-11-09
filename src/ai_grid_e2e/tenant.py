@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
-from ai_grid_e2e.audit import AuditError, event
+from ai_grid_e2e.audit import AuditError, event, response_event
 from ai_grid_e2e.errors import AgError, ContractError, HttpStatusError, TransportError
 from ai_grid_e2e.responses import ApiResponse, safe_headers
 
@@ -98,7 +98,7 @@ class TenantAPI:
             else:
                 response = self.http.request(method, self.base + path, json=body)
                 status = response.status_code
-            event("tenant_request", method=method, path=path, status=status)
+            response_event("tenant_request", method=method, path=path, status=status)
             try:
                 result, valid = response.json(), True
             except (ValueError, TypeError):

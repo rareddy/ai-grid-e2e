@@ -23,7 +23,7 @@ saving without that question. Interactive mode requires a terminal.
 For an unattended preview, specify the inputs:
 
 ```bash
-uv run ag deploy model qe-build-123-opt \
+uv run ag deploy model acme-opt-125m \
   --context ai-grid-hub --uri hf://facebook/opt-125m \
   --target-cluster inference-a --target-cluster inference-b \
   --base-ref YOUR_INSTALLED_PRESET \
@@ -84,20 +84,20 @@ not the UI. The API contract was checked against backend revision
 Preview removal of the demo model:
 
 ```bash
-uv run ag undeploy model qe-opt-125m-demo --context ai-grid-hub
+uv run ag undeploy model acme-opt-125m --context ai-grid-hub
 ```
 
 To preview and then confirm by typing its exact name:
 
 ```bash
-uv run ag undeploy model qe-opt-125m-demo --context ai-grid-hub --interactive
+uv run ag undeploy model acme-opt-125m --context ai-grid-hub --interactive
 ```
 
 For Jenkins or other unattended execution:
 
 ```bash
-uv run ag undeploy model qe-opt-125m-demo --context ai-grid-hub \
-  --apply --confirm-model qe-opt-125m-demo
+uv run ag undeploy model acme-opt-125m --context ai-grid-hub \
+  --apply --confirm-model acme-opt-125m
 ```
 
 Undeploy removes the entire catalog model, including all placement indexes, through
@@ -112,8 +112,8 @@ created outside this utility, `--allow-unmanaged` deliberately permits removing 
 exact reviewed model. It still requires exact-name confirmation, a valid catalog
 version, and the provider's dependency checks. It does not bypass those protections.
 
-`--apply` requires confirmation even without `--interactive`: type the exact name in
-a terminal, or provide `--confirm-model NAME`. `--dry-run` performs no deletion and
+`--apply` requires confirmation: use `--interactive` to type the exact name, or
+provide `--confirm-model NAME`. A terminal alone never enables prompts. `--dry-run` performs no deletion and
 never asks for confirmation. The deployment name is the only model input required;
 URI, serving settings, and healthy eligible inference targets are unnecessary.
 A missing catalog model is a successful no-op.

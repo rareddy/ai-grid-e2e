@@ -16,7 +16,7 @@ ag remove -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag remove realm qe-company --dry-run
+ag remove realm acme-corp --dry-run
 ```
 
 ## Resource file
@@ -28,8 +28,8 @@ ag remove --dry-run -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Subscription
 metadata:
-  name: qe-standard
-  organization: qe-company
+  name: acme-standard
+  organization: acme-corp
 spec:
   groups:
   - research

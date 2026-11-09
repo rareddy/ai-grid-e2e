@@ -20,7 +20,7 @@ uv sync --frozen --extra dev --extra ui
 uv run --extra ui python -m playwright install chromium
 uv run --extra ui ag login --session acme-alice -i
 uv run --extra ui ag get models --session acme-alice
-uv run --extra ui ag create api-key qe-alice --session acme-alice --interactive
+uv run --extra ui ag create api-key alice-inference --session acme-alice --interactive
 ```
 
 Without `--interactive`/`-i`, commands run automatically using the selected
@@ -99,7 +99,7 @@ from ai_grid_e2e.tenant_connection import user_connection
 
 settings = {
     "url": "https://maas.apps.example.com",
-    "environment_scope": "qe-build-123",
+    "environment_scope": "acme-staging",
     "session": "acme-alice",
 }
 with user_connection(settings, interactive=False) as alice:
@@ -110,7 +110,7 @@ Choose a separate alias/client for Bob's actions. The [tenant smoke fixtures](te
 own fresh contexts and use explicit clients. Prefer the environment-based factory
 above when configured resource protections must be applied automatically.
 
-For direct API access, supply `--user-token-env QE_ALICE_SSO_TOKEN` with a valid end-user
+For direct API access, supply `--user-token-env ACME_ALICE_SSO_TOKEN` with a valid end-user
 SSO token. Token connections use separate HTTP clients and do not reuse browser cookies.
 An explicit `--session` conflicts with `--user-token-env` and overrides a configured
 token reference. Missing/rejected configured tokens can offer fresh ephemeral company

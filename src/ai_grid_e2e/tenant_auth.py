@@ -1,17 +1,14 @@
-"""Shared end-user tenant sign-in and connection arguments.
-
-No administrator token fallback. Named browser workers retain isolated sessions;
-resource operations accept an explicit client rather than choosing a global user.
-"""
+"""CLI tenant-selection and login prompts; connection logic lives in tenant_connection."""
 
 import argparse
 from dataclasses import replace
-from typing import Any
 
 from ai_grid_e2e.cluster_discovery import oc
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import (
     add_common_arguments,
     load_environment,
+    resolve_gateway,
 )
 from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.errors import AgError
@@ -21,6 +18,7 @@ from ai_grid_e2e.tenant_connection import browser_credentials as browser_credent
 from ai_grid_e2e.tenant_connection import browser_error as browser_error
 from ai_grid_e2e.tenant_connection import user_connection as user_connection
 from ai_grid_e2e.tenant_connection import wait_for_login as wait_for_login
+from ai_grid_e2e.tenant_target import TenantTarget
 
 
 def tenant_arguments(command: argparse.ArgumentParser) -> None:
@@ -46,7 +44,10 @@ def tenant_arguments(command: argparse.ArgumentParser) -> None:
     )
 
 
-def settings(args: argparse.Namespace) -> dict[str, Any]:
+def settings(args: argparse.Namespace) -> TenantTarget:
+    args = invocation(args)
+    if args.state.tenant_target is not None:
+        return args.state.tenant_target
     environment = load_environment(args)
     config = dict(environment.tenant) if environment else {}
     management = getattr(args, "kind", None) == "browser-session" and args.verb != "login"
@@ -57,10 +58,15 @@ def settings(args: argparse.Namespace) -> dict[str, Any]:
     if args.interactive and not management:
         from ai_grid_e2e.login_prompt import interactive_login_details
 
-        interactive_login_details(args, config, config.get("identities", {}))
-    if not (args.tenant_url or config.get("url") or config.get("discovery_context")):
+        args = interactive_login_details(args, config, config.get("identities", {}))
+    if not (
+        args.tenant_url
+        or config.get("url")
+        or args.discovery_context
+        or config.get("discovery_context")
+    ):
         if args.interactive:
-            args.tenant_url = input("Tenant gateway HTTPS URL: ").strip()
+            args = args.with_options(tenant_url=resolve_gateway(args, config))
     if management or config.get("manual_login"):
         config["identities"] = {}
     selected = resolve_tenant(
@@ -88,13 +94,12 @@ def settings(args: argparse.Namespace) -> dict[str, Any]:
         ),
         read_routes=oc,
     )
-    if "username" in selected:
-        args.username, args.password_env = selected["username"], selected["password_env"]
-        args.login_origin, args.login_idp = selected["login_origin"], selected["login_idp"]
-    return dict(selected)
+    command_context(args).tenant_target = selected
+    return selected
 
 
 def browser_login_replay(args: argparse.Namespace) -> list[str]:
+    args = invocation(args)
     result = []
     for name in ("username", "password_env", "login_origin", "login_idp", "browser"):
         value = getattr(args, name)

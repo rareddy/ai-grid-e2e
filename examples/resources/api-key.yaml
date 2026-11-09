@@ -1,7 +1,7 @@
 apiVersion: ai-grid.io/v1alpha1
 kind: APIKey
 metadata:
-  name: qe-key
+  name: alice-inference
 spec:
-  subscription: qe-standard
+  subscription: acme-standard
   expiresIn: 30d

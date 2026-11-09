@@ -2,31 +2,25 @@
 
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import unquote
 
 from ai_grid_e2e.errors import AgError
-from ai_grid_e2e.keycloak.realm import FLAT_ORG_CLAIM, one, realm_path
-from ai_grid_e2e.keycloak.transport import Keycloak, enc
-from ai_grid_e2e.keycloak.users import UserOptions, company_directory_groups, validate_broker
 from ai_grid_e2e.provider import Provider
 
 SUBSCRIPTION_OWNER = "ag-owner"
 DNS_NAME = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
 
-def organization_context(
-    kc: Keycloak | None,
-    name: str,
-    shared_realm: str,
-    *,
-    provider: Provider,
-    realm: str | None = None,
-    groups: bool = True,
-) -> dict[str, Any]:
-    # Organization identity comes exclusively from CPA. Keycloak is used only
-    # for the explicitly approved, read-only group discovery/claim validation.
+def one(items: list[dict[str, Any]], label: str) -> dict[str, Any] | None:
+    if len(items) > 1:
+        raise AgError(f"Multiple matches for {label}; resolve ambiguity before proceeding.")
+    return items[0] if items else None
+
+
+def organization_context(provider: Provider, name: str) -> dict[str, Any]:
+    """Resolve organization identity exclusively through CPA."""
     found = one(
         [
             item
@@ -44,66 +38,14 @@ def organization_context(
     org = {"id": tenant["id"], "name": tenant.get("metadata", {}).get("name")}
     if not isinstance(org["name"], str) or not org["name"]:
         raise AgError("CPA organization metadata has no name.")
-    result: dict[str, Any] = {"organization": org, "realm": realm, "groups": {}}
-    if not groups:
-        return result
-    if kc is None:
-        raise AgError("Subscription group discovery needs read-only Keycloak access.")
-    root = realm_path(shared_realm)
-    links = kc.api(root + "/organizations/" + enc(org["id"]) + "/identity-providers")
-    aliases = {link["alias"] for link in links}
-    candidates: set[str] = set()
-    candidate_aliases: dict[str, list[str]] = {}
-    prefix = kc.base + "/realms/"
-    for identity in kc.api(root + "/identity-provider/instances"):
-        issuer = identity.get("config", {}).get("issuer", "")
-        if (
-            identity.get("alias") not in aliases
-            or identity.get("providerId") != "oidc"
-            or not identity.get("enabled", True)
-            or not issuer.startswith(prefix)
-        ):
-            continue
-        source = unquote(issuer[len(prefix) :])
-        if issuer != prefix + enc(source) or not re.fullmatch(
-            r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", source
-        ):
-            continue
-        if source in (shared_realm, "saas", "master", "main"):
-            continue
-        if realm is None or source == realm:
-            candidates.add(source)
-            candidate_aliases.setdefault(source, []).append(identity["alias"])
-    if len(candidates) != 1:
-        raise AgError(
-            "Organization needs one linked local company realm; select a realm to disambiguate."
-        )
-    selected = candidates.pop()
-    if not kc.api(realm_path(selected)).get("enabled", True):
-        raise AgError("Organization's company realm is disabled.")
-    aliases_for_realm = candidate_aliases[selected]
-    if len(aliases_for_realm) != 1:
-        raise AgError("Multiple company IdPs match; resolve the organization binding ambiguity.")
-    claim_name = validate_broker(
-        kc,
-        UserOptions(selected, "qe-subscription-check", shared_realm=shared_realm),
-        aliases_for_realm[0],
-        kc.api(realm_path(selected) + "/users/profile"),
-        org,
-    )
-    result["identity_contract"] = "flat" if claim_name == FLAT_ORG_CLAIM else "legacy"
-    result["realm"] = selected
-    result["groups"] = company_directory_groups(
-        kc, selected, org["id"], native=claim_name == FLAT_ORG_CLAIM
-    )
-    return result
+    return {"organization": org}
 
 
 @dataclass(frozen=True)
 class SubscriptionOptions:
     name: str
     organization: str
-    groups: tuple[str, ...] = ()
+    groups: Sequence[str] = ()
     models: tuple[str, ...] = ()
     token_limit: int | None = None
     window: str | None = None
@@ -112,6 +54,16 @@ class SubscriptionOptions:
     description: str | None = None
     realm: str | None = None
     shared_realm: str = "saas"
+    identity_contract: str = "flat"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.groups, (str, bytes)) or not isinstance(self.groups, Sequence):
+            raise AgError("Groups must be a list or tuple of group names.")
+        if any(not isinstance(group, str) for group in self.groups):
+            raise AgError("Groups must contain only group names.")
+        object.__setattr__(self, "groups", tuple(self.groups))
+        if self.identity_contract not in ("flat", "legacy"):
+            raise AgError("Identity contract must be flat or legacy.")
 
     def validate(self, *, removing: bool = False) -> None:
         if not re.fullmatch(DNS_NAME, self.name):
@@ -121,7 +73,9 @@ class SubscriptionOptions:
         if removing:
             return
         if not self.groups:
-            raise AgError("Select at least one group.")
+            raise AgError(
+                "Provide at least one group (--group NAME, spec.groups, or interactive entry)."
+            )
         if any(
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", group) for group in self.groups
         ):
@@ -205,7 +159,6 @@ def comparable(
 
 @dataclass
 class SubscriptionPlan:
-    base: str
     provider_url: str
     options: SubscriptionOptions
     state: dict[str, Any]
@@ -221,7 +174,6 @@ class SubscriptionPlan:
     def summary(self) -> dict[str, Any]:
         org = self.state["organization"]
         return {
-            "keycloak_url": self.base,
             "provider_url": self.provider_url,
             "operation": self.operation,
             "subscription": self.options.name,
@@ -248,7 +200,6 @@ class SubscriptionPlan:
 
 
 def plan_subscription(
-    kc: Keycloak | None,
     provider: Provider,
     options: SubscriptionOptions,
     *,
@@ -256,14 +207,9 @@ def plan_subscription(
     allow_unmanaged: bool = False,
 ) -> SubscriptionPlan:
     options.validate(removing=removing)
-    context = organization_context(
-        kc,
-        options.organization,
-        options.shared_realm,
-        provider=provider,
-        realm=options.realm,
-        groups=not removing,
-    )
+    context = organization_context(provider, options.organization)
+    context["identity_contract"] = options.identity_contract
+    context["realm"] = options.realm
     org_id = context["organization"]["id"]
     response = provider.call("Subscriptions", "Get", {"id": options.name}, optional=True)
     existing = response.get("object") if response else None
@@ -272,7 +218,6 @@ def plan_subscription(
     if existing and existing.get("spec", {}).get("organization", {}).get("id") != org_id:
         raise AgError("Subscription belongs to another organization; no changes made.")
     plan = SubscriptionPlan(
-        kc.base if kc else "",
         provider.base,
         options,
         {
@@ -308,12 +253,6 @@ def plan_subscription(
             "users/groups are retained."
         )
         return plan
-    missing = set(options.groups) - context["groups"].keys()
-    if missing:
-        raise AgError(
-            "Group definitions are missing from this organization's realm: "
-            + ", ".join(sorted(missing))
-        )
     available = {model["id"] for model in provider.items("Models")}
     if set(options.models) - available:
         raise AgError("Selected model ID is absent from the provider catalog.")
@@ -359,17 +298,15 @@ def plan_subscription(
     return plan
 
 
-def apply_subscription(
-    kc: Keycloak | None, provider: Provider, options: SubscriptionOptions
-) -> dict[str, Any]:
-    plan = plan_subscription(kc, provider, options)
+def apply_subscription(provider: Provider, options: SubscriptionOptions) -> dict[str, Any]:
+    plan = plan_subscription(provider, options)
     if not plan.actions:
         return {"status": "unchanged", **plan.summary()}
     desired = plan.state["desired"]
     marker = "ag-subscription:" + uuid.uuid4().hex
     desired["metadata"]["annotations"][SUBSCRIPTION_OWNER] = marker
     provider.call("Subscriptions", "Create", {"object": desired})
-    verified = plan_subscription(kc, provider, options)
+    verified = plan_subscription(provider, options)
     existing = verified.state["existing"]
     if (
         verified.actions
@@ -383,13 +320,12 @@ def apply_subscription(
 
 
 def remove_subscription(
-    kc: Keycloak | None,
     provider: Provider,
     options: SubscriptionOptions,
     *,
     allow_unmanaged: bool = False,
 ) -> dict[str, Any]:
-    plan = plan_subscription(kc, provider, options, removing=True, allow_unmanaged=allow_unmanaged)
+    plan = plan_subscription(provider, options, removing=True, allow_unmanaged=allow_unmanaged)
     if plan.actions:
         provider.call(
             "Subscriptions",

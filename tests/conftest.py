@@ -121,14 +121,17 @@ def tenant_session(smoke_inputs, smoke_audit, request):
     except ImportError:
         pytest.fail("BLOCKED prerequisite: install the ui extra for browser smoke.", pytrace=False)
     from ai_grid_e2e.browser_login import automatic_login, navigate_login
+    from ai_grid_e2e.network import NetworkPolicy
     from ai_grid_e2e.tenant import TenantAPI
     from ai_grid_e2e.tenant_auth import browser_credentials
     from ai_grid_e2e.testing.portal import TenantPortal
 
+    proxy = NetworkPolicy.resolve(config.get("network")).browser_proxy()
     runtime = request.getfixturevalue("playwright")
     with step("Launch the configured browser for the UI smoke"):
         browser = runtime.chromium.launch(
             headless=not request.config.getoption("headed", default=False),
+            **({"proxy": proxy} if proxy else {}),
             **({"channel": "chrome"} if config.get("browser", "chrome") == "chrome" else {}),
         )
     context = None

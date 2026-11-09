@@ -3,6 +3,7 @@
 import argparse
 
 from ai_grid_e2e.audit import event
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.rendering import render
 from ai_grid_e2e.tenant_auth import settings, user_connection
@@ -23,6 +24,7 @@ KEY_FIELDS = {
 
 
 def key_catalog_command(args: argparse.Namespace) -> None:
+    args = invocation(args)
     config = settings(args)
     with user_connection(config, interactive=args.interactive) as api:
         keys = api.keys()

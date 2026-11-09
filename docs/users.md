@@ -1,5 +1,9 @@
 # Create and remove users
 
+Keycloak is the framework’s maintained reference customer IdP. These utilities
+manage that reference directory; production customers bring their own IdP. See
+[the identity model](command-identities.md#customer-idp-and-keycloak-reference-implementation).
+
 `ag create user` provisions a realm-local account, joins selected company groups and
 assigns AI Grid organization roles. It shares environment discovery, administrator
 authentication, TLS, preview/apply, JSON output and private [audit logs](audit.md).
@@ -15,9 +19,9 @@ Create the [realm](create-realm.md), onboard its [organization](organizations.md
 then create its groups and users:
 
 ```bash
-uv run ag create group ai-grid-users --realm qe-company --cluster ai-grid-hub --apply
-uv run ag create group ai-grid-admins --realm qe-company --cluster ai-grid-hub --apply
-uv run ag create user --realm qe-company --cluster ai-grid-hub --interactive
+uv run ag create group ai-grid-users --realm acme-corp --cluster ai-grid-hub --apply
+uv run ag create group ai-grid-admins --realm acme-corp --cluster ai-grid-hub --apply
+uv run ag create user --realm acme-corp --cluster ai-grid-hub --interactive
 ```
 
 The picker reads available company groups dynamically, displays a plain list, and asks
@@ -26,17 +30,17 @@ yes/no for each. It has no numbered options, pages or built-in group names. Use 
 prompted again. A new password is collected twice with hidden input during apply.
 
 ```bash
-# Preview a controlled test account.
-uv run ag create user qe-bob --realm qe-company --cluster ai-grid-hub \
-  --email bob@company.test --verify-test-email --group ai-grid-users
+# Preview Bob’s account.
+uv run ag create user bob --realm acme-corp --cluster ai-grid-hub \
+  --email bob@acme.corp --group ai-grid-users
 
 # Apply; a terminal prompts for the initial password.
-uv run ag create user qe-bob --realm qe-company --cluster ai-grid-hub \
-  --email bob@company.test --verify-test-email --group ai-grid-users --apply
+uv run ag create user bob --realm acme-corp --cluster ai-grid-hub \
+  --email bob@acme.corp --group ai-grid-users --apply
 
 # Explicitly assign an organization administrator role.
-uv run ag create user qe-admin --realm qe-company --cluster ai-grid-hub \
-  --email admin@company.test --verify-test-email --group ai-grid-admins --role admins --apply
+uv run ag create user alice --realm acme-corp --cluster ai-grid-hub \
+  --email alice@acme.corp --group ai-grid-admins --role admins --apply
 ```
 
 For Jenkins, bind the initial password to `AI_GRID_USER_PASSWORD` or select another
@@ -110,14 +114,14 @@ resets an existing password.
 
 ```bash
 # Preview.
-uv run ag remove user qe-bob --realm qe-company --cluster ai-grid-hub
+uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub
 
-# In a terminal, type qe-company/qe-bob when asked.
-uv run ag remove user qe-bob --realm qe-company --cluster ai-grid-hub --apply
+# In a terminal, type acme-corp/bob when asked.
+uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub --apply
 
 # Explicit confirmation for an unattended job.
-uv run ag remove user qe-bob --realm qe-company --cluster ai-grid-hub \
-  --apply --confirm-user qe-company/qe-bob
+uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub \
+  --apply --confirm-user acme-corp/bob
 ```
 
 Unmarked existing accounts additionally require `--allow-unmanaged`, which selects

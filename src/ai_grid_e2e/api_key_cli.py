@@ -4,18 +4,19 @@ import argparse
 import json
 import re
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.api_keys import KeyInventory, mint, revoke
-from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.audit import event
+from ai_grid_e2e.cli_support import tenant_replay_arguments
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError, ContractError
+from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.private_files import locked_file, secrets_root, state_root
 from ai_grid_e2e.tenant import TenantAPI
 from ai_grid_e2e.tenant_auth import (
-    browser_login_replay,
     settings,
     tenant_arguments,
     user_connection,
@@ -58,15 +59,14 @@ def emit(value: dict[str, Any], output: str) -> None:
 
 
 def api_key_command(args: argparse.Namespace) -> None:
-    if args.interactive and not sys.stdin.isatty():
-        raise AgError("Interactive mode requires a terminal.")
+    args = invocation(args)
     if not args.name and args.interactive:
-        args.name = input("API key name or ID: ").strip()
+        args = args.with_options(name=input("API key name or ID: ").strip())
     if not args.name or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", args.name):
         raise AgError(
             "Provide a key name using 1-128 letters, digits, dots, dashes or underscores."
         )
-    args.state_dir = args.state_dir or state_root() / "api-keys"
+    args = args.with_options(state_dir=args.state_dir or state_root() / "api-keys")
     config = settings(args)
     with user_connection(config, interactive=args.interactive) as api:
         inventory = KeyInventory(api, args.state_dir)
@@ -78,6 +78,7 @@ def api_key_command(args: argparse.Namespace) -> None:
 
 
 def execute(args: argparse.Namespace, api: TenantAPI, inventory: KeyInventory) -> None:
+    args = invocation(args)
     keys = api.keys()
     creating = args.verb == "create"
     matches = [
@@ -99,7 +100,7 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: KeyInventory) -
                 "Available subscriptions:\n" + "\n".join("  " + name for name in names),
                 file=sys.stderr,
             )
-            args.subscription = input("Subscription: ").strip()
+            args = args.with_options(subscription=input("Subscription: ").strip())
         if args.subscription not in names:
             raise AgError("Choose an accessible subscription with --subscription.")
         duration = re.fullmatch(r"([1-9][0-9]*)([smhd])", args.expires_in)
@@ -129,42 +130,9 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: KeyInventory) -
     }
     if creating:
         summary["subscription"] = args.subscription
-    deferred = args.output == "json" and not args.dry_run and (args.apply or args.interactive)
-    if deferred:
-        with redirect_stdout(sys.stderr):
-            emit(summary, "text")
-    else:
-        emit(summary, args.output)
-    apply = args.apply
-    if not args.dry_run and args.interactive and not apply:
-        apply = input("Apply these changes? [y/N]: ").strip().lower() in ("y", "yes")
-    if not creating and key and apply and not args.dry_run:
-        confirmation = args.confirm_api_key
-        if confirmation is None and args.interactive:
-            confirmation = input(f"Type key ID {key['id']} to revoke it: ").strip()
-        if confirmation != key["id"]:
-            raise AgError("Revocation needs --confirm-api-key with the exact key ID.")
-        event("api_key_confirmation", key_id=key["id"], confirmed=True)
     resolved = [args.verb, "api-key", args.name, "--tenant-url", api.origin]
-    for flag in (
-        "environment",
-        "environment_context",
-        "tenant_ca_file",
-        "login_timeout",
-        "session",
-        "user_token_env",
-        "state_dir",
-    ):
-        value = getattr(args, flag)
-        if value:
-            resolved += ["--" + flag.replace("_", "-"), str(value)]
-    if args.interactive:
-        resolved += ["--interactive"]
-    resolved += browser_login_replay(args)
-    if args.ephemeral:
-        resolved += ["--ephemeral"]
-    if args.insecure:
-        resolved += ["--insecure"]
+    resolved += tenant_replay_arguments(args)
+    resolved += ["--state-dir", str(args.state_dir)]
     if creating:
         resolved += [
             "--subscription",
@@ -176,25 +144,32 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: KeyInventory) -
         ]
         if args.secret_file:
             resolved += ["--secret-file", str(args.secret_file)]
-    resolved += ["--apply" if apply and not args.dry_run else "--dry-run"]
-    event("execution", apply=apply and not args.dry_run, **replay(resolved))
-    if not apply or args.dry_run:
-        if deferred:
-            emit(summary, args.output)
-        return
-    if creating and not key:
-        output = args.secret_file or secrets_root() / (args.name + ".key")
-        result = mint(api, inventory, body, output)
-    elif creating:
-        if key is None:
-            raise ContractError("Existing API-key metadata is missing.")
-        result = {
-            "status": "unchanged",
-            "id": key["id"],
-            "warning": "Secret is available only in its original file; it cannot be retrieved.",
-        }
-    elif key:
-        result = revoke(api, inventory, key)
-    else:
-        result = {"status": "absent-or-inaccessible", "name": args.name}
-    emit(result, args.output)
+
+    def apply_changes() -> dict[str, Any]:
+        if creating and not key:
+            output = args.secret_file or secrets_root() / (args.name + ".key")
+            result = mint(api, inventory, body, output)
+        elif creating:
+            if key is None:
+                raise ContractError("Existing API-key metadata is missing.")
+            result = {
+                "status": "unchanged",
+                "id": key["id"],
+                "warning": "Secret is available only in its original file; it cannot be retrieved.",
+            }
+        elif key:
+            result = revoke(api, inventory, key)
+        else:
+            result = {"status": "absent-or-inaccessible", "name": args.name}
+        return result
+
+    run_mutation(
+        args,
+        summary,
+        apply=apply_changes,
+        replay_arguments=lambda execute: resolved + ["--apply" if execute else "--dry-run"],
+        render=emit,
+        confirmation=Confirmation("api-key", key["id"], args.confirm_api_key)
+        if not creating and key
+        else None,
+    )

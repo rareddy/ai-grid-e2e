@@ -17,8 +17,8 @@ ag query [-h] (--api-key-file API_KEY_FILE | --api-key-env API_KEY_ENV) [--endpo
 ## Examples
 
 ```bash
-ag query opt-125m --api-key-file .secrets/qe-key.key --request-file .state/chat.json
-ag query opt-125m --api-key-env QE_API_KEY --request-file .state/chat.json --stream
+ag query opt-125m --api-key-file .secrets/alice-inference.key --request-file .state/chat.json
+ag query opt-125m --api-key-env ACME_API_KEY --request-file .state/chat.json --stream
 ```
 
 ## Input

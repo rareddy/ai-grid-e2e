@@ -7,7 +7,6 @@ Resource requests are serialized and the subject is verified before each request
 
 import fcntl
 import hashlib
-import importlib
 import json
 import os
 import re
@@ -17,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -25,9 +24,12 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import unquote, urlsplit
 
+from ai_grid_e2e import browser_login
 from ai_grid_e2e.audit import event
+from ai_grid_e2e.browser_login import browser_credentials
 from ai_grid_e2e.cluster_discovery import base_url
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.network import NetworkPolicy
 from ai_grid_e2e.private_files import private_directory as private_directory
 from ai_grid_e2e.private_files import read_private as read_private
 from ai_grid_e2e.private_files import state_root
@@ -72,9 +74,10 @@ class SessionSpec:
     name: str
     insecure: bool
     ca_file: str | None
+    network_id: str = "direct"
 
     @classmethod
-    def from_config(cls, config: dict[str, Any]) -> "SessionSpec":
+    def from_config(cls, config: Mapping[str, Any]) -> "SessionSpec":
         origin = base_url(config["url"])
         if urlsplit(origin).path:
             raise AgError("Managed browser session URL must be an HTTPS origin.")
@@ -89,7 +92,15 @@ class SessionSpec:
             .expanduser()
             .resolve()
         )
-        return cls(root, scope, origin, name, bool(config.get("insecure")), config.get("ca_file"))
+        return cls(
+            root,
+            scope,
+            origin,
+            name,
+            bool(config.get("insecure")),
+            config.get("ca_file"),
+            NetworkPolicy.resolve(config.get("network")).binding(),
+        )
 
     @property
     def identity(self) -> str:
@@ -118,6 +129,7 @@ class SessionSpec:
             "insecure": self.insecure,
             "ca_file": self.ca_file,
             "adapter": "tenant",
+            "network_id": self.network_id,
         }
 
 
@@ -268,11 +280,9 @@ class BrowserSession:
 
 @contextmanager
 def managed_browser_session(
-    config: dict[str, Any], *, interactive: bool
+    config: Mapping[str, Any], *, interactive: bool
 ) -> Iterator[BrowserSession]:
     spec = SessionSpec.from_config(config)
-    from ai_grid_e2e.tenant_connection import browser_credentials
-
     credentials = browser_credentials(config, require_password=False)
     automatic = credentials is not None
     connection = open_worker(
@@ -301,13 +311,15 @@ def managed_browser_session(
                 credentials=credentials,
                 browser=config.get("browser", "chrome" if credentials else "chromium"),
                 headless=credentials is not None and not config.get("headed", False),
+                network_id=spec.network_id,
+                proxy=NetworkPolicy.resolve(config.get("network")).browser_proxy(),
             )
         finally:
             if credentials:
                 credentials.clear()
-        if automatic and result.get("protocol") != 2:
+        if (automatic or spec.network_id != "direct") and result.get("protocol") != 3:
             raise AgError(
-                "Browser worker predates automatic login; "
+                "Browser worker predates automatic login/network support; "
                 "run ag logout for this session, then retry."
             )
         event(
@@ -337,6 +349,7 @@ class BrowserOwner:
         self.context: Any = None
         self.page: Any = None
         self.api: TenantAPI | None = None
+        self.proxy: dict[str, str] | None = None
 
     def bind(self, identity: dict[str, Any]) -> None:
         subject = identity.get("sub")
@@ -366,30 +379,34 @@ class BrowserOwner:
         self.bind(identity)
 
     def launch(self) -> None:
-        from ai_grid_e2e.tenant_connection import browser_error
-
-        try:
-            playwright = importlib.import_module("playwright.sync_api")
-        except ImportError:
-            raise AgError(
-                "Install browser support with uv sync --extra ui and "
-                "python -m playwright install chromium."
-            ) from None
+        playwright = browser_login.load_playwright()
         try:
             self.runtime_manager = playwright.sync_playwright()
             self.runtime = self.runtime_manager.start()
-            options: dict[str, Any] = {"headless": self.config.get("headless", False)}
-            if self.config.get("browser") == "chrome":
-                options["channel"] = "chrome"
-            self.browser = self.runtime.chromium.launch(**options)
-            self.context = self.browser.new_context(ignore_https_errors=self.config["insecure"])
-            self.page = self.context.new_page()
-            self.api = TenantAPI(self.context.request, self.config["url"], portal=True)
-        except Exception as error:
+            login = browser_login.launch_browser(
+                self.runtime,
+                self.config["url"],
+                headless=self.config.get("headless", False),
+                channel=self.config.get("browser", "chromium"),
+                insecure=self.config["insecure"],
+                proxy=self.proxy,
+            )
+            self.browser, self.context, self.page, self.api = (
+                login.browser,
+                login.context,
+                login.page,
+                login.api,
+            )
+        except Exception:
             self.close()
-            raise browser_error(error, launching=True) from None
+            raise
 
     def acquire(self, request: dict[str, Any]) -> dict[str, Any]:
+        if request.get("network_id", "direct") != self.config.get("network_id", "direct"):
+            raise AgError(
+                "Browser session network settings differ; logout or choose another session."
+            )
+        self.proxy = request.get("proxy")
         if any(request.get(key) != self.config[key] for key in ("scope", "session", "url")):
             raise AgError("Browser session does not match the selected environment and identity.")
         if request.get("insecure", False) != self.config["insecure"] or request.get(
@@ -450,34 +467,15 @@ class BrowserOwner:
             self.config["browser"] = request.get("browser", "chrome" if credentials else "chromium")
             self.config["headless"] = request.get("headless", bool(credentials))
             self.launch()
-        from ai_grid_e2e.tenant_connection import browser_error, wait_for_login
-
-        try:
-            from ai_grid_e2e.browser_login import navigate_login
-
-            navigate_login(
-                self.page,
-                self.config["url"],
-                credentials=credentials,
-                timeout=request.get("login_timeout", 300) * 1000,
-            )
-        except Exception as error:
-            if credentials:
-                self.close()
-            raise browser_error(error, launching=False) from None
         if self.api is None:
             raise AgError("Browser session has no tenant connection.")
         try:
-            if credentials:
-                from ai_grid_e2e.browser_login import automatic_login
-
-                automatic_login(
-                    self.page, self.api, credentials, timeout=request.get("login_timeout", 300)
-                )
-            else:
-                wait_for_login(
-                    self.page, self.api, timeout_seconds=request.get("login_timeout", 300)
-                )
+            browser_login.sign_in(
+                self.page,
+                self.api,
+                credentials=credentials,
+                timeout=request.get("login_timeout", 300),
+            )
             self.bind(self.api.identity)
             if selector:
                 self.config["login_selector"] = selector
@@ -622,7 +620,7 @@ def serve(metadata: Path) -> None:
                                 )
                             if operation != "status":
                                 last_used = time.monotonic()
-                            response = {"ok": True, "protocol": 2, **result}
+                            response = {"ok": True, "protocol": 3, **result}
                         except AgError as error:
                             response = {
                                 "ok": False,
@@ -652,7 +650,7 @@ def serve(metadata: Path) -> None:
 
 
 def session_inventory(
-    config: dict[str, Any], *, stop: bool = False, all_sessions: bool = False
+    config: Mapping[str, Any], *, stop: bool = False, all_sessions: bool = False
 ) -> list[dict[str, Any]]:
     spec = SessionSpec.from_config(config)
     if not spec.root.exists():

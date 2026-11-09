@@ -11,14 +11,23 @@ from pathlib import Path
 
 from ai_grid_e2e import command_handlers
 from ai_grid_e2e.api_key_cli import api_key_arguments
-from ai_grid_e2e.audit import Audit, AuditError, active, event, replay, safe_argv
+from ai_grid_e2e.audit import (
+    Audit,
+    AuditError,
+    active,
+    event,
+    replay,
+    safe_argv,
+)
 from ai_grid_e2e.catalog_cli import catalog_arguments
+from ai_grid_e2e.cli_audit import AuditParser, register_parser_factory
 from ai_grid_e2e.cli_support import ask as ask
 from ai_grid_e2e.cli_support import confirm_removal as confirm_removal
-from ai_grid_e2e.cli_support import error_message
+from ai_grid_e2e.cli_support import error_message, require_interactive
 from ai_grid_e2e.cli_support import prompt as prompt
 from ai_grid_e2e.cli_support import replay_arguments as replay_arguments
 from ai_grid_e2e.cli_support import show as show
+from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.directory_cli import credentials as credentials
 from ai_grid_e2e.directory_cli import directory_overrides as directory_overrides
 from ai_grid_e2e.directory_cli import keycloak_connection as keycloak_connection
@@ -46,7 +55,7 @@ from ai_grid_e2e.usage_cli import usage_arguments
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(prog="ag", description=__doc__)
+    root = AuditParser(prog="ag", description=__doc__)
     verbs = root.add_subparsers(dest="verb", required=True)
     for verb, description in (("create", "Create resources"), ("remove", "Remove owned resources")):
         command = verbs.add_parser(verb, help=description)
@@ -134,7 +143,8 @@ def parser() -> argparse.ArgumentParser:
     )
     realm_arguments(user_patch, creating=False, kind="user", patching=True)
     source = user_patch.add_mutually_exclusive_group(required=True)
-    source.add_argument("--patch", "-p")
+    patch_action = source.add_argument("--patch", "-p")
+    patch_action.audit_policy = "omit"  # type: ignore[attr-defined]
     source.add_argument("--patch-file", type=Path)
     user_patch.add_argument("--type", choices=("merge",), default="merge")
     user_patch.set_defaults(kind="directory-patch", resource="user")
@@ -157,13 +167,13 @@ def parser() -> argparse.ArgumentParser:
 
 
 def dispatch(args: argparse.Namespace, argv: list[str]) -> int:
+    args = invocation(args)
     try:
+        require_interactive(args)
         if args.kind in (
-            "provider-patch",
             "provider-clusters",
             "provider-members",
             "directory-read",
-            "directory-patch",
             "key-catalog",
             "inference",
             "provider-usage",
@@ -175,7 +185,7 @@ def dispatch(args: argparse.Namespace, argv: list[str]) -> int:
             )
         command_handlers.invoke(args)
     except AgError as error:
-        args.command_error = error
+        command_context(args).command_error = error
         event("error", **error.as_dict())
         print(f"Error: {error_message(error)}", file=sys.stderr)
         return 1
@@ -195,7 +205,7 @@ def dispatch(args: argparse.Namespace, argv: list[str]) -> int:
             module=Path(last.filename).stem if last else None,
             function=last.name if last else None,
         )
-        args.command_error = AgError(
+        command_context(args).command_error = AgError(
             "Unexpected internal error; inspect diagnostics or use --debug."
         )
         print(
@@ -264,6 +274,9 @@ def main(argv: list[str] | None = None) -> int:
             active.reset(token)
         if audit is not None:
             audit.close()
+
+
+register_parser_factory(parser)
 
 
 if __name__ == "__main__":

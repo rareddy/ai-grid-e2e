@@ -1,5 +1,29 @@
 # Opus remediation plan
 
+## Active implementation pass
+
+Apply the self-review and Opus section 14 findings in order, running focused
+regressions after each step and updating the response log with evidence:
+
+1. **Safety (SR1, CP2, CS1):** block active-model capacity withdrawal, validate
+   resulting organization names/protections and require `-i` for typed prompts.
+2. **Recovery (SR2, CS6):** preserve one-time key responses across audit failures
+   and retain sanitized cleanup causes.
+3. **Ownership storage (SR3):** strict private reads, record validation and shared
+   atomic writes.
+4. **Networking (R3):** explicit environment-selected proxies for HTTPX and
+   Playwright, including session compatibility and secret-safe references.
+5. **Reusable operations (SR4, R2):** extract organization/patch operations into
+   library functions; type command state and preserve replay/connection lifetimes.
+6. **CLI consistency (CS2–CS5):** share gateway resolution, replay, prompts and
+   parser-derived audit option policy.
+7. **Policy and closure (CP1, CP3):** record the already-authorized opt-in insecure
+   lab behavior; document the accepted realm/CPA reconciliation window. Refresh
+   guides/generated references and run all configured checks.
+
+Status: steps 1–7 implemented; final verification recorded below. Live deployments and external schema/account prerequisites
+remain separate; this pass does not require live resource changes.
+
 Source: [review-by-opus.md](../review-by-opus.md), including all three follow-ups.
 Decisions and evidence: [review-by-sol.md](../review-by-sol.md).
 
@@ -61,3 +85,75 @@ The [fourth-pass response](../review-by-sol.md#recheck-of-opus-fourth-pass-secti
 also accepts **R2**, typed CLI command-state cleanup when the adapters are next
 touched, and **R3**, explicit proxy support. R3 remains an open compatibility gap;
 documenting the direct-only HTTPX policy did not make it a user requirement.
+
+## Self-review follow-up
+
+The [independent self-review](../review-by-sol.md#independent-self-review-with-opus-fifth-pass-2026-11-09)
+found additional open work after the completed remediation pass. Fix in this order:
+
+1. **SR1:** prevent enabled/role changes from bypassing active-model withdrawal
+   checks when the model's name selector still matches.
+2. **SR2:** preserve a successful one-time key response and its recovery receipt
+   when a post-response audit write fails.
+3. **SR3:** migrate ownership inventories to strict private-file readers and
+   validate local record shapes.
+4. **R3:** add explicit proxy support across HTTPX/browser paths.
+5. **SR4/R2:** extract organization/patch library operations and type the CLI state
+   passed between their adapters.
+
+These are review findings, not implemented fixes. The existing 788-test suite
+passes, but offline probes demonstrate the missing SR1–SR3 cases.
+
+
+## Implementation completion
+
+The active pass implements SR1–SR4, R2–R3, CS1–CS6 and CP2. CP1 records existing user
+authorization; CP3 remains an explicitly documented accepted limitation. See the
+[item-by-item implementation response](../review-by-sol.md#implementation-response-to-self-review-and-opus-section-14-2026-11-09)
+for changes, regression coverage and full reasons for intentional alternatives.
+External schema/account/live-run prerequisites from the earlier pass are unchanged.
+
+### Final validation of the active pass
+
+- **821 offline unit tests passed**, with **86% coverage** (55.18 seconds).
+- Ruff lint and formatting (251 files), strict mypy (71 source files), generated
+  command-reference freshness and `git diff --check` passed.
+- Local Markdown paths and heading links passed validation.
+- The two live smoke cases skipped without live opt-in. No live mutations,
+  backend acceptance run or real proxy validation was performed.
+
+The earlier completion snapshots describe their dated passes; this is the final
+validation result for the implementation completion above.
+
+## Architecture follow-up (Opus sections 15–16)
+
+The implementation order is **AR2 → AR1 → AR3**. Interfaces were chosen as follows:
+
+1. **AR2 — invocation:** retain read-only parsed selections and one typed resolution
+   state containing independent provider, directory and tenant targets. Interactive
+   choices create replacement values. Connection replays read resolved targets;
+   they do not depend on overwritten parser fields. Direct CLI-adapter callers may
+   convert a Namespace with `invocation`; product tests use the existing libraries.
+2. **AR1 — mutation runner:** own preview placement, dry-run/apply selection,
+   exact-target consent, execution replay and final rendering. Adapters supply the
+   summary, guarded operation, replay fields and resource-specific rendering.
+   Domain checks remain in library operations. All seven mutation paths use it.
+3. **AR3 — browser sign-in:** own launch policy, navigation, automatic/manual
+   authentication and sanitized browser errors in `browser_login`. Both ephemeral
+   connections and the daemon call it. The daemon retains process, lease, identity
+   and idle management. `TenantTarget` stays typed into the tenant transport.
+
+AR1–AR3 are implemented. CP2's organization rename protection remains covered by
+its existing regression tests. AR4–AR5 are explicitly deferred with reasons in the
+[architecture response](../review-by-sol.md#architecture-response-to-opus-sections-1516-2026-11-09).
+The user confirmed Keycloak as the permanent reference customer IdP, with
+production customers bringing their own IdP. Direct user/group management remains
+supported; AR6’s
+boundary-based deferral is superseded and its library extraction is accepted
+follow-up work. This policy change does not implement that refactor.
+No withdrawn MU proposal is reintroduced. Validation results follow there.
+
+Final checks: **848 offline tests passed, 87% coverage**; Ruff lint/format,
+strict mypy, generated-reference freshness, local Markdown paths/headings and
+`git diff --check` passed. No parsed option-field writes remain. Both live smoke
+cases skipped without opt-in; no live acceptance or resource changes are claimed.

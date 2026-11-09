@@ -18,7 +18,7 @@ Aliases: `organizations`.
 ## Examples
 
 ```bash
-ag get organization qe-company
+ag get organization acme-corp
 ```
 
 ## Resource file
@@ -30,12 +30,12 @@ ag get -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: Organization
 metadata:
-  name: qe-company
+  name: acme-corp
 spec:
-  realm: qe-company
+  realm: acme-corp
   domains:
-  - company.test
-  clientSecretName: qe-company-broker
+  - acme.corp
+  clientSecretName: acme-corp-broker
 YAML
 ```
 

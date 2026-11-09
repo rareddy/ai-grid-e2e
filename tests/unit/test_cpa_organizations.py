@@ -106,6 +106,32 @@ def test_cpa_create_preview_reuse_and_confirmed_versioned_removal(cpa, capsys):
     assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]
 
 
+def test_direct_python_organization_lifecycle_uses_same_receipts_and_guards(cpa, tmp_path):
+    from ai_grid_e2e.organizations import (
+        OrganizationInventory,
+        OrganizationOptions,
+        apply_organization,
+        plan_organization,
+    )
+    from ai_grid_e2e.provider_access import ProviderOverrides, open_provider
+
+    with open_provider(None, ProviderOverrides(url=URL)) as provider:
+        inventory = OrganizationInventory(tmp_path / "owned", provider.base)
+        options = OrganizationOptions("qe-library", ("company.test",))
+        assert plan_organization(provider, inventory, options).summary["status"] == "preview"
+        assert not cpa["writes"]
+        result = apply_organization(provider, inventory, options)
+        assert result["status"] == "saved" and result["organization_id"] == ID
+        cpa["members"] = [{"id": "qe-member"}]
+        with pytest.raises(Exception, match="members"):
+            apply_organization(provider, inventory, options, removing=True, expected_version=1)
+        assert [method for method, _ in cpa["writes"]] == ["Create"]
+        cpa["members"] = []
+        result = apply_organization(provider, inventory, options, removing=True, expected_version=1)
+        assert result["status"] == "removed"
+        assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]
+
+
 def test_oidc_is_configured_by_cpa_with_only_a_secret_reference(cpa, capsys):
     flags = [
         "--realm",
@@ -227,3 +253,23 @@ def test_replay_omits_deletion_confirmation_and_never_has_keycloak_admin_options
     assert ID in command and "--confirm-organization" not in command
     assert "--token-env" not in command and "--url" not in command
     assert "private-provider-token" not in json.dumps(records)
+
+
+def test_organization_deletion_audits_missing_wrong_and_accepted_consent(cpa, tmp_path, capsys):
+    assert invoke("create", "acme-corp", "--apply") == 0
+    for confirmation in (None, "wrong", ID):
+        flags = ("--confirm-organization", confirmation) if confirmation else ()
+        assert invoke("remove", "acme-corp", "--apply", *flags) == (0 if confirmation == ID else 1)
+    events = [
+        json.loads(line)
+        for path in (tmp_path / ".logs").glob("*.log")
+        for line in path.read_text().splitlines()
+    ]
+    confirmations = [item for item in events if item["event"] == "deletion_confirmation"]
+    assert [item["accepted"] for item in confirmations] == [False, False, True]
+    assert all(
+        item["resource"] == "organization" and item["target"] == ID for item in confirmations
+    )
+    execution = [item for item in events if item["event"] == "execution"][-1]
+    assert "--confirm-organization" not in execution["replay_argv"]
+    assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]

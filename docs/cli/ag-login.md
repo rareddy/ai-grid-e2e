@@ -15,8 +15,8 @@ ag login [-h] [shared configuration options]
 ## Examples
 
 ```bash
-ag login --session company-admin -i
-ag login --session company-admin
+ag login --session acme-alice -i
+ag login --session acme-alice
 ```
 
 ## Input

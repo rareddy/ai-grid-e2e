@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from ai_grid_e2e import api_key_cli, connections, tenant_auth, tenant_connection
+from ai_grid_e2e import api_key_cli, connections, tenant_auth
 from ai_grid_e2e.api_keys import KeyInventory, TenantAPI, mint
 from ai_grid_e2e.audit import Audit, active, safe_argv
 from ai_grid_e2e.cli import parser, run
@@ -485,7 +485,7 @@ def test_browser_uses_fresh_normal_portal_session(monkeypatch, insecure):
     manager = MagicMock()
     manager.__enter__.return_value = runtime
     plugin = SimpleNamespace(sync_playwright=lambda: manager)
-    monkeypatch.setattr(tenant_connection.importlib, "import_module", lambda _: plugin)
+    monkeypatch.setattr("ai_grid_e2e.browser_login.load_playwright", lambda: plugin)
     monkeypatch.setattr(builtins, "input", Mock(side_effect=AssertionError("No Enter prompt")))
     with user_connection(
         {"url": ORIGIN, "insecure": insecure, "ephemeral": True}, interactive=True
@@ -509,7 +509,7 @@ def test_browser_dependency_is_optional_with_actionable_error(monkeypatch):
     def unavailable(_):
         raise ImportError
 
-    monkeypatch.setattr(tenant_connection.importlib, "import_module", unavailable)
+    monkeypatch.setattr("ai_grid_e2e.browser_login.importlib.import_module", unavailable)
     with pytest.raises(KeycloakError, match="playwright install chromium"):
         with user_connection({"url": ORIGIN, "ephemeral": True}, interactive=True):
             pass
@@ -616,9 +616,7 @@ def test_browser_setup_errors_are_actionable_and_sanitized(monkeypatch, stage, c
     manager = MagicMock()
     manager.__enter__.return_value = runtime
     plugin = SimpleNamespace(sync_playwright=lambda: manager)
-    monkeypatch.setattr(
-        tenant_connection, "importlib", SimpleNamespace(import_module=lambda _: plugin)
-    )
+    monkeypatch.setattr("ai_grid_e2e.browser_login.load_playwright", lambda: plugin)
     with pytest.raises(KeycloakError, match=message) as caught:
         with user_connection({"url": ORIGIN, "ephemeral": True}, interactive=True):
             pytest.fail("Login should fail before requesting user credentials")

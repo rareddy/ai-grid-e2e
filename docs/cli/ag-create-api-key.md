@@ -19,8 +19,8 @@ ag create -f FILE [operation flags] [shared configuration options]
 ## Examples
 
 ```bash
-ag create api-key qe-key --session company-admin -i
-ag create api-key qe-key --subscription qe-standard --secret-file .secrets/qe-key.key --apply
+ag create api-key alice-inference --session acme-alice -i
+ag create api-key alice-inference --subscription acme-standard --secret-file .secrets/alice-inference.key --apply
 ```
 
 ## Resource file
@@ -28,13 +28,13 @@ ag create api-key qe-key --subscription qe-standard --secret-file .secrets/qe-ke
 The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
 
 ```bash
-ag create --session company-admin --dry-run --secret-file .secrets/qe-key.key -f - <<'YAML'
+ag create --session acme-alice --dry-run --secret-file .secrets/alice-inference.key -f - <<'YAML'
 apiVersion: ai-grid.io/v1alpha1
 kind: APIKey
 metadata:
-  name: qe-key
+  name: alice-inference
 spec:
-  subscription: qe-standard
+  subscription: acme-standard
   expiresIn: 30d
 YAML
 ```

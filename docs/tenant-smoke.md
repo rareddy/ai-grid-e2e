@@ -77,10 +77,10 @@ tenant:
   browser: chrome
   # certificate-authority: tenant-ca.pem  # Relative to ai-grid.yaml
   identities:
-    qe-smoke-user:
-      username: smoke@qe-company.test
-      password-env: QE_SMOKE_PASSWORD
-      login-idp: qe-company  # The shared realm's company broker alias
+    acme-bob:
+      username: bob@acme.corp
+      password-env: ACME_BOB_PASSWORD
+      login-idp: acme-corp  # The shared realm's company broker alias
 ```
 
 Replace the example URLs and identity with your deployed values. This section belongs
@@ -90,10 +90,10 @@ credential references remain in the [shared configuration](cli/configuration.md)
 In Bash, collect the user's password without putting its value in shell history:
 
 ```bash
-read -r -s -p 'Smoke tenant password: ' QE_SMOKE_PASSWORD
+read -r -s -p 'Smoke tenant password: ' ACME_BOB_PASSWORD
 printf '\n'
-export QE_SMOKE_PASSWORD
-uv run --frozen --extra ui ag login --session qe-smoke-user -o json
+export ACME_BOB_PASSWORD
+uv run --frozen --extra ui ag login --session acme-bob -o json
 ```
 
 Verify the account is U-T-A1. Record the returned **subject** for the next step.
@@ -112,10 +112,10 @@ Edit `.config/tenant-smoke.yaml`:
 ```yaml
 environment: ai-grid.yaml
 environment-context: local
-identity: qe-smoke-user
+identity: acme-bob
 expected-subject: REPLACE_WITH_VERIFIED_TENANT_SUBJECT
-model: qe-demo-smollm2
-subscription: qe-demo-standard
+model: acme-smollm2
+subscription: acme-standard
 # Optional when the portal's displayed name differs from the model ID:
 # model-search-name: SmolLM2
 notes: "Record deployed revisions and topology deviations for this run."
@@ -126,8 +126,8 @@ and exact tenant-visible `subscription_id_header`, obtainable with the existing
 utilities:
 
 ```bash
-uv run --frozen --extra ui ag list models --session qe-smoke-user -o json
-uv run --frozen --extra ui ag list subscriptions --session qe-smoke-user -o json
+uv run --frozen --extra ui ag list models --session acme-bob -o json
+uv run --frozen --extra ui ag list subscriptions --session acme-bob -o json
 ```
 
 The UI Name filter searches the displayed model name; set `model-search-name` if it
@@ -195,7 +195,7 @@ If cleanup fails, retain the private receipt and inventory, inspect the key as t
 same tenant identity and use the existing removal utility with the recorded values:
 
 ```bash
-uv run --frozen --extra ui ag remove api-key KEY_ID --session qe-smoke-user --state-dir .state/test-runs/RUN_ID/api-keys --apply --confirm-api-key KEY_ID
+uv run --frozen --extra ui ag remove api-key KEY_ID --session acme-bob --state-dir .state/test-runs/RUN_ID/api-keys --apply --confirm-api-key KEY_ID
 ```
 
 This recovery command works when the ownership inventory contains that key. An
@@ -207,8 +207,8 @@ cannot guarantee Python teardown runs.
 Close the optional setup session and clear the local password when finished:
 
 ```bash
-uv run --frozen --extra ui ag logout --session qe-smoke-user
-unset QE_SMOKE_PASSWORD
+uv run --frozen --extra ui ag logout --session acme-bob
+unset ACME_BOB_PASSWORD
 ```
 
 Keep private state, audit and failure evidence access-restricted. The UI selectors
@@ -223,3 +223,7 @@ Prepare Chrome/Chromium and trusted CAs in the agent image, and configure the th
 credential IDs described in [CI setup](../ci/README.md#tenant-smoke).
 The live stages run API before UI and publish JUnit results. The default pipeline
 still runs only static checks and offline tests.
+
+Cleanup failures retain the first sanitized exception type and, for HTTP errors,
+status/product codes in the private recovery receipt. Error messages, credentials
+and response bodies are excluded.

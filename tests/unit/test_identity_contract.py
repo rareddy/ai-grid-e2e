@@ -193,7 +193,6 @@ def test_flat_subscription_groups_match_native_token_groups(flat):
     backend.plain_groups = True
     with httpx.Client(base_url=PROVIDER_URL, transport=httpx.MockTransport(backend.handle)) as http:
         result = apply_subscription(
-            kc,
             Provider(http, "private-provider-token"),
             SubscriptionOptions(
                 "qe-standard",
