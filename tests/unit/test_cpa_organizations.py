@@ -106,6 +106,33 @@ def test_cpa_create_preview_reuse_and_confirmed_versioned_removal(cpa, capsys):
     assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]
 
 
+@pytest.mark.parametrize("allow_unmanaged", [False, True])
+def test_removal_by_name_honors_protected_resolved_uuid(cpa, allow_unmanaged):
+    from ai_grid_e2e.errors import AgError
+    from ai_grid_e2e.organizations import (
+        OrganizationOptions,
+        organization_receipts,
+        plan_organization,
+    )
+    from ai_grid_e2e.policy import protection_scope
+    from ai_grid_e2e.provider_access import ProviderOverrides, open_provider
+
+    assert invoke("create", "acme-corp", "--apply") == 0
+    with open_provider(None, ProviderOverrides(url=URL)) as provider:
+        from pathlib import Path
+
+        inventory = organization_receipts(Path(".state/organizations"), provider.base)
+        with protection_scope({"organizations": (ID,)}), pytest.raises(AgError, match="protected"):
+            plan_organization(
+                provider,
+                inventory,
+                OrganizationOptions("acme-corp"),
+                removing=True,
+                allow_unmanaged=allow_unmanaged,
+            )
+    assert [method for method, _ in cpa["writes"]] == ["Create"]
+
+
 def test_direct_python_organization_lifecycle_uses_same_receipts_and_guards(cpa, tmp_path):
     from ai_grid_e2e.organizations import (
         OrganizationOptions,

@@ -22,7 +22,8 @@ def key_receipts(api: TenantAPI, directory: Path) -> ReceiptStore:
         (api.origin, api.identity["sub"]),
         label="API-key",
         fields=("name", "username", "subscription"),
-        match=("id", "name", "username", "subscription"),
+        match=("id", "name", "subscription"),
+        optional_match=("username",),
     )
 
 

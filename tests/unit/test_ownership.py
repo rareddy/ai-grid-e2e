@@ -1,6 +1,7 @@
 """Ownership module: receipt stores, resource markers and the unmanaged-removal policy."""
 
 import json
+from unittest.mock import Mock
 
 import pytest
 
@@ -58,6 +59,8 @@ def test_discard_and_locked_reload_share_one_file(tmp_path):
         {"k1": {"id": "k1", "name": 3}},
         {"k1": "not-a-record"},
         {"": {"id": ""}},
+        {"k1": {"id": "k1"}},
+        {"k1": {"id": "k1", "name": ""}},
     ],
 )
 def test_invalid_receipts_fail_closed(tmp_path, content):
@@ -71,6 +74,38 @@ def test_invalid_receipts_fail_closed(tmp_path, content):
 def test_record_requires_a_server_id(tmp_path):
     with pytest.raises(AgError, match="server ID"):
         store(tmp_path).record({"name": "qe"})
+
+
+def test_record_requires_match_fields_without_changing_inventory(tmp_path):
+    receipts = store(tmp_path)
+    with pytest.raises(AgError, match="required matching fields"):
+        receipts.record({"id": "k1"})
+    assert not receipts.records and not receipts.path.exists()
+
+
+def test_receipt_views_cannot_rewrite_ownership_evidence(tmp_path):
+    receipts = store(tmp_path)
+    receipts.record({"id": "k1", "name": "qe"})
+    with pytest.raises(TypeError):
+        receipts.records["k1"]["name"] = "other"
+    assert receipts.owned({"id": "k1", "name": "qe"})
+    assert not receipts.owned({"id": "k1", "name": "other"})
+
+
+@pytest.mark.parametrize("operation", ["record", "discard"])
+def test_failed_persistence_preserves_previous_ownership(tmp_path, monkeypatch, operation):
+    receipts = store(tmp_path)
+    receipts.record({"id": "k1", "name": "qe"})
+    monkeypatch.setattr(
+        "ai_grid_e2e.ownership.write_private", Mock(side_effect=OSError("disk full"))
+    )
+    with pytest.raises(OSError):
+        if operation == "record":
+            receipts.record({"id": "k1", "name": "other"})
+        else:
+            receipts.discard("k1")
+    assert receipts.owned({"id": "k1", "name": "qe"})
+    assert store(tmp_path).owned({"id": "k1", "name": "qe"})
 
 
 @pytest.mark.parametrize(
@@ -95,6 +130,27 @@ def test_attribute_markers_must_be_single_valued():
     assert not marker.owns({"attributes": {"ag_owner": [token, token]}})
     assert not marker.owns({"attributes": {"ag_owner": token}})
     assert not marker.owns({"attributes": {"ag_owner": ["ag-group:not-hex"]}})
+
+
+@pytest.mark.parametrize(
+    ("location", "resource"),
+    [
+        (Annotation("ag-owner"), {"metadata": None}),
+        (Annotation("ag-owner"), {"metadata": []}),
+        (Annotation("ag-owner"), {"metadata": {"annotations": None}}),
+        (Annotation("ag-owner"), {"metadata": {"annotations": "private-value"}}),
+        (Attribute("ag_owner"), {"attributes": None}),
+        (Attribute("ag_owner"), {"attributes": ["private-value"]}),
+    ],
+)
+def test_malformed_marker_containers_fail_closed_without_clobbering(location, resource):
+    before = json.dumps(resource)
+    marker = OwnershipMarker("model", location)
+    assert not marker.owns(resource)
+    with pytest.raises(AgError, match="malformed") as error:
+        marker.stamp(resource)
+    assert "private-value" not in str(error.value)
+    assert json.dumps(resource) == before
 
 
 def test_unmanaged_policy_refuses_then_warns_only_when_allowed():

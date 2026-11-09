@@ -199,6 +199,23 @@ def test_execution_and_consent_are_explicit_flags(workspace):
         )
 
 
+def test_subscription_document_allows_explicit_directory_discovery(workspace):
+    root = parser()
+    filename = resource_file(
+        workspace,
+        resource(
+            "Subscription",
+            "acme-standard",
+            metadata={"organization": "acme-corp"},
+            spec={"groups": ["research"], "models": ["smollm2-135m"]},
+        ),
+    )
+    for flags in ([], ["--groups-from-keycloak"]):
+        args = root.parse_args(document_arguments(root, ["create", "-f", filename, *flags]))
+        assert args.group == ["research"] and args.organization == "acme-corp"
+        assert args.groups_from_keycloak is bool(flags)
+
+
 def test_document_cannot_turn_name_into_execution_flag(workspace):
     root = parser()
     filename = resource_file(workspace, resource(name="--apply"))

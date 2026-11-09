@@ -238,7 +238,7 @@ def plan_subscription(
             )
         )
         version = existing.get("metadata", {}).get("version")
-        if not isinstance(version, int) or version < 1:
+        if type(version) is not int or version < 1:
             raise AgError(
                 "Provider returned no usable catalog version; refusing unlocked deletion."
             )

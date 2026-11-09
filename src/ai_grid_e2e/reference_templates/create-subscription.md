@@ -39,7 +39,8 @@ Repeat --model as needed. Supply --token-limit/--window or explicit --unlimited.
 
 Add --groups-from-keycloak to discover group definitions from the organization's
 linked local realm. With -i, select from the complete dynamic list; otherwise supply
---group names to validate. --realm disambiguates local realms only for this lookup.
+--group names to validate. With -f, supply spec.groups in the document and keep
+--groups-from-keycloak as a separate execution option. --realm disambiguates local realms only for this lookup.
 Discovery failures stop creation. This option needs separate limited read credentials:
 AI_GRID_DIRECTORY_READ_TOKEN, a dedicated --token-env, or
 --client-id/--auth-realm/--client-secret-env. It never falls back to the general

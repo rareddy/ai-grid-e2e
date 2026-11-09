@@ -40,8 +40,9 @@ class ReceiptStore:
     """Private per-scope records of resources this utility created.
 
     Records are keyed by server ID and hold only the allowlisted string fields.
-    ``match`` names the fields that must still agree with the live resource for it
-    to count as owned; a missing record or a mismatch means unowned.
+    ``match`` names required fields that must agree with the live resource.
+    ``optional_match`` adds checks only when recorded, for metadata unavailable
+    until readback. Missing required fields or any mismatch mean unowned.
     """
 
     def __init__(
@@ -52,12 +53,16 @@ class ReceiptStore:
         label: str,
         fields: Sequence[str] = (),
         match: Sequence[str] = ("id",),
+        optional_match: Sequence[str] = (),
     ) -> None:
         digest = hashlib.sha256(json.dumps(list(scope)).encode()).hexdigest()
         self.path = directory / (digest + ".json")
         self.label = label
         self.fields = ("id", *fields)
         self.match = tuple(match)
+        self.optional_match = tuple(optional_match)
+        if not set(("id", *self.match, *self.optional_match)) <= set(self.fields):
+            raise ValueError("Receipt matching fields must be allowlisted.")
         self._records: dict[str, dict[str, str]] = {}
         self._load()
 
@@ -73,13 +78,16 @@ class ReceiptStore:
                 or record.get("id") != key
                 or set(record) - set(self.fields)
                 or any(not isinstance(value, str) for value in record.values())
+                or any(not record.get(field) for field in self.match)
             ):
                 raise AgError(f"Invalid {self.label} ownership inventory; no changes made.")
         self._records = records
 
     @property
     def records(self) -> Mapping[str, Mapping[str, str]]:
-        return MappingProxyType(self._records)
+        return MappingProxyType(
+            {key: MappingProxyType(value) for key, value in self._records.items()}
+        )
 
     @contextmanager
     def locked(self) -> Iterator["ReceiptStore"]:
@@ -93,19 +101,30 @@ class ReceiptStore:
         record = self._records.get(resource_id) if isinstance(resource_id, str) else None
         if record is None:
             return False
-        return all(resource.get(field) == record[field] for field in self.match if field in record)
+        return all(
+            field in record and resource.get(field) == record[field] for field in self.match
+        ) and all(
+            resource.get(field) == record[field] for field in self.optional_match if field in record
+        )
 
     def record(self, resource: Mapping[str, Any]) -> None:
         """Persist only allowlisted string metadata; never secrets or responses."""
         entry = {f: resource[f] for f in self.fields if isinstance(resource.get(f), str)}
         if not entry.get("id"):
             raise AgError(f"Cannot record {self.label} ownership without a server ID.")
-        self._records[entry["id"]] = entry
-        write_private(self.path, self._records)
+        # A later minimal recovery record must retain metadata learned by readback.
+        entry = {**self._records.get(entry["id"], {}), **entry}
+        if any(not entry.get(field) for field in self.match):
+            raise AgError(f"Cannot record {self.label} ownership without required matching fields.")
+        records = {**self._records, entry["id"]: entry}
+        write_private(self.path, records)
+        self._records = records
 
     def discard(self, resource_id: str) -> None:
-        if self._records.pop(resource_id, None) is not None:
-            write_private(self.path, self._records)
+        if resource_id in self._records:
+            records = {key: value for key, value in self._records.items() if key != resource_id}
+            write_private(self.path, records)
+            self._records = records
 
 
 class MarkerLocation(Protocol):
@@ -124,10 +143,15 @@ class Annotation:
     key: str
 
     def read(self, resource: Mapping[str, Any]) -> str | None:
-        value = resource.get("metadata", {}).get("annotations", {}).get(self.key)
+        metadata = resource.get("metadata")
+        annotations = metadata.get("annotations") if isinstance(metadata, Mapping) else None
+        value = annotations.get(self.key) if isinstance(annotations, Mapping) else None
         return value if isinstance(value, str) else None
 
     def write(self, resource: dict[str, Any], token: str) -> None:
+        metadata = resource.get("metadata", {})
+        if not isinstance(metadata, dict) or not isinstance(metadata.get("annotations", {}), dict):
+            raise AgError("Cannot stamp ownership into malformed metadata/annotations.")
         resource.setdefault("metadata", {}).setdefault("annotations", {})[self.key] = token
 
 
@@ -138,12 +162,15 @@ class Attribute:
     key: str
 
     def read(self, resource: Mapping[str, Any]) -> str | None:
-        value = resource.get("attributes", {}).get(self.key)
+        attributes = resource.get("attributes")
+        value = attributes.get(self.key) if isinstance(attributes, Mapping) else None
         if isinstance(value, list) and len(value) == 1 and isinstance(value[0], str):
             return value[0]
         return None
 
     def write(self, resource: dict[str, Any], token: str) -> None:
+        if not isinstance(resource.get("attributes", {}), dict):
+            raise AgError("Cannot stamp ownership into malformed attributes.")
         resource.setdefault("attributes", {})[self.key] = [token]
 
 

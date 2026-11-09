@@ -140,7 +140,7 @@ def plan_organization(
             raise AgError("CPA did not verify the selected organization UUID.")
     target = existing["id"] if existing else options.name
     name = existing.get("metadata", {}).get("name", "") if existing else options.name
-    if is_protected("organization", str(name)) or is_protected("organization", options.name):
+    if any(is_protected("organization", value) for value in (str(name), options.name, target)):
         raise AgError("System/shared and seeded organizations are protected.")
     if not removing and existing:
         verify_patch(desired, existing, "metadata.name,spec.domains,spec.identityProvider")

@@ -638,13 +638,26 @@ def remove_user(
 
 
 @dataclass(frozen=True)
+class UserPatchState:
+    """Preview snapshot of the directory objects needed to apply a user patch."""
+
+    path: str
+    current: dict[str, Any] = field(repr=False)
+    memberships: list[dict[str, Any]] = field(repr=False)
+    definitions: dict[str, dict[str, Any]] = field(repr=False)
+    role_path: str
+    existing_roles: list[dict[str, Any]] = field(repr=False)
+    definitions_roles: dict[str, dict[str, Any]] = field(repr=False)
+
+
+@dataclass(frozen=True)
 class UserPatchPlan:
     """Private directory snapshot; summaries omit user attributes and patch values."""
 
     base: str
     options: UserOptions
     patch: dict[str, Any] = field(repr=False)
-    state: dict[str, Any] = field(repr=False)
+    state: UserPatchState = field(repr=False)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -702,15 +715,15 @@ def plan_user_patch(kc: Keycloak, options: UserOptions, patch: Any) -> UserPatch
         options,
         patch,
         copy.deepcopy(
-            {
-                "path": path,
-                "current": current,
-                "memberships": memberships,
-                "definitions": definitions,
-                "role_path": role_path,
-                "existing_roles": existing_roles,
-                "definitions_roles": definitions_roles,
-            }
+            UserPatchState(
+                path=path,
+                current=current,
+                memberships=memberships,
+                definitions=definitions,
+                role_path=role_path,
+                existing_roles=existing_roles,
+                definitions_roles=definitions_roles,
+            )
         ),
     )
 
@@ -729,13 +742,13 @@ def apply_user_patch(kc: Keycloak, plan: UserPatchPlan) -> dict[str, Any]:
             "User or grants changed after preview; review a fresh preview before patching."
         )
     patch = fresh.patch
-    path = fresh.state["path"]
-    current = fresh.state["current"]
-    memberships = fresh.state["memberships"]
-    definitions = fresh.state["definitions"]
-    role_path = fresh.state["role_path"]
-    existing_roles = fresh.state["existing_roles"]
-    definitions_roles = fresh.state["definitions_roles"]
+    path = fresh.state.path
+    current = fresh.state.current
+    memberships = fresh.state.memberships
+    definitions = fresh.state.definitions
+    role_path = fresh.state.role_path
+    existing_roles = fresh.state.existing_roles
+    definitions_roles = fresh.state.definitions_roles
     if "enabled" in patch and current.get("enabled") != patch["enabled"]:
         kc.api(path, "PUT", {**current, "enabled": patch["enabled"]})
     if "groups" in patch:

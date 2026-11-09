@@ -572,6 +572,21 @@ def test_changed_owner_metadata_prevents_revocation(tmp_path, tenant):
     assert not any(call[0] == "DELETE" for call in state["calls"])
 
 
+def test_recovery_receipt_preserves_username_after_readback(tmp_path, tenant):
+    api, _ = tenant
+    inventory = key_receipts(api, tmp_path / "state")
+    recovery = {field: KEY[field] for field in ("id", "name", "subscription")}
+    inventory.record(recovery)
+    assert inventory.owned(KEY)
+    assert not inventory.owned({**KEY, "subscription": "other"})
+    assert not inventory.owned({"id": KEY["id"]})
+    inventory.record(KEY)
+    inventory.record(recovery)  # Smoke recovery must retain completed readback evidence.
+    reloaded = key_receipts(api, inventory.path.parent)
+    assert reloaded.owned(KEY)
+    assert not reloaded.owned({**KEY, "username": "bob"})
+
+
 def test_revocation_requires_positive_status_readback(tmp_path, tenant, monkeypatch):
     from ai_grid_e2e.api_keys import revoke
 

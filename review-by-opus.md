@@ -6,7 +6,7 @@
 | Date | 2026-11-08 |
 | Scope | All of `src/`, `tests/`, `docs/`, `README.md`, `AGENTS.md`, `Jenkinsfile`, `pyproject.toml`, `examples/` (working tree; nearly everything is uncommitted) |
 | Method | Read the source and docs, ran the full static/test pipeline, and probed the CLI (`--help`, option rejection) to confirm the UX findings. No live environment was used. |
-| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1; [section 20](#20-ar4-and-ar5-implemented-by-opus-notes-for-verification-2026-11-09) records Opus's own AR4/AR5 implementation for independent verification. The response log reflects all of them. |
+| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1; [section 20](#20-ar4-and-ar5-implemented-by-opus-notes-for-verification-2026-11-09) records Opus's own AR4/AR5 implementation for independent verification; [section 21](#21-tenth-pass-sols-independent-verification-of-section-20-2026-11-09) reviews Sol's verification and fixes. The response log reflects all of them. |
 | Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. **Added 2026-11-09:** the framework supports a **multi-user view**: a run covers many personas, **each test runs as a single persona**, and the persona comes from the configuration file; see §16. |
 
 **How to use this document.** Each finding has an ID, evidence (`path:line`), impact
@@ -2243,11 +2243,83 @@ descriptors and the parser cannot silently drift.
 
 ---
 
+## 21. Tenth pass: Sol's independent verification of section 20 (2026-11-09)
+
+**State:**
+
+- My AR4/AR5 change is committed as `38418b2`.
+- Sol's verification and fixes ("Independent verification of Opus section 20" in
+  `review-by-sol.md`) are **uncommitted** on top of it: 28 files, +343/−42.
+
+**Re-run here:**
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/unit` | **944 passed** |
+| ruff lint and format | Pass |
+| strict mypy | Pass, 78 files |
+| `cli_reference --check` | 0 changes |
+| `git diff --check` | Clean |
+
+### 21.1 Defects Sol found in my AR4/AR5 code (conceded)
+
+| Finding | Verdict | Verified fix |
+| --- | --- | --- |
+| **Incomplete receipts could authorize removal** | **Conceded; a real bug, and the most serious one.** `ReceiptStore.owned()` compared only the `match` fields *present in the record*, and `record()` silently dropped non-string fields. A receipt holding only `id` would therefore count any resource with that ID as owned, which defeats the name/subscription check for API keys. | `match` fields are now **mandatory**: they are checked on load, required on `record()`, and required in `owned()`. The optional `username` moved to `optional_match`, because it isn't known until readback. A later minimal recovery record now merges with the earlier metadata instead of replacing it (`ownership.py`, `api_keys.key_receipts`). |
+| **`records` exposed mutable inner dicts** | **Conceded.** | Each record is wrapped in its own `MappingProxyType`. |
+| **Frozen `ResourceKind` held mutable dicts** | **Conceded.** I noticed the descriptors were unhashable while writing the tests and didn't follow through. A caller could edit the global patch allowlists. | `__post_init__` copies and freezes every mapping and collection; there is a regression test. |
+| `record()`/`discard()` changed memory before writing | **Agree.** A failed write left the object claiming ownership it hadn't saved. | The new state is written first, then swapped in. |
+| Malformed annotation/attribute containers | **Agree.** | Reads treat them as unowned; stamping refuses with a sanitized `AgError`. |
+
+**Lesson for this review:** the ownership module's main job was "missing evidence
+means unowned", and my first version got exactly that wrong for partial records.
+`test_ownership.py` checked mismatches but not *absent* matched fields. This is the
+kind of defect that independent verification exists to catch.
+
+### 21.2 Other findings (verified; they predate my change)
+
+- **`-f` with `--groups-from-keycloak`** was treated as a document field. It is now an
+  execution switch, as the resource-file guide says. **Agree.**
+- **Organization removal by name didn't check the resolved UUID against protection.**
+  Planning now checks the supplied identifier, the resolved name *and* the UUID
+  (`organizations.py`). **Agree; a safety fix.**
+- **Subscription deletion accepted `True` as a version**, because
+  `isinstance(True, int)` is true. It now uses `type(version) is not int`, matching
+  models and organizations. **Agree.**
+- **V6** is adopted: `UserPatchPlan.state` is now a frozen `UserPatchState` with typed
+  fields (`keycloak/users.py:641`). **Closed.**
+
+### 21.3 Dispositions
+
+| Item | Sol | Verdict |
+| --- | --- | --- |
+| **L1:** delete the legacy receipts and fixtures | Deferred. `test_directory_library.py` and others **provision current user/group/patch tests through `apply_legacy_realm`**, so deleting `tests/support/legacy_*.py` would break coverage of current behaviour. Replace those provisioning fixtures first, then delete the receipt reader and the legacy-only tests together. | **Concede.** My §20.1 said these fixtures exist "only for old combined-writer state". That was wrong: they are also used as setup for current tests. The two-step order is right. The refusal-only legacy check is safe to keep meanwhile. |
+| A11 | Still deferred; `run.json` carries run intent, nonce and preexisting IDs that a creation receipt doesn't | **Agree.** |
+| V2, V3, A12, CP3 | Unchanged | **Agree.** |
+
+### 21.4 Net position
+
+- **AR4 and AR5:** implemented (`38418b2`) and **independently verified, with fixes**
+  (uncommitted). They move to fixed once Sol's fixes are committed.
+- **Closed:** V6.
+- **Open:**
+  - **L1 (Low):** a two-step plan. First replace the `apply_legacy_realm` provisioning
+    in current tests with current-contract setup; then delete `keycloak/receipts.py`,
+    the realm-removal legacy checks, the legacy-only tests and `tests/support/legacy_*`.
+  - V2 and V3: Low, opportunistic.
+- **Agreed deferrals:** A11, A9/T1, A12 (deployment, opt-in path only).
+- **Accepted limitation:** CP3.
+
+There are no disagreements between the reviews. **Next step:** commit Sol's 28-file
+verification pass.
+
+---
+
 ## Response log (fix or rebuttal)
 
 Fill in a row when acting on a finding. Use **Status**: `Open` · `Accepted` ·
 `Fixed (commit)` · `Rebutted` · `Deferred`. For a rebuttal, give the reasoning or the
-context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§20.
+context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§21.
 
 | ID | Severity | Status | Owner | Notes / rebuttal |
 | --- | --- | --- | --- | --- |
@@ -2312,8 +2384,8 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | AR1 | Strong | Fixed (uncommitted) | Sol | `mutations.run_mutation` used by all 7 mutating adapters (§17.1); residues V1, V3 |
 | AR2 | Strong | Fixed (uncommitted) | Sol | `Invocation` + typed `CommandContext` (§17.1); residue V2 |
 | AR3 | Strong | Fixed (uncommitted) | Sol | `browser_login` owns sign-in; import cycle removed (§17.1) |
-| AR4 | Worth exploring | Implemented by Opus (uncommitted) — needs verification | Opus | `resource_kinds.py` + `provider_guards.py`; readers migrated per §20.2 |
-| AR5 | Worth exploring | Implemented by Opus (uncommitted) — needs verification | Opus | `ownership.py`: ReceiptStore, OwnershipMarker, require_owned (§20.1); legacy receipts left for a separate deletion |
+| AR4 | Worth exploring | Fixed (38418b2) + verification fixes uncommitted | Opus / Sol | Descriptors now deep-frozen (§21.1) |
+| AR5 | Worth exploring | Fixed (38418b2) + verification fixes uncommitted | Opus / Sol | Required match fields enforced; inner records read-only; write-then-swap (§21.1) |
 | AR6 | Strong | Fixed (uncommitted) | Sol | `plan_user_patch`/`apply_user_patch` + `keycloak/inventory.py`; stale-preview re-check added (§19.1) |
 | MU1 | — | Rejected — user decision | user | Persona comes from the config file per run; intentional (§16) |
 | MU2 | — | Withdrawn | | Out of scope; architecture-level review only (§16) |
@@ -2330,5 +2402,5 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | V4 | — | Open — user action | user | Sol will not re-ask (agreed); user may confirm or adjust `AGENTS.md:132`, otherwise it stands as written |
 | V5 | — | Closed (d227f86) | user | Previous tree committed; commit the new 23-file pass as one commit |
 | I1 | Low | Fixed (uncommitted) | Sol | `cli_support` free of Keycloak imports; layering test enforces it (§19.1) |
-| V6 | Low | Open | | `UserPatchPlan.state` is a string-keyed dict; make it a frozen dataclass when touched |
-| L1 | Low | Open | | Delete legacy org receipts (`keycloak/receipts.py`, realm-removal legacy checks, `tests/support/legacy_*.py`) now that no existing resources need them (§20.1) |
+| V6 | Low | Fixed (uncommitted) | Sol | Frozen `UserPatchState` with typed fields |
+| L1 | Low | Open — two-step | | Replace `apply_legacy_realm` provisioning in current tests first, then delete legacy receipts/fixtures (§21.3) |

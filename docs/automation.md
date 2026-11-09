@@ -132,7 +132,7 @@ also includes direct groups and broker client roles. Attributes and credentials
 are excluded from those results.
 
 `plan_user_patch` validates without writes or prompts and captures a private copy
-of the input and directory state. `apply_user_patch` rechecks the deployment,
+of the input and directory state in a typed `UserPatchState`. `apply_user_patch` rechecks the deployment,
 protections, user, relevant memberships/roles and definitions before applying diffs.
 A stale preview is refused. Summaries expose field names without patch values or
 private user attributes. Omitted fields and unrelated broker roles are preserved;

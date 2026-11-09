@@ -134,6 +134,9 @@ and replay references. A post-response audit failure preserves the one-time secr
 and ownership receipt before stopping; no creation retry or readback follows it.
 Ownership files use strict private regular-file reads and validated records;
 symlinks and corrupt inventories stop the operation rather than resetting ownership.
+Removal requires matching server ID, name and subscription. Username must also
+match when recorded by readback. A partial-create recovery receipt may omit
+username; later recovery bookkeeping preserves a username already recorded.
 Replay requires authentication again and omits destructive confirmation.
 
 Sign-in and session reuse follow [tenant authentication](tenant-authentication.md). API-key ownership and mutation behavior remain separate from login.

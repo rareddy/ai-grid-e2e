@@ -9,7 +9,7 @@ from ai_grid_e2e.cli import parser
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.patching import prepare
 from ai_grid_e2e.provider_resources import plan_patch
-from ai_grid_e2e.resource_kinds import KINDS, by_kind, by_name, by_service
+from ai_grid_e2e.resource_kinds import KINDS, ResourceKind, by_kind, by_name, by_service
 
 
 def commands(verb):
@@ -39,6 +39,24 @@ def test_lookups_cover_each_kind_once():
     assert all(by_service(kind.service) is kind for kind in KINDS if kind.service)
     with pytest.raises(AgError):
         by_service("Unknown")
+
+
+def test_descriptor_policy_cannot_be_modified_through_mappings_or_original_inputs():
+    fields = {"metadata": {"name"}}
+    requires = {"create": ["metadata.name"]}
+    spec = {"domains": "domain"}
+    kind = ResourceKind(
+        "Example", "example", "examples", patchable=fields, requires=requires, spec=spec
+    )
+    fields["metadata"].add("version")
+    requires["create"].clear()
+    spec["unsafe"] = "apply"
+    assert kind.patchable["metadata"] == frozenset({"name"})
+    assert kind.required("create") == ("metadata.name",)
+    assert dict(kind.spec) == {"domains": "domain"}
+    for mapping in (kind.spec, kind.requires, kind.empty_lists, kind.patchable):
+        with pytest.raises(TypeError):
+            mapping["unsafe"] = "value"
 
 
 def test_patchable_kinds_have_a_provider_service():

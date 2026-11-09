@@ -185,6 +185,7 @@ def document_arguments(root: argparse.ArgumentParser, argv: list[str]) -> list[s
             "patch_file",
             "type",
             "access",
+            "groups_from_keycloak",
         }
         and not a.dest.startswith("confirm_")
     }

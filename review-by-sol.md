@@ -782,3 +782,80 @@ permissions and real API/UI acceptance remain external validation prerequisites.
   83 files. Both live smoke tests skipped without `--run-live`.
 - No live backend, real browser sign-in, proxy or directory-reader permission test was run.
   These results establish support-code behavior only.
+
+## Independent verification of Opus section 20 (2026-11-09)
+
+Reviewed `git diff 2e31649...38418b2` (31 files), Opus sections 19–20, the
+current repository rules and the relevant plan prerequisites (CPA-GIT-11,
+CPA-GIT-13, TA-01 and T-UI-03 with their published Jira mappings). Opus's changes
+are committed in `38418b2`; section 20's original uncommitted description is now
+historical. This response's fixes remain in the working tree.
+
+### Standards
+
+The independent standards review found two ownership-boundary issues and one
+policy-encapsulation concern. All are fixed:
+
+| Finding | Evidence and correction |
+| --- | --- |
+| Incomplete receipts could authorize removal | `owned()` skipped declared fields absent from the receipt. Loading and recording now require every mandatory matching field; ownership also explicitly checks their presence. API keys require ID, name and subscription. |
+| Read-only receipts exposed mutable inner records | The outer proxy still permitted edits to each stored dictionary. Each returned record now has its own read-only proxy. |
+| Frozen descriptors exposed mutable policy dictionaries (judgment) | A caller could change global patch allowlists and required-field rules. `ResourceKind` now copies and freezes mappings and their collections at construction, including inputs supplied by library callers. |
+
+Standards: two documented-rule findings, worst incomplete ownership evidence;
+one heuristic finding, mutable resource policy. No API-boundary regression found.
+
+### Spec
+
+The independent behavior review confirmed that the receipt matching violated
+section 20.1's requirement that matching fields agree, and that descriptor mappings
+did not fulfill section 20.2's frozen-policy intent. Those fixes are described above.
+It also found two existing gaps along the changed paths:
+
+| Finding | Correction |
+| --- | --- |
+| `-f --groups-from-keycloak` contradicted the resource-file guide | Classified directory discovery as an execution switch, separate from document fields. Regression coverage verifies explicit discovery with manifest groups and no discovery when omitted. |
+| Organization removal by name bypassed protection of its UUID | Lifecycle planning now checks the resolved UUID as well as the supplied identifier and resolved name. Both ordinary and unmanaged-removal paths refuse a protected UUID before writes. |
+
+Spec: four findings, worst incomplete ownership evidence. The manifest and
+organization issues predate Opus's refactor; fixing them restores documented
+behavior without expanding the supported API boundary.
+
+### Additional fixes and review dispositions
+
+| Item | Disposition and rationale |
+| --- | --- |
+| Partial-create API-key recovery | Preserved deliberately. Username is unavailable immediately after POST, so it is an explicit optional matching field, checked whenever recorded. ID/name/subscription remain mandatory. A later minimal smoke-recovery record merges with existing allowlisted metadata instead of discarding the recorded username. Existing post-response audit-failure tests still exercise secret/receipt preservation before any readback or retry. |
+| Local receipt write failures | `record()` and `discard()` construct the next inventory and persist it before replacing in-memory evidence. Failed persistence no longer leaves the live object claiming ownership that was not saved, or forgetting a receipt still on disk. |
+| Malformed marker containers | Annotation/attribute reads treat malformed containers as unowned. Stamping refuses them with sanitized `AgError` messages and preserves the input. This prevents uncaught attribute errors without silently overwriting server fields. |
+| Subscription deletion version | Python booleans passed `isinstance(version, int)`. Removal now requires an actual positive integer, consistent with organization/model deletion; invalid versions are refused before DELETE even with unmanaged permission. |
+| V6 | Adopted. `UserPatchPlan.state` is a frozen `UserPatchState` with typed fields. Deep-copy snapshots, stale-preview equality checks, and private representations are preserved. This does not claim deep immutability of raw directory JSON or atomic Keycloak updates. |
+| L1 | Deferred, not a required migration. The user's no-existing-resources decision removes any need to migrate old marker/receipt formats, but does not make the test fixture dependency disappear. Current `test_directory_library.py` provisions its current user/group/patch tests through `apply_legacy_realm`; the same fixture machinery supports realm and identity-contract checks. Deleting `tests/support/legacy_*.py` wholesale would discard or break current behavior coverage. Replace those provisioning fixtures with current-contract setup first, then delete the obsolete receipt reader and its conservative realm-dependency checks together with tests that are truly legacy-only. Retaining a refusal-only dependency check is safe meanwhile; it neither writes legacy state nor grants deletion authority. No legacy production writer or compatibility migration has been introduced. |
+| A11 | Remains deferred. A shared creation receipt does not replace the scenario-specific run intent, nonce, preexisting IDs or failure evidence in `run.json`. |
+| V2 / V3 | Retain the previously agreed opportunistic fallthrough migration and mutation-runner watch. This review found no new correctness defect requiring those redesigns. |
+| A12 / CP3 | Retain explicit limited-directory-reader prerequisites and the documented Keycloak-only realm-dependency limitation. Offline verification does not establish real permissions or reconciliation safety. |
+
+Verified each section 20 adoption: API-key and organization receipt factories and
+locking; model/subscription annotations; group/user attributes and creation
+readback; realm inventory refusal; document fields/verbs/required fields; provider
+catalog exact-name lookup; provider patch allowlists, separate-field rules,
+protected/invalid renames, placement guards and cluster guards; parser resource
+defaults and audit/replay behavior. The specialized realm inventory remains
+separate as intended. No rollback, automatic mutation retry, direct product-store
+write, additional IdP adapter or live mutation was added.
+
+Updated the architecture, automation, API-key and organization guides, and the
+reviewed templates/generated references for subscription creation and key,
+organization and subscription removal.
+
+### Validation of section 20 verification
+
+- Full offline unit suite: **944 passed**, **88% coverage**, in 64.12 seconds.
+  JUnit and coverage XML were written to the ignored reports directory.
+- Ruff lint and repository formatting checks passed (**263 files**); strict mypy
+  passed (**78 source files**).
+- Generated CLI-reference freshness, its local-link/example regression checks,
+  and `git diff --check` passed.
+- Both deployed smoke tests skipped without `--run-live`. No live login, product
+  mutation, real proxy test or directory-reader permission check was performed.
+  These results verify support code, not deployed customer-scenario acceptance.

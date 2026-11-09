@@ -372,10 +372,11 @@ def test_html_404_is_not_mistaken_for_missing_subscription():
         assert failure.value.status_code == 404
 
 
-def test_removal_requires_usable_version_even_when_unmanaged(catalog):
+@pytest.mark.parametrize("version", [None, True, False, 0, -1, "1"])
+def test_removal_requires_usable_version_even_when_unmanaged(catalog, version):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    backend.subscriptions["qe-standard"]["metadata"].pop("version")
+    backend.subscriptions["qe-standard"]["metadata"]["version"] = version
     backend.writes.clear()
     with pytest.raises(KeycloakError, match="unlocked deletion"):
         remove_subscription(provider, options(), allow_unmanaged=True)

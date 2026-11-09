@@ -130,10 +130,17 @@ attribute for users and groups. `require_owned` is the single `--allow-unmanaged
 policy for removals. Realm inventories keep their own record because they also
 distinguish created from reused realms.
 
+Receipts require their declared matching fields; incomplete inventories fail
+closed. API-key receipts require ID, name and subscription. Username is checked
+when readback has supplied it; a recovery receipt saved immediately after creation
+may omit it. Later minimal records preserve that readback evidence. Receipt views
+are read-only, and a failed file write leaves the in-memory evidence unchanged.
+
 Per-kind rules live in `resource_kinds.py`. The `-f` loader, provider patch planning
 and provider catalog reads take document fields, required fields, the provider
 service, patchable fields, protected names, name rules and provider-backed patch
 guards from one `ResourceKind` descriptor. Adding a kind means adding a descriptor
-and its CLI command; a test checks each descriptor against the parser.
+and its CLI command; a test checks each descriptor against the parser. Descriptor
+mappings and their field collections are immutable copies, including patch allowlists.
 Connection factories, HTTP configuration and Python examples are documented in
 [automation](automation.md).

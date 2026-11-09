@@ -72,7 +72,7 @@ def test_direct_patch_replaces_grants_preserves_unrelated_fields_and_is_idempote
         "status": "preview",
     }
     assert not server.writes
-    assert "never-render" not in repr(plan) + json.dumps(plan.summary())
+    assert "never-render" not in repr(plan) + repr(plan.state) + json.dumps(plan.summary())
     patch["groups"].append("research")  # The library retained its own input snapshot.
     assert apply_user_patch(kc, plan)["status"] == "saved"
     assert server.data[path] == {**before, "enabled": False}

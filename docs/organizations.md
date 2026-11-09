@@ -106,6 +106,8 @@ version, rechecks dependencies and verifies absence afterward. `--allow-unmanage
 permits a reviewed organization without a receipt; it does not bypass other guards.
 Shared/system and seeded organizations are protected. No automatic mutation retry
 or rollback is attempted.
+Configured protections check both the resolved UUID and name, including when the
+command selects an organization by its name.
 
 Receipts are private non-secret files under gitignored `.state/organizations/`,
 scoped to the provider endpoint and server-assigned UUID. Keep that state for

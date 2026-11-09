@@ -8,6 +8,7 @@ service, patchable fields, protected names and provider-backed patch guards.
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any
 
 from ai_grid_e2e.errors import AgError, ValidationError
@@ -59,6 +60,23 @@ class ResourceKind:
     """Validates a resulting ``metadata.name``."""
     guard: PatchGuard | None = None
     """Provider-backed patch check; returns whether the update is disruptive."""
+
+    def __post_init__(self) -> None:
+        # These are shared policy descriptors: freezing the dataclass alone leaves
+        # caller-supplied dictionaries (and their collections) mutable.
+        for name in ("spec", "empty_lists"):
+            object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
+        object.__setattr__(
+            self, "requires", MappingProxyType({k: tuple(v) for k, v in self.requires.items()})
+        )
+        object.__setattr__(
+            self,
+            "patchable",
+            MappingProxyType({k: frozenset(v) for k, v in self.patchable.items()}),
+        )
+        object.__setattr__(self, "verbs", frozenset(self.verbs))
+        object.__setattr__(self, "metadata", frozenset(self.metadata))
+        object.__setattr__(self, "separate", tuple(frozenset(v) for v in self.separate))
 
     def required(self, verb: str) -> tuple[str, ...]:
         return (*self.requires.get("*", ()), *self.requires.get(verb, ()))
