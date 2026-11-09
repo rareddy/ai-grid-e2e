@@ -105,6 +105,42 @@ select an explicit host. The directory factory returns its client and persistenc
 warnings together; the warnings are part of its result.
 These interfaces do not expand the permitted Keycloak utility boundary.
 
+## Directory inventory and user patches from Python
+
+The reference-IdP library exposes the same operations used by the CLI:
+
+```python
+from ai_grid_e2e.keycloak.inventory import get_user, list_groups
+from ai_grid_e2e.keycloak.users import UserOptions, apply_user_patch, plan_user_patch
+
+with open_directory(environment, DirectoryOverrides()) as (directory, warnings):
+    groups = list_groups(directory, "acme-corp")
+    bob = get_user(directory, "acme-corp", "bob")
+    plan = plan_user_patch(
+        directory,
+        UserOptions("acme-corp", "bob"),
+        {"groups": ["research"], "roles": ["users"]},
+    )
+    preview = plan.summary()
+    result = apply_user_patch(directory, plan)
+```
+
+Inventory functions `list_realms`/`get_realm`, `list_users`/`get_user` and
+`list_groups`/`get_group` live in `keycloak.inventory`. Exact reads fail for missing
+or ambiguous targets. Lists return projected directory fields; an exact user read
+also includes direct groups and broker client roles. Attributes and credentials
+are excluded from those results.
+
+`plan_user_patch` validates without writes or prompts and captures a private copy
+of the input and directory state. `apply_user_patch` rechecks the deployment,
+protections, user, relevant memberships/roles and definitions before applying diffs.
+A stale preview is refused. Summaries expose field names without patch values or
+private user attributes. Omitted fields and unrelated broker roles are preserved;
+empty arrays clear the selected direct grants. Readback verifies affected fields.
+Keycloak has no atomic multi-resource lock: concurrent changes during writes or a
+later request failure can leave a partial update. Mutations are not retried or
+rolled back automatically. These helpers perform no CLI confirmation or replay.
+
 ## Tenant environment resolution
 
 ```python

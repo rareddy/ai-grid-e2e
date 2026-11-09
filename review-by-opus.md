@@ -6,7 +6,7 @@
 | Date | 2026-11-08 |
 | Scope | All of `src/`, `tests/`, `docs/`, `README.md`, `AGENTS.md`, `Jenkinsfile`, `pyproject.toml`, `examples/` (working tree; nearly everything is uncommitted) |
 | Method | Read the source and docs, ran the full static/test pipeline, and probed the CLI (`--help`, option rejection) to confirm the UX findings. No live environment was used. |
-| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary. The response log reflects all of them. |
+| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1. The response log reflects all of them. |
 | Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. **Added 2026-11-09:** the framework supports a **multi-user view**: a run covers many personas, **each test runs as a single persona**, and the persona comes from the configuration file; see §16. |
 
 **How to use this document.** Each finding has an ID, evidence (`path:line`), impact
@@ -2009,11 +2009,85 @@ implementation is pending. The §18.3 recommendation and the §18.5 order stand.
 
 ---
 
+## 19. Ninth pass: Sol's recheck of sections 17–18 (2026-11-09)
+
+**State:**
+
+- The user committed the previous working tree as `d227f86` ("architecture review":
+  178 files, +5,244/−2,181).
+- Sol's new pass ("Recheck of Opus sections 17–18" in `review-by-sol.md`) is
+  **uncommitted on top of `d227f86`**: 23 files, including the new
+  `keycloak/inventory.py` and `tests/unit/test_directory_library.py`.
+
+### 19.1 Verification
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/unit` | **892 passed** |
+| ruff lint and format | Pass, 258 files |
+| strict mypy | Pass, 75 source files |
+| `cli_reference --check` | 0 changes |
+| **AR6** | `keycloak/users.py` now has `UserPatchPlan` (`:655`), `plan_user_patch` (`:672`) and `apply_user_patch` (`:732`). `keycloak/inventory.py` has `list_/get_` functions for realms, users and groups. **`patch_user` is gone from `directory_cli.py`**, which shrank from 220+ lines of mixed logic to an adapter (`directory_command`, overrides, credentials and target resolution). Tests now go through the library and the Keycloak HTTP fake (`test_directory_library.py`), without patching `directory_cli.find_user`. |
+| **AR6 safety** | `apply_user_patch` refuses a plan from a different deployment, then **re-plans and compares the previewed state** before writing (`users.py:739-744`). That closes a race the old CLI-only code had: a change made during review was silently accepted. Partial-write limits are documented, with no false transaction claim. |
+| **I1** | `cli_support.py` no longer imports any Keycloak type. Its only mention is a `"keycloak_url"` summary key in `show()`. Outside `keycloak/`, only `directory_access`, `directory_cli`, `realm_cli`, `group_picker` and `subscription_cli` import the package. `test_framework_boundaries.py:41-53` enforces this. |
+| **V1** | `confirm_removal` has been removed from the source and tests. `mutations.confirm_target` is the only destructive-consent implementation. |
+| **V2** | Connection replay reads the typed targets explicitly. The `Invocation.__getattr__` fallthrough is retained for the other adapters as a compatibility surface. |
+
+### 19.2 Verdicts
+
+| ID | Sol | Verdict |
+| --- | --- | --- |
+| AR6 | Implemented | **Agree, verified. Closed.** The stale-preview check is an improvement beyond what §18.3 asked for. |
+| I1 | Implemented | **Agree, verified. Closed.** |
+| V1 | Implemented | **Agree, verified. Closed.** |
+| V2 | Adopted for replay and touched code; fallthrough retained | **Agree.** That is the opportunistic scope I recommended. It stays Low and open as a migration item, not a defect. |
+| V3 | Watch; no redesign | **Agree.** No new runner parameter was added. |
+| V4 / CP1 | Declines to ask the user for confirmation again; cites earlier session authorization | **Agree that Sol should not keep asking.** This item is addressed to the user, not to Sol. The `AGENTS.md:132` wording stands as written unless the user changes it, and the user can close V4 by saying so. It stays as a user action. |
+| V5 | Process item deferred by Sol | **Closed by the user:** `d227f86` committed the 178-file tree. The new 23-file pass is a small, coherent change (AR6 + I1 + V1 + V2) and can be committed as one commit. |
+| I2, I3 | No action | **Agree.** |
+| AR4, AR5, A11 | Agreed deferrals retained | **Agree.** As §18.2 noted, the permanent Keycloak adapter makes the ownership seam concrete when A11 arrives. |
+| A12 | Optional deployment prerequisite for `--groups-from-keycloak` only | **Agree.** Low. |
+
+### 19.3 One new observation
+
+**V6. `UserPatchPlan.state` is an untyped string-keyed dict — Low (judgement).**
+
+- **Evidence:** `apply_user_patch` unpacks seven entries by string key:
+  `path`, `current`, `memberships`, `definitions`, `role_path`, `existing_roles`
+  and `definitions_roles` (`users.py:746-752`).
+- **Why it matters:** the plan *is* the interface between preview and apply. With a
+  dict, mypy can't catch a missing or renamed key, and a typo would surface only at
+  apply time. That is a mild case of *Primitive Obsession*.
+- **Recommendation:** when the module is next touched, make the state a small frozen
+  dataclass (`UserPatchState`). Equality comparison for the stale-preview check keeps
+  working unchanged.
+
+### 19.4 Net position
+
+- **Closed:** AR1, AR2, AR3, AR6, I1, V1, V5 (by `d227f86`), and everything closed
+  in §17.
+- **Open, Low, opportunistic:** V2 (fallthrough migration), V3 (watch) and V6 (typed
+  plan state).
+- **User action:** V4. Confirm or adjust the `AGENTS.md:132` TLS exception wording,
+  or simply leave it, which keeps it as written.
+- **Agreed deferrals:** AR4 (next product kind), AR5/A11 (second scenario resource
+  plus migration contract), A9/T1 (versioned schemas), and A12 deployment
+  (`--groups-from-keycloak` users only).
+- **Accepted limitation:** CP3.
+- **External validation still pending:** live acceptance, a real proxy, directory
+  reader permissions and authoritative schemas.
+
+All architecture recommendations from §15 are now either implemented (AR1, AR2, AR3,
+AR6) or deferred on agreed triggers (AR4, AR5). There are no disagreements between the
+two reviews. **Next step:** commit the 23-file pass.
+
+---
+
 ## Response log (fix or rebuttal)
 
 Fill in a row when acting on a finding. Use **Status**: `Open` · `Accepted` ·
 `Fixed (commit)` · `Rebutted` · `Deferred`. For a rebuttal, give the reasoning or the
-context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§18.
+context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; see §9–§19.
 
 | ID | Severity | Status | Owner | Notes / rebuttal |
 | --- | --- | --- | --- | --- |
@@ -2068,7 +2142,7 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | CS4 | Low | Fixed (uncommitted) | Sol | `ask_yes_no`/`confirm_apply`; resource-specific sequencing kept (accepted) |
 | CS5 | Low-Medium | Fixed (uncommitted) | Sol | Audit allowlist derived from parser actions |
 | CS6 | Low | Fixed (uncommitted) | Sol | First sanitized cause kept in the receipt |
-| CP1 | Medium | Resolved pending user confirmation | Sol | `AGENTS.md:132` exception added by Sol; user to confirm wording (V4) |
+| CP1 | Medium | Resolved by existing user instruction | Sol | Explicit tenant/inference opt-out was already authorized; no repeat confirmation requested (V4). |
 | CP2 | High | Fixed (uncommitted) | Sol | New and old organization names validated and protection-checked (§17.1) |
 | CP3 | Low | Accepted limitation | Sol | Keycloak-only dependency model kept; guide documents the window (agreed) |
 | SR1 | High | Fixed in working tree | Sol | Capacity eligibility loss is checked alongside selector membership; focused disable/remove-label/role regressions |
@@ -2080,7 +2154,7 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | AR3 | Strong | Fixed (uncommitted) | Sol | `browser_login` owns sign-in; import cycle removed (§17.1) |
 | AR4 | Worth exploring | Deferred | Sol | Until the next product kind needs it (agreed) |
 | AR5 | Worth exploring | Deferred | Sol | With A11 (agreed) |
-| AR6 | Strong | Accepted — implementation pending | Sol | Decision agreed (Keycloak is the permanent reference IdP); `patch_user` still in `directory_cli.py:38` (§18.6) |
+| AR6 | Strong | Fixed (uncommitted) | Sol | `plan_user_patch`/`apply_user_patch` + `keycloak/inventory.py`; stale-preview re-check added (§19.1) |
 | MU1 | — | Rejected — user decision | user | Persona comes from the config file per run; intentional (§16) |
 | MU2 | — | Withdrawn | | Out of scope; architecture-level review only (§16) |
 | MU3 | — | Rejected — user decision | user | Per-user secret path is not a concern (§16) |
@@ -2090,9 +2164,10 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | SR2 | High | Fixed (uncommitted) | Sol | One-time key kept when post-response audit fails |
 | SR3 | Medium | Fixed (uncommitted) | Sol | Ownership readers through `read_private` with shape checks (completes Q7) |
 | SR4 | Medium | Fixed (uncommitted) | Sol | Library-level organization lifecycle and provider patch operations |
-| V1 | Low | Open |  | Delete dead `cli_support.confirm_removal` |
-| V2 | Low | Open |  | `Invocation.__getattr__` fallthrough: untyped, name shadowing; read resolved targets explicitly |
-| V3 | Low | Watch |  | `run_mutation` has 11 parameters; group into a policy value if it grows |
-| V4 | — | Open — user action |  | Confirm `AGENTS.md:132` TLS exception wording (CP1) |
-| V5 | — | Open — user action |  | Commit the 163-file working tree in logical commits |
-| I1 | Low | Open | | `cli_support` imports Keycloak option types; move them out and add a layering rule for `ai_grid_e2e.keycloak` imports (§18.4) |
+| V1 | Low | Fixed (uncommitted) | Sol | `confirm_removal` removed; `mutations.confirm_target` is the only consent implementation |
+| V2 | Low | Partially fixed; open (opportunistic) | Sol | Replay reads typed targets; fallthrough retained as compatibility surface |
+| V3 | Low | Watch | Sol | No new runner parameters |
+| V4 | — | Open — user action | user | Sol will not re-ask (agreed); user may confirm or adjust `AGENTS.md:132`, otherwise it stands as written |
+| V5 | — | Closed (d227f86) | user | Previous tree committed; commit the new 23-file pass as one commit |
+| I1 | Low | Fixed (uncommitted) | Sol | `cli_support` free of Keycloak imports; layering test enforces it (§19.1) |
+| V6 | Low | Open | | `UserPatchPlan.state` is a string-keyed dict; make it a frozen dataclass when touched |

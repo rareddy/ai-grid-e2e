@@ -153,9 +153,49 @@ class Invocation(argparse.Namespace):
                 "browser",
             ),
         }[persona]
+        values = dict(self.options)
+        if self.state.environment is not None:
+            values["environment_context"] = self.state.environment.selected_context
+        if persona == "provider" and self.state.provider_target is not None:
+            provider = self.state.provider_target
+            values.update(
+                provider_context=provider.context,
+                provider_url=provider.url,
+                provider_namespace=provider.namespace,
+                provider_route=provider.route,
+                provider_ca_file=provider.ca_file,
+                provider_token_env=provider.token_env,
+            )
+        elif persona == "directory" and self.state.directory_target is not None:
+            directory = self.state.directory_target
+            values.update(
+                url=directory.url,
+                context=directory.context,
+                namespace=directory.namespace,
+                route=directory.route,
+                deployment=directory.deployment,
+                ca_file=directory.ca_file,
+                token_env=directory.token_env,
+                client_id=directory.client_id,
+                client_secret_env=directory.client_secret_env,
+                admin_user_env=directory.admin_user_env,
+                admin_password_env=directory.admin_password_env,
+                admin_secret=directory.admin_secret,
+                auth_realm=directory.auth_realm,
+            )
+        elif persona == "tenant" and self.state.tenant_target is not None:
+            tenant = self.state.tenant_target
+            values.update(
+                session=tenant["session"],
+                username=tenant.get("username"),
+                password_env=tenant.get("password_env"),
+                login_origin=tenant.get("login_origin"),
+                login_idp=tenant.get("login_idp"),
+                browser=tenant.get("browser"),
+            )
         result = []
         for name in ("environment", "environment_context", *names):
-            value = getattr(self, name, None)
+            value = values.get(name)
             if value is not None:
                 result += ["--" + name.replace("_", "-"), str(value)]
         if persona != "tenant" and self.state.original_kubeconfig:
@@ -165,7 +205,7 @@ class Invocation(argparse.Namespace):
             ]
         if persona == "tenant":
             for name in ("interactive", "headed", "insecure", "ephemeral"):
-                if getattr(self, name, False):
+                if values.get(name, False):
                     result += ["--" + name.replace("_", "-")]
         return result
 

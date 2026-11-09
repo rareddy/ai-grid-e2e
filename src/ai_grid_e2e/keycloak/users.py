@@ -649,3 +649,131 @@ def remove_user(
         if kc.api(path, optional=True) is not None:
             raise AgError("User remains after deletion; cleanup is incomplete.")
     return {"status": "removed", **plan.summary(), "actions": [], "completed_actions": plan.actions}
+
+
+@dataclass(frozen=True)
+class UserPatchPlan:
+    """Private directory snapshot; summaries omit user attributes and patch values."""
+
+    base: str
+    options: UserOptions
+    patch: dict[str, Any] = field(repr=False)
+    state: dict[str, Any] = field(repr=False)
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "realm": self.options.realm,
+            "user": self.options.username,
+            "fields": sorted(self.patch),
+            "status": "preview",
+        }
+
+
+def plan_user_patch(kc: Keycloak, options: UserOptions, patch: Any) -> UserPatchPlan:
+    """Validate and preview direct grants/state without writing or prompting."""
+    options.validate()
+    realm, name, shared_realm = options.realm, options.username, options.shared_realm
+    if is_protected("realm", realm, extra=(shared_realm,)):
+        raise AgError("Shared/administration realms are protected from user patches.")
+    if not isinstance(patch, dict) or not patch or set(patch) - {"enabled", "groups", "roles"}:
+        raise AgError("User patch supports enabled, groups and roles only.")
+    if "enabled" in patch and type(patch["enabled"]) is not bool:
+        raise AgError("enabled must be true or false.")
+    for key in ("groups", "roles"):
+        if key in patch and (
+            not isinstance(patch[key], list)
+            or any(not isinstance(v, str) for v in patch[key])
+            or len(set(patch[key])) != len(patch[key])
+        ):
+            raise AgError(f"{key} must be a list of distinct names.")
+    patch = copy.deepcopy(patch)
+    root = realm_path(realm)
+    user = find_user(kc, realm, name)
+    if not user:
+        raise AgError("User was not found in the selected realm.")
+    path = root + "/users/" + enc(user["id"])
+    current = kc.api(path)
+    memberships = kc.all(path + "/groups") if "groups" in patch else []
+    definitions = group_definitions(kc, realm) if "groups" in patch else {}
+    if any(g not in definitions for g in patch.get("groups", [])):
+        raise AgError("Unknown group path; list realm groups first.")
+    role_path = ""
+    existing_roles: list[dict[str, Any]] = []
+    definitions_roles: dict[str, dict[str, Any]] = {}
+    if "roles" in patch:
+        if set(patch["roles"]) - {"users", "admins"}:
+            raise AgError("Organization roles must be users or admins.")
+        brokers = kc.api(root + "/clients?clientId=saas-broker")
+        if len(brokers) != 1:
+            raise AgError("Expected one saas-broker client in the company realm.")
+        definitions_roles = client_roles(kc, root, brokers[0])
+        if any(r not in definitions_roles for r in patch["roles"]):
+            raise AgError("Broker role definition is missing.")
+        role_path = path + "/role-mappings/clients/" + enc(brokers[0]["id"])
+        existing_roles = kc.api(role_path)
+    return UserPatchPlan(
+        kc.base,
+        options,
+        patch,
+        copy.deepcopy(
+            {
+                "path": path,
+                "current": current,
+                "memberships": memberships,
+                "definitions": definitions,
+                "role_path": role_path,
+                "existing_roles": existing_roles,
+                "definitions_roles": definitions_roles,
+            }
+        ),
+    )
+
+
+def apply_user_patch(kc: Keycloak, plan: UserPatchPlan) -> dict[str, Any]:
+    """Recheck the preview, apply diffs once, and verify affected fields.
+
+    Keycloak has no atomic multi-resource version lock. A partial write can remain
+    after failure; this function neither retries mutations nor rolls them back.
+    """
+    if kc.base != plan.base:
+        raise AgError("User patch belongs to a different Keycloak deployment.")
+    fresh = plan_user_patch(kc, plan.options, plan.patch)
+    if fresh.state != plan.state:
+        raise AgError(
+            "User or grants changed after preview; review a fresh preview before patching."
+        )
+    patch = fresh.patch
+    path = fresh.state["path"]
+    current = fresh.state["current"]
+    memberships = fresh.state["memberships"]
+    definitions = fresh.state["definitions"]
+    role_path = fresh.state["role_path"]
+    existing_roles = fresh.state["existing_roles"]
+    definitions_roles = fresh.state["definitions_roles"]
+    if "enabled" in patch and current.get("enabled") != patch["enabled"]:
+        kc.api(path, "PUT", {**current, "enabled": patch["enabled"]})
+    if "groups" in patch:
+        desired = {definitions[g]["id"] for g in patch["groups"]}
+        old = {g["id"] for g in memberships}
+        for group_id in sorted(desired - old):
+            kc.api(path + "/groups/" + enc(group_id), "PUT")
+        for group_id in sorted(old - desired):
+            kc.api(path + "/groups/" + enc(group_id), "DELETE")
+        if {g["id"] for g in kc.all(path + "/groups")} != desired:
+            raise AgError("Group readback differs; inspect before retrying.")
+    if role_path:
+        old_roles = {r["name"]: r for r in existing_roles if r["name"] in ("users", "admins")}
+        desired_roles = set(patch["roles"])
+        removed = [v for k, v in old_roles.items() if k not in desired_roles]
+        added = [definitions_roles[r] for r in desired_roles - old_roles.keys()]
+        if removed:
+            kc.api(role_path, "DELETE", removed)
+        if added:
+            kc.api(role_path, "POST", added)
+        if {
+            r["name"] for r in kc.api(role_path) if r["name"] in ("users", "admins")
+        } != desired_roles:
+            raise AgError("Role readback differs; inspect before retrying.")
+    if "enabled" in patch and kc.api(path).get("enabled") != patch["enabled"]:
+        raise AgError("User enabled-state readback differs.")
+    return {**plan.summary(), "status": "saved", "note": "Existing tokens/keys may remain valid."}

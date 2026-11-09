@@ -249,3 +249,32 @@ def test_tenant_resolution_is_cached_for_one_immutable_invocation(monkeypatch, t
     first = tenant_auth.settings(args)
     assert tenant_auth.settings(args) is first
     resolver.assert_called_once()
+
+
+def test_replay_reads_resolved_targets_without_attribute_fallthrough(monkeypatch):
+    from ai_grid_e2e.command_context import Invocation
+    from ai_grid_e2e.directory_access import DirectoryTarget
+    from ai_grid_e2e.provider_access import ProviderTarget
+
+    selected = invocation(argparse.Namespace(context="original-host", url="https://original.test"))
+    selected.state.directory_target = DirectoryTarget(
+        context="directory-host", url="https://directory.test", namespace="directory"
+    )
+    selected.state.provider_target = ProviderTarget(
+        context="provider-host",
+        url="https://provider.test",
+        namespace="provider",
+        route="console",
+        token_env="PROVIDER_TOKEN",
+    )
+
+    def forbidden(self, name):
+        raise AssertionError("Replay must read typed targets explicitly: " + name)
+
+    monkeypatch.setattr(Invocation, "__getattr__", forbidden)
+    provider = selected.replay_flags("provider")
+    directory = selected.replay_flags("directory")
+    assert "provider-host" in provider and "directory-host" not in provider
+    assert "directory-host" in directory and "provider-host" not in directory
+    assert "original-host" not in directory
+    assert selected.options["context"] == "original-host"

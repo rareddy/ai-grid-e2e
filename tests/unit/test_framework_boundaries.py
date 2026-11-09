@@ -49,6 +49,18 @@ def test_library_and_command_imports_obey_layering():
             else:
                 continue
             for name in imports:
+                if name.startswith("ai_grid_e2e.keycloak") and not (
+                    "keycloak" in path.parts
+                    or path.stem
+                    in {
+                        "directory_access",
+                        "directory_cli",
+                        "realm_cli",
+                        "subscription_cli",
+                        "group_picker",
+                    }
+                ):
+                    violations.append(f"{path.name}:{node.lineno} imports reference IdP: {name}")
                 if library and (
                     name == "argparse"
                     or name.startswith("ai_grid_e2e.")

@@ -180,6 +180,14 @@ class UserServer(Server):
             key = path.removesuffix("/composite")
             if request.method == "GET":
                 return httpx.Response(200, json=self.data.get(key, []))
+            if request.method == "DELETE":
+                roles = json.loads(request.content)
+                self.writes.append(("DELETE", path, copy.deepcopy(roles)))
+                removed = {role["id"] for role in roles}
+                self.data[key] = [
+                    role for role in self.data.get(key, []) if role["id"] not in removed
+                ]
+                return httpx.Response(204)
             if request.method == "POST":
                 roles = json.loads(request.content)
                 self.writes.append(("POST", path, copy.deepcopy(roles)))
@@ -206,6 +214,19 @@ class UserServer(Server):
             if path.endswith("/children"):
                 self.data[path.removesuffix("/children")]["subGroupCount"] += 1
             return httpx.Response(201)
+        if (
+            path.startswith(COMPANY + "/users/")
+            and "/groups/" in path
+            and request.method == "DELETE"
+        ):
+            user_path, group_id = path.split("/groups/", 1)
+            self.writes.append(("DELETE", path, None))
+            self.data[user_path + "/groups"] = [
+                group
+                for group in self.data.get(user_path + "/groups", [])
+                if group["id"] != group_id
+            ]
+            return httpx.Response(204)
         if path.startswith(COMPANY + "/users/") and "/groups/" in path and request.method == "PUT":
             user_path, group_id = path.split("/groups/", 1)
             group = self.data[group_root + "/" + group_id]

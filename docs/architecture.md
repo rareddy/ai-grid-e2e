@@ -56,7 +56,7 @@ use Playwright helpers for the actions being tested.
 | Provider operations and transport | `organizations.py`, `subscriptions.py`, `models.py`, `provider_resources.py`, `usage.py`, `provider.py` |
 | Tenant operations and transport | `api_keys.py`, `tenant.py`, `tenant_connection.py` |
 | Tenant authentication and session reuse | `browser_login.py`, `browser_sessions.py` |
-| Reference customer IdP | `keycloak/`, including optional `subscription_groups.py` |
+| Reference customer IdP | `keycloak/users.py` (lifecycle and patch plan/apply), `keycloak/inventory.py`, realm/group helpers, optional `subscription_groups.py` |
 | Inference transport | `inference.py` |
 | Test composition and assertions | `testing/`, plus fixtures in `tests/conftest.py` |
 | Shared safeguards and evidence | `audit.py`, `policy.py`, `connections.py`, `network.py`, `private_files.py` |

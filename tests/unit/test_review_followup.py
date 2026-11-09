@@ -11,9 +11,9 @@ import pytest
 from ai_grid_e2e import audit, resource_cli
 from ai_grid_e2e.api_keys import KeyInventory, mint
 from ai_grid_e2e.cli import parser
-from ai_grid_e2e.cli_support import confirm_removal
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.models import ModelOptions
+from ai_grid_e2e.mutations import Confirmation, confirm_target
 from ai_grid_e2e.policy import protection_scope
 from ai_grid_e2e.tenant import TenantAPI
 
@@ -74,9 +74,8 @@ def test_noninteractive_removal_never_prompts_even_with_terminal(monkeypatch):
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     ask = Mock(side_effect=AssertionError("No prompt without -i"))
     monkeypatch.setattr("builtins.input", ask)
-    args = SimpleNamespace(kind="realm", confirm_realm=None, interactive=False)
     with pytest.raises(AgError, match="requires confirmation"):
-        confirm_removal(args, "qe-company")
+        confirm_target(Confirmation("realm", "qe-company", None), interactive=False)
     ask.assert_not_called()
 
 

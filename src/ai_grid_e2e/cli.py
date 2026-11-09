@@ -22,12 +22,11 @@ from ai_grid_e2e.audit import (
 from ai_grid_e2e.catalog_cli import catalog_arguments
 from ai_grid_e2e.cli_audit import AuditParser, register_parser_factory
 from ai_grid_e2e.cli_support import ask as ask
-from ai_grid_e2e.cli_support import confirm_removal as confirm_removal
 from ai_grid_e2e.cli_support import error_message, require_interactive
 from ai_grid_e2e.cli_support import prompt as prompt
-from ai_grid_e2e.cli_support import replay_arguments as replay_arguments
 from ai_grid_e2e.cli_support import show as show
 from ai_grid_e2e.command_context import command_context, invocation
+from ai_grid_e2e.directory_cli import DIRECTORY_ERROR_FLAGS
 from ai_grid_e2e.directory_cli import credentials as credentials
 from ai_grid_e2e.directory_cli import directory_overrides as directory_overrides
 from ai_grid_e2e.directory_cli import keycloak_connection as keycloak_connection
@@ -43,6 +42,7 @@ from ai_grid_e2e.realm_cli import execute_realm as execute_realm
 from ai_grid_e2e.realm_cli import group_command as group_command
 from ai_grid_e2e.realm_cli import realm_arguments as realm_arguments
 from ai_grid_e2e.realm_cli import realm_command as realm_command
+from ai_grid_e2e.realm_cli import replay_arguments as replay_arguments
 from ai_grid_e2e.realm_cli import subscription_arguments as subscription_arguments
 from ai_grid_e2e.realm_cli import user_command as user_command
 from ai_grid_e2e.realm_cli import user_password as user_password
@@ -187,7 +187,7 @@ def dispatch(args: argparse.Namespace, argv: list[str]) -> int:
     except AgError as error:
         command_context(args).command_error = error
         event("error", **error.as_dict())
-        print(f"Error: {error_message(error)}", file=sys.stderr)
+        print(f"Error: {error_message(error, extra_flags=DIRECTORY_ERROR_FLAGS)}", file=sys.stderr)
         return 1
     except (EOFError, KeyboardInterrupt):
         event("cancelled")
@@ -242,7 +242,7 @@ def run(argv: list[str]) -> int:
         return dispatch(args, argv)
     except AgError as error:
         event("error", **error.as_dict())
-        print(f"Error: {error_message(error)}", file=sys.stderr)
+        print(f"Error: {error_message(error, extra_flags=DIRECTORY_ERROR_FLAGS)}", file=sys.stderr)
         return 1
 
 

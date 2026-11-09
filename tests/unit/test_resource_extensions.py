@@ -14,7 +14,6 @@ import pytest
 from ai_grid_e2e import connections, key_catalog_cli
 from ai_grid_e2e.audit import replay, safe_argv
 from ai_grid_e2e.cli import main, parser
-from ai_grid_e2e.directory_cli import patch_user
 from ai_grid_e2e.inference import chat, endpoint_url
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.patching import prepare, verify_patch
@@ -297,75 +296,6 @@ def test_key_inventory_rejects_malformed_pages(page):
     api.request = Mock(return_value=page)
     with pytest.raises(KeycloakError):
         api.keys()
-
-
-@pytest.mark.parametrize("realm", ["saas", "master", "main"])
-def test_user_patches_protect_system_realms_before_requests(realm):
-    kc = Mock()
-    with pytest.raises(KeycloakError, match="protected"):
-        patch_user(kc, realm, "bob", {"enabled": False}, apply=True)
-    kc.api.assert_not_called()
-
-
-def test_user_patch_replaces_groups_broker_roles_and_enabled_state(monkeypatch):
-    from ai_grid_e2e import directory_cli
-
-    user = {"id": "u", "username": "bob", "enabled": True, "attributes": {"owner": ["keep"]}}
-    state = {
-        "user": user,
-        "groups": [{"id": "old", "name": "old"}],
-        "roles": [{"id": "r-users", "name": "users"}, {"id": "r-other", "name": "unrelated"}],
-        "writes": [],
-    }
-    monkeypatch.setattr(directory_cli, "find_user", lambda *_: copy.deepcopy(user))
-    monkeypatch.setattr(
-        directory_cli, "group_definitions", lambda *_: {"new": {"id": "new", "name": "new"}}
-    )
-    monkeypatch.setattr(
-        directory_cli,
-        "client_roles",
-        lambda *_: {
-            "users": {"id": "r-users", "name": "users"},
-            "admins": {"id": "r-admins", "name": "admins"},
-        },
-    )
-
-    def api(path, method="GET", payload=None):
-        if method != "GET":
-            state["writes"].append((path, method))
-        if path.endswith("?clientId=saas-broker"):
-            return [{"id": "broker"}]
-        if "/role-mappings/" in path:
-            if method == "DELETE":
-                state["roles"] = [r for r in state["roles"] if r not in payload]
-            elif method == "POST":
-                state["roles"].extend(payload)
-            return copy.deepcopy(state["roles"])
-        if "/groups/" in path:
-            group_id = path.rsplit("/", 1)[1]
-            if method == "DELETE":
-                state["groups"] = [g for g in state["groups"] if g["id"] != group_id]
-            else:
-                state["groups"].append({"id": group_id, "name": group_id})
-            return None
-        if method == "PUT":
-            state["user"] = copy.deepcopy(payload)
-        return copy.deepcopy(state["user"])
-
-    kc = Mock()
-    kc.api.side_effect = api
-    kc.all.side_effect = lambda _: copy.deepcopy(state["groups"])
-    patch = {"enabled": False, "groups": ["new"], "roles": ["admins"]}
-    assert patch_user(kc, "qe-company", "bob", patch, apply=False)["status"] == "preview"
-    assert not state["writes"]
-    assert patch_user(kc, "qe-company", "bob", patch, apply=True)["status"] == "saved"
-    assert state["user"]["enabled"] is False
-    assert state["user"]["attributes"] == {"owner": ["keep"]}
-    assert state["groups"] == [{"id": "new", "name": "new"}]
-    assert {r["name"] for r in state["roles"]} == {"admins", "unrelated"}
-    before = len(state["writes"])
-    patch_user(kc, "qe-company", "bob", patch, apply=True)
-    assert len(state["writes"]) == before
 
 
 def test_cluster_replay_requires_fresh_confirmation():

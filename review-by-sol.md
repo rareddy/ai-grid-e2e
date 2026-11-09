@@ -702,3 +702,83 @@ External IdP onboarding stays with CPA's supported identity-provider contract;
 Keycloak-specific administration/group discovery/password-form helpers do not
 imply equivalent support for every customer IdP. The standing guidance, walkthrough
 and command references now record this model.
+
+## Recheck of Opus sections 17–18 (2026-11-09)
+
+Section 18 correctly reopens **AR6** after the permanent reference-IdP decision.
+The previous response accepted that work but did not implement it. This pass
+implements it, along with I1 and V1. Section 17's verification of the earlier
+safety fixes remains applicable; this pass does not reopen the withdrawn MU
+proposals or add another customer-IdP login adapter.
+
+| Finding | Disposition | Current result |
+| --- | --- | --- |
+| AR6 | Implemented | `keycloak.users.UserPatchPlan`, `plan_user_patch(kc, options, patch)` and `apply_user_patch(kc, plan)` now own validation, protected-target checks, preview snapshots, diffs and readback. `keycloak.inventory` owns projected list/get functions for realms, users and groups. `directory_cli` only selects inputs/connections, parses JSON, invokes the mutation runner and renders results. |
+| I1 | Implemented | Directory lifecycle replay moved to `realm_cli`; subscription replay moved to `subscription_cli`. Directory configuration field-to-flag hints moved to `directory_cli`. Shared `cli_support` imports no Keycloak types or subscription options. The existing AST import-layer test now restricts Keycloak imports to the directory library/adapters, group picker and explicit subscription-discovery adapter. |
+| V1 | Implemented | Removed `cli_support.confirm_removal` and its root/realm compatibility exports. Its noninteractive-terminal regression now exercises the actual `mutations.confirm_target` implementation. There is one destructive-consent implementation. |
+| V2 | Opportunistic recommendation adopted; compatibility retained | Connection replay reads explicitly from typed resolved targets and original options, without `Invocation.__getattr__`. Touched realm/subscription summaries explicitly choose the resolved host. Directory override translation reads original options, and user-patch setup reads the resolved directory's shared realm. Other existing adapters retain the compatibility fallthrough; its eventual removal remains a migration, not a known runtime defect. |
+| V3 | Watch; no redesign needed | No new mutation-runner parameter was added. User patching uses its existing plan/apply callbacks. A policy object remains appropriate if future callers require additional switches; introducing one now would only change call syntax. |
+| V4 / CP1 | Additional confirmation request not adopted | Existing session instructions explicitly authorized optional unverified tenant HTTPS and unattended operation. That authorization remains in effect; another confirmation would repeat the settled choice. No TLS rule or default was relaxed in this pass. Explicit tenant/inference opt-out remains documented/audited; provider, directory and cluster login continue verifying TLS. |
+| V5 | Process recommendation deferred | This recheck does not stage or commit the accumulated working tree. It contains earlier implementation changes and user/Opus review edits; treating all of it as a new approved commit or attempting to reconstruct historical slices would mix ownership and obscure the actual review scope. The changes remain reviewable in the working tree. This is a process item, not an implementation fix or a clean-tree claim. |
+| I2 | No action, agreed | Keycloak remains the only automatic password-form adapter. Generic manual SSO and login-origin checks remain. A second unattended customer-IdP integration would justify a real adapter seam; none was requested here. |
+| I3 | No action, agreed | Organization onboarding already supports issuer/IdP configuration through CPA, independently of a local realm. This pass adds no Keycloak organization writes. |
+| AR4 / AR5 / A11 | Prior agreed deferrals retained | A per-kind descriptor awaits the next product kind; unified ownership/run identity awaits its migration contract and another scenario resource. The prior architecture response explains those tradeoffs. The permanent Keycloak adapter now makes the eventual ownership seam concrete, but does not remove the need for compatible receipt migration. |
+| A12 | Code requirement retained; optional deployment prerequisite | Limited server-side directory-reader permission verification remains necessary only for users of `--groups-from-keycloak`. Default subscription creation and the lifecycle library continue using supplied group names and CPA alone. Offline tests do not provision or prove those actual permissions. |
+
+### User-patch interface and safeguards
+
+The plan copies the supplied patch and directory state; changing the original
+input after planning cannot change its selected grants. Its summary contains only
+the realm, username, field names and preview status. Its representation excludes
+private user attributes and patch values. Applying to another Keycloak deployment
+is refused before requests.
+
+Apply replans through the same validation path, checks protections again and
+compares the previewed user, relevant direct memberships/roles and definitions
+before writing. This also closes a weakness in the previous CLI-only implementation:
+that implementation planned afresh after consent, so a change while the user
+reviewed the preview could be silently accepted. The CLI now passes the original
+plan into apply; both direct Python and interactive-CLI stale-preview refusals
+are covered.
+
+Group arrays replace direct memberships; role arrays replace only the
+`saas-broker` client's `users`/`admins` mappings. Unrelated roles, omitted fields,
+credentials and attributes remain untouched. Empty arrays remove the selected
+grants. Readback must match before reporting saved. No automatic mutation retry
+or rollback was added. Keycloak still has no atomic multi-resource version lock:
+a change during writes or later HTTP failure can leave partial state. The docs
+retain that limitation rather than claiming transaction safety or token revocation.
+
+Directory inventory functions return projected fields instead of exposing native
+attributes/credentials. Exact user reads additionally retrieve direct groups and
+broker client roles without modifying the source representation. Lists paginate
+through the existing transport. Exact missing/ambiguous matches fail closed.
+The CLI preserves its existing output shapes and uses these same functions.
+
+### Verification scope
+
+New checks use the existing Keycloak HTTP fake and exercise the public library
+interface, rather than patching `directory_cli.find_user` or other CLI internals.
+They cover direct plan/apply, input snapshot isolation, no-op reuse, clearing grants,
+protected targets, stale user/grants/definitions, mismatched deployments, readback
+failure, single-attempt partial failure, projected/paginated inventory, CLI parity
+and an interactive preview race. The import-layer test enforces the IdP dependency
+rule. A replay regression disables attribute fallthrough and still resolves the
+correct independent directory/provider targets.
+
+Documentation now describes Python directory inventory and patch operations,
+updates the architecture module map and patch-user command reference, and corrects
+the user-removal example to explicitly opt into its interactive prompt. No new CLI
+verb, dependency, identity-selection framework, product endpoint or live mutation
+was introduced. Authoritative API schemas, real proxy verification, actual reader
+permissions and real API/UI acceptance remain external validation prerequisites.
+
+### Validation of this recheck
+
+- Full offline suite: **892 passed**, **88% coverage**, in 61.04 seconds.
+- Ruff lint and formatting passed (**258 files**); strict mypy passed (**75 source files**).
+- Generated command-reference freshness and `git diff --check` passed.
+- Local documentation checks passed: 837 file links and 297 heading links across
+  83 files. Both live smoke tests skipped without `--run-live`.
+- No live backend, real browser sign-in, proxy or directory-reader permission test was run.
+  These results establish support-code behavior only.

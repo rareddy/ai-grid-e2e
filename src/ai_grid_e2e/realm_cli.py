@@ -10,9 +10,7 @@ from typing import Any
 
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.cli_support import ask as ask
-from ai_grid_e2e.cli_support import confirm_removal as confirm_removal
 from ai_grid_e2e.cli_support import prompt as prompt
-from ai_grid_e2e.cli_support import replay_arguments as replay_arguments
 from ai_grid_e2e.cli_support import show as show
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
@@ -44,6 +42,52 @@ from ai_grid_e2e.keycloak.users import (
 )
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.organization_cli import organization_arguments
+
+
+def replay_arguments(
+    args: argparse.Namespace,
+    options: RealmOptions | UserOptions | GroupOptions,
+    *,
+    apply: bool,
+) -> list[str]:
+    args = invocation(args)
+    result = [
+        args.verb,
+        args.kind,
+        options.username if isinstance(options, UserOptions) else options.name,
+        *args.replay_flags("directory"),
+        "--shared-realm",
+        options.shared_realm,
+        "--apply" if apply else "--dry-run",
+    ]
+    if isinstance(options, GroupOptions):
+        result += ["--realm", options.realm]
+        if args.verb == "remove" and args.allow_unmanaged:
+            result += ["--allow-unmanaged"]
+        return result
+    if isinstance(options, UserOptions):
+        result += ["--realm", options.realm]
+        if args.verb == "create":
+            for flag in ("email", "first_name", "last_name", "organization_alias"):
+                value = getattr(options, flag)
+                if value is not None:
+                    result += ["--" + flag.replace("_", "-"), value]
+            for group in options.groups:
+                result += ["--group", group]
+            for role in options.roles:
+                result += ["--role", role]
+            if not options.groups:
+                result += ["--no-groups"]
+            for flag in ("permanent_password", "verify_test_email"):
+                if getattr(options, flag):
+                    result += ["--" + flag.replace("_", "-")]
+            result += ["--password-env", args.password_env]
+        elif args.allow_unmanaged:
+            result += ["--allow-unmanaged"]
+        return result
+    if args.verb == "remove" and args.allow_unmanaged:
+        result += ["--allow-unmanaged"]
+    return result
 
 
 def realm_arguments(
@@ -394,10 +438,11 @@ def execute_options(
             if removing
             else plan_realm(kc, options)
         )
+    directory = args.state.directory_target
     extra = {
         "warnings": warnings + plan.summary().get("warnings", []),
-        "context": args.context,
-        "namespace": args.namespace,
+        "context": directory.context if directory else args.options.get("context"),
+        "namespace": directory.namespace if directory else args.options.get("namespace"),
     }
     event("plan", summary={**plan.summary(), **extra})
 
@@ -451,5 +496,5 @@ def execute_options(
         confirmation=Confirmation(args.kind, target, getattr(args, "confirm_" + args.kind))
         if removing
         else None,
-        target={"keycloak_url": args.url, "context": args.context, "namespace": args.namespace},
+        target={"keycloak_url": kc.base, **extra},
     )

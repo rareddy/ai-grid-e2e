@@ -1,4 +1,4 @@
-"""CLI prompts, mutation summaries, consent and resolved replay; no command imports."""
+"""Shared CLI prompts, mutation summaries and error formatting; no domain imports."""
 
 import argparse
 import json
@@ -7,27 +7,20 @@ from collections.abc import Callable
 from typing import Any
 
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.command_context import command_context, invocation
+from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import AgError, ConfigError
-from ai_grid_e2e.keycloak.groups import GroupOptions
-from ai_grid_e2e.keycloak.realm import RealmOptions
-from ai_grid_e2e.keycloak.users import UserOptions
-from ai_grid_e2e.subscriptions import SubscriptionOptions
 
 
-def error_message(error: AgError) -> str:
+def error_message(error: AgError, *, extra_flags: dict[str, str] | None = None) -> str:
     """Add CLI spellings here while library errors identify configuration fields."""
     flags = {
         "provider.url": "--provider-url",
         "provider.cluster": "--cluster",
-        "keycloak.url": "--url",
-        "keycloak.target": "--context or --url",
-        "keycloak.cluster": "--cluster",
-        "keycloak.read-credentials": "--token-env or --client-id/--client-secret-env",
         "tenant.url": "--tenant-url",
         "tenant.login-origin": "--login-origin",
         "tenant.login-timeout": "--login-timeout",
     }
+    flags.update(extra_flags or {})
     flag = flags.get(error.field or "") if isinstance(error, ConfigError) else None
     return f"{error} ({flag})" if flag else str(error)
 
@@ -114,119 +107,6 @@ def show(summary: dict[str, Any], output: str) -> None:
         print(
             "Provider catalog verified. Live reconciliation/access/cleanup has not been verified."
         )
-
-
-def confirm_removal(args: argparse.Namespace, name: str) -> None:
-    """Require target-specific confirmation for every destructive CLI invocation."""
-    args = invocation(args)
-    from ai_grid_e2e.mutations import Confirmation, confirm_target
-
-    confirm_target(
-        Confirmation(args.kind, name, getattr(args, "confirm_" + args.kind)),
-        interactive=args.interactive,
-    )
-
-
-def replay_arguments(
-    args: argparse.Namespace,
-    options: RealmOptions | UserOptions | GroupOptions | SubscriptionOptions,
-    *,
-    apply: bool,
-) -> list[str]:
-    args = invocation(args)
-    if isinstance(options, SubscriptionOptions):
-        result = [
-            args.verb,
-            args.kind,
-            options.name,
-            "--organization",
-            options.organization,
-            *args.replay_flags("provider"),
-            "--apply" if apply else "--dry-run",
-        ]
-        if args.verb == "create" and args.groups_from_keycloak:
-            result += ["--groups-from-keycloak", *args.replay_flags("directory")]
-            result += ["--shared-realm", options.shared_realm]
-        if options.realm is not None:
-            result += ["--realm", options.realm]
-        if args.verb == "create":
-            for group in options.groups:
-                result += ["--group", group]
-            for model in options.models:
-                result += ["--model", model]
-            result += ["--priority", str(options.priority)]
-            if options.unlimited:
-                result += ["--unlimited"]
-            else:
-                result += [
-                    "--token-limit",
-                    str(options.token_limit),
-                    "--window",
-                    str(options.window),
-                ]
-            if options.description is not None:
-                result += ["--description", options.description]
-        elif args.allow_unmanaged:
-            result += ["--allow-unmanaged"]
-        return result
-    result = [
-        args.verb,
-        args.kind,
-        options.username if isinstance(options, UserOptions) else options.name,
-        "--url",
-        args.url,
-        "--shared-realm",
-        options.shared_realm,
-        "--apply" if apply else "--dry-run",
-    ]
-    if args.environment.exists():
-        result += ["--environment", str(args.environment.resolve())]
-    for flag, value in (
-        ("environment-context", args.environment_context),
-        ("context", args.context),
-        ("namespace", args.namespace),
-        ("route", args.route),
-        ("deployment", args.deployment),
-        ("ca-file", args.ca_file),
-        ("kubeconfig", command_context(args).original_kubeconfig),
-        ("token-env", args.token_env),
-        ("client-id", args.client_id),
-        ("client-secret-env", args.client_secret_env),
-        ("admin-user-env", args.admin_user_env),
-        ("admin-password-env", args.admin_password_env),
-        ("admin-secret", args.admin_secret),
-        ("auth-realm", args.auth_realm),
-    ):
-        if value is not None:
-            result += ["--" + flag, str(value)]
-    if isinstance(options, GroupOptions):
-        result += ["--realm", options.realm]
-        if args.verb == "remove" and args.allow_unmanaged:
-            result += ["--allow-unmanaged"]
-        return result
-    if isinstance(options, UserOptions):
-        result += ["--realm", options.realm]
-        if args.verb == "create":
-            for flag in ("email", "first_name", "last_name", "organization_alias"):
-                value = getattr(options, flag)
-                if value is not None:
-                    result += ["--" + flag.replace("_", "-"), value]
-            for group in options.groups:
-                result += ["--group", group]
-            for role in options.roles:
-                result += ["--role", role]
-            if not options.groups:
-                result += ["--no-groups"]
-            for flag in ("permanent_password", "verify_test_email"):
-                if getattr(options, flag):
-                    result += ["--" + flag.replace("_", "-")]
-            result += ["--password-env", args.password_env]
-        elif args.allow_unmanaged:
-            result += ["--allow-unmanaged"]
-        return result
-    if args.verb == "remove" and args.allow_unmanaged:
-        result += ["--allow-unmanaged"]
-    return result
 
 
 def require_interactive(args: argparse.Namespace) -> None:

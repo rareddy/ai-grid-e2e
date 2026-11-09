@@ -148,6 +148,11 @@ available. No tenant session is promoted to directory administrator.
 group paths. `roles` replaces only `users`/`admins` assignments on the company
 realm's `saas-broker` client; unrelated roles remain. Omit either field to preserve
 it, or supply an empty array to remove those assignments. `enabled` is a boolean.
+The plan's directory state is rechecked before writes; changes since preview stop
+application. Keycloak offers no atomic multi-resource lock, so a later failure can
+leave partial changes. Inspect before retrying. Python callers use
+[`plan_user_patch` and `apply_user_patch`](automation.md#directory-inventory-and-user-patches-from-python)
+with the same safeguards.
 All requested definitions are checked before writing. The command previews unless
 `--apply` is supplied or interactive confirmation is accepted.
 

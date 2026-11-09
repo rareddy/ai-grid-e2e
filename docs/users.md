@@ -116,8 +116,8 @@ resets an existing password.
 # Preview.
 uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub
 
-# In a terminal, type acme-corp/bob when asked.
-uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub --apply
+# With -i, type acme-corp/bob when asked.
+uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub --apply -i
 
 # Explicit confirmation for an unattended job.
 uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub \

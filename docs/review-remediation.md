@@ -157,3 +157,35 @@ Final checks: **848 offline tests passed, 87% coverage**; Ruff lint/format,
 strict mypy, generated-reference freshness, local Markdown paths/headings and
 `git diff --check` passed. No parsed option-field writes remain. Both live smoke
 cases skipped without opt-in; no live acceptance or resource changes are claimed.
+
+
+## Current recheck: Opus sections 17–18
+
+1. **AR6:** extract `plan_user_patch(kc, options, patch)` and
+   `apply_user_patch(kc, plan)` into the Keycloak user library. Retain a private
+   snapshot, recheck it before writes, preserve unrelated fields and grants, and
+   verify readback. Extract projected realm/user/group inventory into reusable
+   directory functions. Keep parsing, output, consent and replay in CLI adapters.
+2. **I1/V1:** move directory-specific replay and error mappings out of shared CLI
+   support, add an import-layer regression, and remove unused confirmation exports.
+3. **V2:** use explicit resolved targets in the touched adapters and replay helper;
+   retain the documented fallthrough only for existing callers.
+4. **V3/V4/V5:** keep the runner interface stable; record existing explicit TLS
+   authorization without requesting it again. Do not bundle a repository-wide
+   commit into this implementation recheck. Keep AR4/AR5 and external validation
+   prerequisites at their agreed triggers.
+5. Update reusable-operation documentation and the response log; run focused
+   tests, then static checks and the full offline suite. No live mutations.
+
+
+### Sections 17–18 completion
+
+AR6, I1 and V1 are implemented. V2 is adopted in touched adapters/replay without
+removing the compatibility surface. V3 remains a watch item; V4 records existing
+session authorization, and V5 remains a process deferral. The latest
+[item-by-item response](../review-by-sol.md#recheck-of-opus-sections-1718-2026-11-09)
+records implementation evidence and the reasons for each retained alternative.
+
+Validation: **892 offline tests passed, 88% coverage**; Ruff lint/format, strict
+mypy, generated command-reference freshness and `git diff --check` passed. No live
+resource changes or backend acceptance results are claimed.

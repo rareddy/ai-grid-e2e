@@ -11,7 +11,6 @@ from ai_grid_e2e.cli_support import (
     ask,
     ask_yes_no,
     prompt,
-    replay_arguments,
     show,
 )
 from ai_grid_e2e.command_context import invocation
@@ -30,6 +29,46 @@ from ai_grid_e2e.subscriptions import (
     plan_subscription,
     remove_subscription,
 )
+
+
+def replay_arguments(
+    args: argparse.Namespace, options: SubscriptionOptions, *, apply: bool
+) -> list[str]:
+    args = invocation(args)
+    result = [
+        args.verb,
+        args.kind,
+        options.name,
+        "--organization",
+        options.organization,
+        *args.replay_flags("provider"),
+        "--apply" if apply else "--dry-run",
+    ]
+    if args.verb == "create" and args.groups_from_keycloak:
+        result += ["--groups-from-keycloak", *args.replay_flags("directory")]
+        result += ["--shared-realm", options.shared_realm]
+    if options.realm is not None:
+        result += ["--realm", options.realm]
+    if args.verb == "create":
+        for group in options.groups:
+            result += ["--group", group]
+        for model in options.models:
+            result += ["--model", model]
+        result += ["--priority", str(options.priority)]
+        if options.unlimited:
+            result += ["--unlimited"]
+        else:
+            result += [
+                "--token-limit",
+                str(options.token_limit),
+                "--window",
+                str(options.window),
+            ]
+        if options.description is not None:
+            result += ["--description", options.description]
+    elif args.allow_unmanaged:
+        result += ["--allow-unmanaged"]
+    return result
 
 
 def collect_subscription(
@@ -151,10 +190,11 @@ def subscription_command(args: argparse.Namespace) -> None:
         )
         org = plan.state["organization"]
         target = (org.get("alias") or org.get("name") or org["id"]) + "/" + options.name
+        host = args.state.directory_target if kc else args.state.provider_target
         extra = {
             "warnings": warnings + plan.warnings,
-            "context": args.context,
-            "namespace": args.namespace,
+            "context": host.context if host else None,
+            "namespace": host.namespace if host else None,
         }
         if kc:
             extra["keycloak_url"] = kc.base

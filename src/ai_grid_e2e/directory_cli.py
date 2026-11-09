@@ -24,95 +24,26 @@ from ai_grid_e2e.directory_access import (
     resolve_directory,
 )
 from ai_grid_e2e.errors import AgError
-from ai_grid_e2e.keycloak.groups import group_definitions
-from ai_grid_e2e.keycloak.realm import realm_path
-from ai_grid_e2e.keycloak.roles import client_roles
+from ai_grid_e2e.keycloak.inventory import (
+    get_group,
+    get_realm,
+    get_user,
+    list_groups,
+    list_realms,
+    list_users,
+)
 from ai_grid_e2e.keycloak.target import Target
-from ai_grid_e2e.keycloak.transport import Keycloak, enc
-from ai_grid_e2e.keycloak.users import UserOptions, find_user
+from ai_grid_e2e.keycloak.transport import Keycloak
+from ai_grid_e2e.keycloak.users import UserOptions, apply_user_patch, plan_user_patch
 from ai_grid_e2e.mutations import run_mutation
-from ai_grid_e2e.policy import is_protected
 from ai_grid_e2e.rendering import render
 
-
-def patch_user(
-    kc: Keycloak, realm: str, name: str, patch: Any, *, apply: bool, shared_realm: str = "saas"
-) -> dict[str, Any]:
-    UserOptions(realm, name, shared_realm=shared_realm).validate()
-    if is_protected("realm", realm, extra=(shared_realm,)):
-        raise AgError("Shared/administration realms are protected from user patches.")
-    if not isinstance(patch, dict) or not patch or set(patch) - {"enabled", "groups", "roles"}:
-        raise AgError("User patch supports enabled, groups and roles only.")
-    if "enabled" in patch and type(patch["enabled"]) is not bool:
-        raise AgError("enabled must be true or false.")
-    for field in ("groups", "roles"):
-        if field in patch and (
-            not isinstance(patch[field], list)
-            or any(not isinstance(v, str) for v in patch[field])
-            or len(set(patch[field])) != len(patch[field])
-        ):
-            raise AgError(f"{field} must be a list of distinct names.")
-    root = realm_path(realm)
-    user = find_user(kc, realm, name)
-    if not user:
-        raise AgError("User was not found in the selected realm.")
-    path = root + "/users/" + enc(user["id"])
-    current = kc.api(path)
-    memberships = kc.all(path + "/groups") if "groups" in patch else []
-    definitions = group_definitions(kc, realm) if "groups" in patch else {}
-    if any(g not in definitions for g in patch.get("groups", [])):
-        raise AgError("Unknown group path; list realm groups first.")
-    role_path = ""
-    existing_roles: list[dict[str, Any]] = []
-    definitions_roles: dict[str, dict[str, Any]] = {}
-    if "roles" in patch:
-        if set(patch["roles"]) - {"users", "admins"}:
-            raise AgError("Organization roles must be users or admins.")
-        brokers = kc.api(root + "/clients?clientId=saas-broker")
-        if len(brokers) != 1:
-            raise AgError("Expected one saas-broker client in the company realm.")
-        definitions_roles = client_roles(kc, root, brokers[0])
-        if any(r not in definitions_roles for r in patch["roles"]):
-            raise AgError("Broker role definition is missing.")
-        role_path = path + "/role-mappings/clients/" + enc(brokers[0]["id"])
-        existing_roles = kc.api(role_path)
-    summary = {"realm": realm, "user": name, "fields": sorted(patch), "status": "preview"}
-    if not apply:
-        return summary
-    # Keycloak offers no version lock. Detect changes since planning before the first write.
-    if kc.api(path) != current:
-        raise AgError("User changed during planning; retry.")
-    if "groups" in patch and kc.all(path + "/groups") != memberships:
-        raise AgError("Memberships changed during planning; retry.")
-    if role_path and kc.api(role_path) != existing_roles:
-        raise AgError("Roles changed during planning; retry.")
-    if "enabled" in patch and current.get("enabled") != patch["enabled"]:
-        kc.api(path, "PUT", {**current, "enabled": patch["enabled"]})
-    if "groups" in patch:
-        desired = {definitions[g]["id"] for g in patch["groups"]}
-        old = {g["id"] for g in memberships}
-        for group_id in sorted(desired - old):
-            kc.api(path + "/groups/" + enc(group_id), "PUT")
-        for group_id in sorted(old - desired):
-            kc.api(path + "/groups/" + enc(group_id), "DELETE")
-        if {g["id"] for g in kc.all(path + "/groups")} != desired:
-            raise AgError("Group readback differs; inspect before retrying.")
-    if role_path:
-        old_roles = {r["name"]: r for r in existing_roles if r["name"] in ("users", "admins")}
-        desired_roles = set(patch["roles"])
-        removed = [v for k, v in old_roles.items() if k not in desired_roles]
-        added = [definitions_roles[r] for r in desired_roles - old_roles.keys()]
-        if removed:
-            kc.api(role_path, "DELETE", removed)
-        if added:
-            kc.api(role_path, "POST", added)
-        if {
-            r["name"] for r in kc.api(role_path) if r["name"] in ("users", "admins")
-        } != desired_roles:
-            raise AgError("Role readback differs; inspect before retrying.")
-    if "enabled" in patch and kc.api(path).get("enabled") != patch["enabled"]:
-        raise AgError("User enabled-state readback differs.")
-    return {**summary, "status": "saved", "note": "Existing tokens/keys may remain valid."}
+DIRECTORY_ERROR_FLAGS = {
+    "keycloak.url": "--url",
+    "keycloak.target": "--context or --url",
+    "keycloak.cluster": "--cluster",
+    "keycloak.read-credentials": "--token-env or --client-id/--client-secret-env",
+}
 
 
 def directory_command(args: argparse.Namespace) -> None:
@@ -121,6 +52,9 @@ def directory_command(args: argparse.Namespace) -> None:
     with ExitStack() as stack:
         resolve_target(args, stack)
         with keycloak_connection(args) as (kc, _warnings):
+            target = args.state.directory_target
+            if target is None:
+                raise AgError("Directory target was not resolved.")
             if args.resource != "realm" and not args.realm:
                 if args.interactive:
                     args = args.with_options(realm=input("Company realm: ").strip())
@@ -134,15 +68,13 @@ def directory_command(args: argparse.Namespace) -> None:
                     patch = json.loads(raw)
                 except (OSError, ValueError):
                     raise AgError("Cannot read valid JSON patch.") from None
-                result = patch_user(
-                    kc, args.realm, args.name, patch, apply=False, shared_realm=args.shared_realm
+                plan = plan_user_patch(
+                    kc, UserOptions(args.realm, args.name, shared_realm=target.shared_realm), patch
                 )
                 run_mutation(
                     args,
-                    result,
-                    apply=lambda: patch_user(
-                        kc, args.realm, args.name, patch, apply=True, shared_realm=args.shared_realm
-                    ),
+                    plan.summary(),
+                    apply=lambda: apply_user_patch(kc, plan),
                     replay_arguments=lambda execute: [
                         "patch",
                         "user",
@@ -150,6 +82,8 @@ def directory_command(args: argparse.Namespace) -> None:
                         "--realm",
                         args.realm,
                         *args.replay_flags("directory"),
+                        "--shared-realm",
+                        target.shared_realm,
                         *(
                             ["--patch-file", str(args.patch_file)]
                             if args.patch_file
@@ -168,53 +102,16 @@ def directory_command(args: argparse.Namespace) -> None:
                     ),
                 )
                 return
-            fields: tuple[str, ...]
+            readers = {
+                "user": (list_users, get_user),
+                "group": (list_groups, get_group),
+            }
             if args.resource == "realm":
-                items = kc.api("/admin/realms")
-                if args.name:
-                    items = [i for i in items if i.get("realm") == args.name]
-                fields = ("id", "realm", "displayName", "enabled")
-            elif args.resource == "user":
-                if args.name:
-                    user = find_user(kc, args.realm, args.name)
-                    items = [user] if user else []
-                else:
-                    items = kc.all(realm_path(args.realm) + "/users")
-                fields = (
-                    "id",
-                    "username",
-                    "email",
-                    "emailVerified",
-                    "enabled",
-                    "firstName",
-                    "lastName",
-                    "groups",
-                    "roles",
-                )
-                if args.name and items:
-                    path = realm_path(args.realm) + "/users/" + enc(items[0]["id"])
-                    items[0]["groups"] = [
-                        g.get("path") or g["name"] for g in kc.all(path + "/groups")
-                    ]
-                    brokers = kc.api(realm_path(args.realm) + "/clients?clientId=saas-broker")
-                    if len(brokers) == 1:
-                        items[0]["roles"] = [
-                            r["name"]
-                            for r in kc.api(
-                                path + "/role-mappings/clients/" + enc(brokers[0]["id"])
-                            )
-                        ]
+                items = [get_realm(kc, args.name)] if args.name else list_realms(kc)
             else:
-                groups = group_definitions(kc, args.realm)
-                items = [
-                    {**g, "path": p}
-                    for p, g in groups.items()
-                    if args.name is None or args.name in (p, g["id"])
-                ]
-                fields = ("id", "name", "path")
-            if args.name and len(items) != 1:
-                raise AgError("Resource was not found or was ambiguous.")
-            render([{k: i[k] for k in fields if k in i} for i in items], args.output)
+                listing, exact = readers[args.resource]
+                items = [exact(kc, args.realm, args.name)] if args.name else listing(kc, args.realm)
+            render(items, args.output)
 
 
 def directory_overrides(args: argparse.Namespace) -> DirectoryOverrides:
@@ -222,9 +119,9 @@ def directory_overrides(args: argparse.Namespace) -> DirectoryOverrides:
     args = invocation(args)
     return DirectoryOverrides(
         **{
-            name: getattr(args, name)
+            name: args.options[name]
             for name in DirectoryOverrides.__dataclass_fields__
-            if getattr(args, name, None) is not None
+            if args.options.get(name) is not None
         }
     )
 
