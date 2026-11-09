@@ -1,0 +1,5 @@
+apiVersion: ai-grid.io/v1alpha1
+kind: Group
+metadata:
+  name: research
+  realm: qe-company

@@ -1,0 +1,12 @@
+apiVersion: ai-grid.io/v1alpha1
+kind: Subscription
+metadata:
+  name: qe-standard
+  organization: qe-company
+spec:
+  groups:
+  - research
+  models:
+  - opt-125m
+  tokenLimit: 1000
+  window: 1m

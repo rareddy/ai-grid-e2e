@@ -1,0 +1,721 @@
+"""Private local browser workers shared across CLI processes.
+
+A named session owns a Chromium context and an identity binding. Clients lease it
+through a mode-0600 Unix socket; no CDP port, cookies or browser tokens are exposed.
+Resource requests are serialized and the subject is verified before each request.
+"""
+
+import fcntl
+import hashlib
+import importlib
+import json
+import os
+import re
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+from urllib.parse import unquote, urlsplit
+
+from ai_grid_e2e.audit import event
+from ai_grid_e2e.cluster_discovery import base_url
+from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.private_files import private_directory as private_directory
+from ai_grid_e2e.private_files import read_private as read_private
+from ai_grid_e2e.private_files import state_root
+from ai_grid_e2e.private_files import write_private as write_private
+from ai_grid_e2e.tenant import TenantAPI, TenantAuthenticationError
+
+MAX_MESSAGE = 8 * 1024 * 1024
+
+
+class MessageStream(Protocol):
+    def readline(self, size: int = -1) -> bytes: ...
+    def write(self, data: bytes) -> int | None: ...
+    def flush(self) -> None: ...
+
+
+def receive(stream: MessageStream) -> dict[str, Any]:
+    data = stream.readline(MAX_MESSAGE + 1)
+    if not data or len(data) > MAX_MESSAGE or not data.endswith(b"\n"):
+        raise AgError("Browser worker connection ended or exceeded its message limit.")
+    try:
+        result = json.loads(data)
+        if not isinstance(result, dict):
+            raise ValueError
+        return result
+    except ValueError:
+        raise AgError("Invalid browser worker response; details omitted.") from None
+
+
+def send(stream: MessageStream, value: dict[str, Any]) -> None:
+    data = json.dumps(value).encode() + b"\n"
+    if len(data) > MAX_MESSAGE:
+        raise AgError("Browser worker message exceeds its size limit.")
+    stream.write(data)
+    stream.flush()
+
+
+@dataclass(frozen=True)
+class SessionSpec:
+    root: Path
+    scope: str
+    origin: str
+    name: str
+    insecure: bool
+    ca_file: str | None
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> "SessionSpec":
+        origin = base_url(config["url"])
+        if urlsplit(origin).path:
+            raise AgError("Managed browser session URL must be an HTTPS origin.")
+        name = config.get("session") or "default"
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", name):
+            raise AgError(
+                "Session name must use 1-128 letters, digits, dots, dashes or underscores."
+            )
+        scope = json.dumps(["tenant", config.get("environment_scope", str(Path.cwd())), origin])
+        root = (
+            Path(os.environ.get("AG_BROWSER_SESSION_DIR", str(state_root() / "browser-sessions")))
+            .expanduser()
+            .resolve()
+        )
+        return cls(root, scope, origin, name, bool(config.get("insecure")), config.get("ca_file"))
+
+    @property
+    def identity(self) -> str:
+        return hashlib.sha256(
+            json.dumps([str(self.root), self.scope, self.name]).encode()
+        ).hexdigest()[:32]
+
+    @property
+    def metadata(self) -> Path:
+        return self.root / (self.identity + ".json")
+
+    @property
+    def socket_path(self) -> Path:
+        # Keep AF_UNIX paths below Linux's 108-byte limit regardless of checkout length.
+        return (
+            Path(tempfile.gettempdir())
+            / ("ag-browser-" + str(os.getuid()))
+            / (self.identity + ".sock")
+        )
+
+    def initial(self) -> dict[str, Any]:
+        return {
+            "scope": self.scope,
+            "url": self.origin,
+            "session": self.name,
+            "insecure": self.insecure,
+            "ca_file": self.ca_file,
+            "adapter": "tenant",
+        }
+
+
+def _connect(spec: SessionSpec) -> socket.socket:
+    info = spec.socket_path.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise AgError("Browser worker socket must be owned by you with mode 0600.")
+    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    connection.settimeout(2)
+    try:
+        connection.connect(str(spec.socket_path))
+        return connection
+    except OSError:
+        connection.close()
+        raise
+
+
+def open_worker(spec: SessionSpec, *, start: bool, secret_env: str | None = None) -> socket.socket:
+    try:
+        return _open_worker(spec, start=start, secret_env=secret_env)
+    except OSError:
+        raise AgError(
+            "Cannot start browser worker; check local socket and session directory permissions."
+        ) from None
+
+
+def _open_worker(spec: SessionSpec, *, start: bool, secret_env: str | None) -> socket.socket:
+    if not start:
+        try:
+            return _connect(spec)
+        except OSError:
+            raise AgError(
+                "No live browser session; run ag login --session "
+                + spec.name
+                + " for portal SSO, or provide an end-user token."
+            ) from None
+    private_directory(spec.root)
+    private_directory(spec.socket_path.parent)
+    lock_path = spec.root / (spec.identity + ".start.lock")
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            return _connect(spec)
+        except OSError:
+            pass
+        if spec.metadata.exists():
+            existing = read_private(spec.metadata)
+            if any(
+                existing.get(key) != spec.initial()[key]
+                for key in ("scope", "url", "session", "adapter")
+            ):
+                raise AgError(
+                    "Session settings differ from its saved binding. Use another --session name "
+                    "or restore the original environment."
+                )
+            existing.update(spec.initial())
+            write_private(spec.metadata, existing)
+        else:
+            write_private(spec.metadata, spec.initial())
+        # No resource credentials are passed to the browser worker.
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if not re.search(r"TOKEN|PASSWORD|SECRET|CREDENTIAL|API_KEY|KUBECONFIG", key, re.I)
+            and key != secret_env
+            and key not in ("DEBUG", "PWDEBUG")
+        }
+        process = subprocess.Popen(
+            [sys.executable, "-m", "ai_grid_e2e.browser_sessions", "--serve", str(spec.metadata)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+            env=environment,
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                return _connect(spec)
+            except OSError:
+                if process.poll() is not None:
+                    break
+                time.sleep(0.05)  # Bounded local socket readiness polling, not a product wait.
+        raise AgError(
+            "Browser worker could not start; check the Python environment and session directory."
+        )
+
+
+@dataclass
+class BrowserResponse:
+    status: int
+    body: Any
+    valid_json: bool = True
+    headers: dict[str, str] = field(default_factory=dict)
+
+    def json(self) -> Any:
+        if not self.valid_json:
+            raise ValueError("Response was not JSON; body omitted.")
+        return self.body
+
+
+class BrowserSession:
+    def __init__(self, connection: socket.socket) -> None:
+        self.connection = connection
+        self.stream = connection.makefile("rwb")
+
+    def call(self, operation: str, **arguments: Any) -> dict[str, Any]:
+        try:
+            send(self.stream, {"operation": operation, **arguments})
+            result = receive(self.stream)
+        except (OSError, ValueError):
+            raise AgError(
+                "Browser worker connection failed. An operation may have completed; "
+                "inspect state before retrying."
+            ) from None
+        if not result.get("ok"):
+            error = TenantAuthenticationError if result.get("auth_required") else AgError
+            raise error(result.get("error", "Browser session operation failed; details omitted."))
+        return result
+
+    def fetch(
+        self,
+        url: str,
+        *,
+        method: str,
+        max_redirects: int = 0,
+        timeout: int = 30000,
+        data: Any = None,
+    ) -> BrowserResponse:
+        if max_redirects != 0:
+            raise AgError("Managed browser API requests must not follow redirects.")
+        result = self.call("fetch", url=url, method=method, data=data, timeout=min(timeout, 30000))
+        return BrowserResponse(
+            result["status"],
+            result.get("body"),
+            result.get("valid_json", True),
+            result.get("headers", {}),
+        )
+
+    def close(self) -> None:
+        try:
+            self.stream.close()
+        finally:
+            self.connection.close()
+
+
+@contextmanager
+def managed_browser_session(
+    config: dict[str, Any], *, interactive: bool
+) -> Iterator[BrowserSession]:
+    spec = SessionSpec.from_config(config)
+    from ai_grid_e2e.tenant_connection import browser_credentials
+
+    credentials = browser_credentials(config, require_password=False)
+    automatic = credentials is not None
+    connection = open_worker(
+        spec, start=interactive or credentials is not None, secret_env=config.get("password_env")
+    )
+    connection.settimeout(config.get("login_timeout", 300) + 60)
+    session = BrowserSession(connection)
+    event("browser_session_acquire", session=spec.name, tenant_url=spec.origin)
+    if interactive:
+        print(f"Checking browser session {spec.name}; sign in if prompted.", file=sys.stderr)
+        if spec.ca_file and not spec.insecure:
+            print(
+                "For browser SSO, also trust the tenant/Keycloak CA in Chromium.", file=sys.stderr
+            )
+    try:
+        try:
+            result = session.call(
+                "acquire",
+                scope=spec.scope,
+                session=spec.name,
+                url=spec.origin,
+                interactive=interactive,
+                insecure=spec.insecure,
+                ca_file=spec.ca_file,
+                login_timeout=config.get("login_timeout", 300),
+                credentials=credentials,
+                browser=config.get("browser", "chrome" if credentials else "chromium"),
+                headless=credentials is not None and not config.get("headed", False),
+            )
+        finally:
+            if credentials:
+                credentials.clear()
+        if automatic and result.get("protocol") != 2:
+            raise AgError(
+                "Browser worker predates automatic login; "
+                "run ag logout for this session, then retry."
+            )
+        event(
+            "browser_session_verified",
+            session=spec.name,
+            user_subject=result["subject"],
+            reused=result["reused"],
+        )
+        print(
+            f"Browser session: {spec.name} ({'reused' if result['reused'] else 'signed in'})",
+            file=sys.stderr,
+        )
+        yield session
+    finally:
+        session.close()  # Release this lease; the worker keeps the browser alive.
+
+
+class BrowserOwner:
+    """Worker-only browser lifetime and identity guard, with no command-specific operations."""
+
+    def __init__(self, metadata: Path) -> None:
+        self.metadata = metadata
+        self.config = read_private(metadata)
+        self.runtime_manager: Any = None
+        self.runtime: Any = None
+        self.browser: Any = None
+        self.context: Any = None
+        self.page: Any = None
+        self.api: TenantAPI | None = None
+
+    def bind(self, identity: dict[str, Any]) -> None:
+        subject = identity.get("sub")
+        if not isinstance(subject, str) or not subject.strip():
+            raise AgError("Browser session did not verify an end-user identity.")
+        saved = self.config.get("subject")
+        if saved and saved != subject:
+            self.close()
+            raise AgError(
+                "Signed-in user differs from this session's identity binding. "
+                "Use a different --session name."
+            )
+        self.config["subject"] = subject
+        self.config["last_verified"] = datetime.now(UTC).isoformat()
+        write_private(self.metadata, self.config)
+
+    def verify(self) -> None:
+        if self.api is None:
+            raise TenantAuthenticationError("Browser session needs sign-in.")
+        if self.page.is_closed() or not self.browser.is_connected():
+            self.close()
+            raise TenantAuthenticationError("Browser window is closed; sign in again.")
+        identity = self.api.authenticate()
+        if self.page.is_closed() or not self.browser.is_connected():
+            self.close()
+            raise TenantAuthenticationError("Browser window is closed; sign in again.")
+        self.bind(identity)
+
+    def launch(self) -> None:
+        from ai_grid_e2e.tenant_connection import browser_error
+
+        try:
+            playwright = importlib.import_module("playwright.sync_api")
+        except ImportError:
+            raise AgError(
+                "Install browser support with uv sync --extra ui and "
+                "python -m playwright install chromium."
+            ) from None
+        try:
+            self.runtime_manager = playwright.sync_playwright()
+            self.runtime = self.runtime_manager.start()
+            options: dict[str, Any] = {"headless": self.config.get("headless", False)}
+            if self.config.get("browser") == "chrome":
+                options["channel"] = "chrome"
+            self.browser = self.runtime.chromium.launch(**options)
+            self.context = self.browser.new_context(ignore_https_errors=self.config["insecure"])
+            self.page = self.context.new_page()
+            self.api = TenantAPI(self.context.request, self.config["url"], portal=True)
+        except Exception as error:
+            self.close()
+            raise browser_error(error, launching=True) from None
+
+    def acquire(self, request: dict[str, Any]) -> dict[str, Any]:
+        if any(request.get(key) != self.config[key] for key in ("scope", "session", "url")):
+            raise AgError("Browser session does not match the selected environment and identity.")
+        if request.get("insecure", False) != self.config["insecure"] or request.get(
+            "ca_file"
+        ) != self.config.get("ca_file"):
+            raise AgError(
+                "Browser session TLS settings differ; "
+                "use the original settings or another session name."
+            )
+        credentials = request.get("credentials")
+        selector = None
+        if credentials:
+            from ai_grid_e2e.browser_login import login_origin
+
+            if (
+                not isinstance(credentials, dict)
+                or any(
+                    not isinstance(credentials.get(key), str) or not credentials[key]
+                    for key in ("username", "origin")
+                )
+                or not isinstance(credentials.get("password"), str)
+            ):
+                raise AgError("Invalid automatic login inputs; details omitted.")
+            selector = [
+                credentials["username"],
+                login_origin(credentials["origin"]),
+                credentials.get("idp", ""),
+            ]
+            saved = self.config.get("login_selector")
+            if saved and selector != saved:
+                raise AgError(
+                    "This session is bound to another login identity; select another --session."
+                )
+            if not saved:
+                if not credentials["password"]:
+                    raise AgError("Set the referenced end-user password environment variable.")
+                # An unbound username cannot borrow an existing manual user's cookies.
+                self.close()
+        if self.context is not None:
+            try:
+                self.verify()
+                return {"subject": self.config["subject"], "reused": True}
+            except TenantAuthenticationError:
+                pass
+            except AgError:
+                if self.browser is None or self.browser.is_connected():
+                    raise
+                self.close()
+        if not request.get("interactive") and not credentials:
+            raise TenantAuthenticationError(
+                "Browser session expired or closed; sign in with --interactive."
+            )
+        if credentials:
+            if not credentials["password"]:
+                raise AgError("Set the referenced end-user password environment variable.")
+            self.close()  # Reauthenticate from a fresh cookie jar after expiry.
+        if self.context is None:
+            self.config["browser"] = request.get("browser", "chrome" if credentials else "chromium")
+            self.config["headless"] = request.get("headless", bool(credentials))
+            self.launch()
+        from ai_grid_e2e.tenant_connection import browser_error, wait_for_login
+
+        try:
+            from ai_grid_e2e.browser_login import navigate_login
+
+            navigate_login(
+                self.page,
+                self.config["url"],
+                credentials=credentials,
+                timeout=request.get("login_timeout", 300) * 1000,
+            )
+        except Exception as error:
+            if credentials:
+                self.close()
+            raise browser_error(error, launching=False) from None
+        if self.api is None:
+            raise AgError("Browser session has no tenant connection.")
+        try:
+            if credentials:
+                from ai_grid_e2e.browser_login import automatic_login
+
+                automatic_login(
+                    self.page, self.api, credentials, timeout=request.get("login_timeout", 300)
+                )
+            else:
+                wait_for_login(
+                    self.page, self.api, timeout_seconds=request.get("login_timeout", 300)
+                )
+            self.bind(self.api.identity)
+            if selector:
+                self.config["login_selector"] = selector
+                write_private(self.metadata, self.config)
+        except Exception:
+            if credentials:
+                self.close()
+            raise
+        return {"subject": self.config["subject"], "reused": False}
+
+    def fetch(self, request: dict[str, Any]) -> dict[str, Any]:
+        if self.context is None:
+            raise TenantAuthenticationError("Browser session is closed; sign in again.")
+        url = request.get("url", "")
+        target, origin = urlsplit(url), urlsplit(self.config["url"])
+        decoded_path = unquote(target.path)
+        if (
+            target.scheme != origin.scheme
+            or target.hostname != origin.hostname
+            or (target.port or 443) != (origin.port or 443)
+            or target.username
+            or target.password
+            or not target.path.startswith("/maas-portal/maas/api/v1/")
+            or "\\" in decoded_path
+            or any(part in (".", "..") for part in decoded_path.split("/"))
+            or target.fragment
+        ):
+            raise AgError("Browser request is outside the selected session's tenant API.")
+        method = request.get("method", "GET")
+        if method not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
+            raise AgError("Unsupported managed browser request method.")
+        self.verify()  # A manual user switch cannot silently redirect a later command's writes.
+        response = self.context.request.fetch(
+            url,
+            method=method,
+            data=request.get("data"),
+            max_redirects=0,
+            timeout=min(request.get("timeout", 30000), 30000),
+        )
+        try:
+            try:
+                body, valid = response.json(), True
+            except Exception:
+                body, valid = None, False
+            from ai_grid_e2e.responses import safe_headers
+
+            return {
+                "status": response.status,
+                "body": body,
+                "valid_json": valid,
+                "headers": safe_headers(response.headers),
+            }
+        finally:
+            response.dispose()
+
+    def status(self) -> str:
+        if self.context is None:
+            return "closed"
+        try:
+            self.verify()
+            return "authenticated"
+        except TenantAuthenticationError:
+            return "expired"
+        except AgError:
+            return "unavailable"
+
+    def close(self) -> None:
+        for resource in (self.context, self.browser):
+            if resource is not None:
+                try:
+                    resource.close()
+                except Exception:
+                    pass
+        if self.runtime is not None:
+            try:
+                self.runtime.stop()
+            except Exception:
+                pass
+        self.runtime_manager = self.runtime = self.browser = self.context = self.page = self.api = (
+            None
+        )
+
+
+def serve(metadata: Path) -> None:
+    owner = BrowserOwner(metadata)
+    config = owner.config
+    scope_id = metadata.stem
+    socket_path = (
+        Path(tempfile.gettempdir()) / ("ag-browser-" + str(os.getuid())) / (scope_id + ".sock")
+    )
+    private_directory(socket_path.parent)
+    descriptor = os.open(
+        metadata.with_suffix(".worker.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600
+    )
+    with os.fdopen(descriptor, "w") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        socket_path.unlink(missing_ok=True)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            server.bind(str(socket_path))
+            os.chmod(socket_path, 0o600)
+            server.listen(8)
+            server.settimeout(1800)  # Close forgotten browsers after 30 minutes without a command.
+            started = last_used = time.monotonic()
+            stopping = False
+            while not stopping:
+                try:
+                    connection, _ = server.accept()
+                except TimeoutError:
+                    break
+                connection.settimeout(35)  # Bound a stalled client's idle lease/read window.
+                leased = False
+                with connection, connection.makefile("rwb") as stream:
+                    while True:
+                        try:
+                            request = receive(stream)
+                        except (AgError, OSError):
+                            break
+                        try:
+                            operation = request.get("operation")
+                            if operation == "acquire":
+                                result = owner.acquire(request)
+                                leased = True
+                            elif operation == "fetch" and leased:
+                                result = owner.fetch(request)
+                            elif operation == "status":
+                                result = {
+                                    "state": owner.status(),
+                                    "subject": config.get("subject"),
+                                    "age_seconds": int(time.monotonic() - started),
+                                    "idle_seconds": int(time.monotonic() - last_used),
+                                }
+                            elif operation == "stop":
+                                owner.close()
+                                stopping, result = True, {"state": "closed"}
+                            else:
+                                raise AgError(
+                                    "Browser worker operation requires a verified session lease."
+                                )
+                            if operation != "status":
+                                last_used = time.monotonic()
+                            response = {"ok": True, "protocol": 2, **result}
+                        except AgError as error:
+                            response = {
+                                "ok": False,
+                                "error": str(error),
+                                "auth_required": isinstance(error, TenantAuthenticationError),
+                            }
+                        except Exception:
+                            response = {
+                                "ok": False,
+                                "error": "Browser operation failed; details omitted. A request may "
+                                "have completed; inspect state before retrying.",
+                            }
+                        finally:
+                            credentials = request.pop("credentials", None)
+                            if isinstance(credentials, dict):
+                                credentials.clear()
+                        try:
+                            send(stream, response)
+                        except (OSError, AgError):
+                            break
+                        if stopping:
+                            break
+        finally:
+            owner.close()
+            server.close()
+            socket_path.unlink(missing_ok=True)
+
+
+def session_inventory(
+    config: dict[str, Any], *, stop: bool = False, all_sessions: bool = False
+) -> list[dict[str, Any]]:
+    spec = SessionSpec.from_config(config)
+    if not spec.root.exists():
+        return []
+    private_directory(spec.root)
+    results = []
+    for path in sorted(spec.root.glob("*.json")):
+        record = read_private(path)
+        if record.get("scope") != spec.scope:
+            continue
+        if not all_sessions and record.get("session") != spec.name:
+            continue
+        selected = SessionSpec(
+            spec.root,
+            spec.scope,
+            spec.origin,
+            record["session"],
+            record["insecure"],
+            record.get("ca_file"),
+        )
+        state = "closed"
+        ages: dict[str, Any] = {}
+        try:
+            connection = _connect(selected)
+        except OSError:
+            pass
+        else:
+            connection.settimeout(35 if stop else 5)
+            client = BrowserSession(connection)
+            try:
+                try:
+                    result = client.call("stop" if stop else "status")
+                    state = result["state"]
+                    ages = {
+                        key: result[key] for key in ("age_seconds", "idle_seconds") if key in result
+                    }
+                except AgError:
+                    if stop:
+                        raise AgError(
+                            "Could not confirm browser logout; session may be busy. Retry logout."
+                        ) from None
+                    state = "busy-or-unavailable"
+            finally:
+                client.close()
+            if stop:
+                deadline = time.monotonic() + 5
+                while selected.socket_path.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                if selected.socket_path.exists():
+                    raise AgError("Browser worker has not finished closing; retry logout.")
+        results.append(
+            {
+                "session": record["session"],
+                "subject": record.get("subject"),
+                "state": state,
+                "tls_verification": not record["insecure"],
+                "last_verified": record.get("last_verified"),
+                **ages,
+            }
+        )
+    return results
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--serve":
+        serve(Path(sys.argv[2]))

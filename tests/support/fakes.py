@@ -1,0 +1,369 @@
+"""In-memory Keycloak fixtures; no real service or credentials."""
+
+import copy
+import json
+from typing import Any
+
+import httpx
+
+from ai_grid_e2e.keycloak.realm import mapper_specs, profile_update
+from ai_grid_e2e.keycloak.users import USER_OWNER
+from ai_grid_e2e.subscriptions import SUBSCRIPTION_OWNER
+
+BASE = "https://keycloak.test/auth"
+COMPANY = "/admin/realms/qe-example"
+SHARED = "/admin/realms/saas"
+
+
+class Server:
+    def __init__(self) -> None:
+        upstream, importers = mapper_specs(r"https://redhat\.com/maas/orgs", "existing")
+        final = copy.deepcopy(upstream)
+        for mapper in final:
+            mapper["config"]["access.token.claim"] = "true"
+        final[1]["config"]["jsonType.label"] = "JSON"
+        final += [
+            {
+                "name": "audience",
+                "protocolMapper": "oidc-audience-mapper",
+                "config": {
+                    "included.client.audience": "tenant-demo",
+                    "access.token.claim": "true",
+                },
+            },
+            {
+                "name": "token-purpose",
+                "protocolMapper": "oidc-hardcoded-claim-mapper",
+                "config": {
+                    "claim.name": "token_use",
+                    "claim.value": "access",
+                    "jsonType.label": "String",
+                    "access.token.claim": "true",
+                },
+            },
+        ]
+        self.data: dict[str, Any] = {
+            SHARED: {"realm": "saas", "organizationsEnabled": True},
+            SHARED + "/users/profile": profile_update({}),
+            SHARED + "/clients": [
+                {
+                    "id": "portal",
+                    "clientId": "tenant-demo",
+                    "redirectUris": [
+                        "https://portal.test/oauth2/callback",
+                    ],
+                }
+            ],
+            SHARED + "/clients/portal/protocol-mappers/models": final,
+            SHARED + "/clients/portal/default-client-scopes": [],
+            SHARED + "/organizations": [],
+            SHARED + "/identity-provider/instances": [{"alias": "existing"}],
+            SHARED + "/identity-provider/instances/existing/mappers": importers,
+        }
+        self.writes: list[tuple[str, str, Any]] = []
+        self.fail_path: str | None = None
+        self.expected_token = "secret-admin-token"
+        self.read_token: str | None = None
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        allowed = {"Bearer " + self.expected_token}
+        if self.read_token is not None and request.method == "GET":
+            allowed.add("Bearer " + self.read_token)
+        assert request.headers["Authorization"] in allowed
+        path = request.url.path.removeprefix("/auth")
+        if request.method == "GET":
+            if path not in self.data:
+                return httpx.Response(404)
+            body = self.data[path]
+            if path.endswith("/clients") and "clientId" in request.url.params:
+                body = [c for c in body if c["clientId"] == request.url.params["clientId"]]
+            if "first" in request.url.params:
+                start = int(request.url.params["first"])
+                body = body[start : start + int(request.url.params["max"])]
+            return httpx.Response(200, json=body)
+        payload = json.loads(request.content) if request.content else None
+        if path == self.fail_path:
+            return httpx.Response(500, text="secret-error-body")
+        self.writes.append((request.method, path, payload))
+        if request.method == "PUT" and "/organizations/" in path and "/identity-providers/" in path:
+            collection, alias = path.rsplit("/", 1)
+            entry = next(item for item in self.data[collection] if item["alias"] == alias)
+            entry["organizationLinks"] = [payload]
+            self.data[path] = entry
+            return httpx.Response(204)
+        if request.method == "DELETE":
+            if path in self.data:
+                for key in list(self.data):
+                    if key == path or key.startswith(path + "/"):
+                        del self.data[key]
+            # Remove the resource from collection representations too.
+            for key, value in self.data.items():
+                if isinstance(value, list) and path.startswith(key + "/"):
+                    suffix = path[len(key) + 1 :]
+                    if "/" not in suffix:
+                        value[:] = [
+                            item
+                            for item in value
+                            if (
+                                item.get("name")
+                                if key.endswith("/roles")
+                                else item.get("id", item.get("alias"))
+                            )
+                            != suffix
+                        ]
+            if "/identity-provider/instances/" in path:
+                alias = path.rsplit("/", 1)[1]
+                for key, value in self.data.items():
+                    if key.endswith("/identity-providers"):
+                        value[:] = [item for item in value if item["alias"] != alias]
+            return httpx.Response(204)
+        if path == "/admin/realms":
+            root = "/admin/realms/" + payload["realm"]
+            self.data[root] = payload
+            self.data[root + "/clients"] = []
+            self.data[root + "/users/profile"] = {"attributes": [{"name": "email"}]}
+        elif path.endswith("/clients"):
+            payload["id"] = "broker-id"
+            self.data[path].append(payload)
+            self.data[path + "/broker-id"] = payload
+            self.data[COMPANY + "/clients/broker-id/default-client-scopes"] = [
+                {"id": name, "name": name} for name in ("profile", "email")
+            ]
+            for name in ("profile", "email"):
+                self.data[COMPANY + "/client-scopes/" + name + "/protocol-mappers/models"] = []
+            self.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = []
+            self.data[COMPANY + "/clients/broker-id/client-secret"] = {"value": "broker-secret"}
+            self.data[COMPANY + "/clients/broker-id/roles"] = []
+        elif path.endswith("/roles"):
+            payload.update({"id": "role-" + payload["name"], "clientRole": True})
+            self.data[path].append(payload)
+            self.data[path + "/" + payload["name"]] = payload
+            self.data[path + "/" + payload["name"] + "/users"] = []
+            self.data[path + "/" + payload["name"] + "/groups"] = []
+        elif path.endswith("/organizations"):
+            payload["id"] = "actual-generated-org-id"
+            self.data[path].append(payload)
+            self.data[path + "/actual-generated-org-id"] = payload
+            self.data[path + "/actual-generated-org-id/identity-providers"] = []
+            self.data[path + "/actual-generated-org-id/members"] = []
+        elif path.endswith("/instances"):
+            self.data[path].append(payload)
+            self.data[path + "/" + payload["alias"]] = payload
+            self.data[path + "/" + payload["alias"] + "/mappers"] = []
+        elif path.endswith("/identity-providers"):
+            self.data[path].append({"alias": payload})
+        elif request.method == "PUT":
+            if path in (COMPANY, SHARED) or "/organizations/" in path:
+                self.data[path].update(payload)
+            else:
+                self.data[path] = payload
+        else:
+            payload["id"] = "mapper-" + str(len(self.data[path]))
+            self.data[path].append(payload)
+            self.data[path + "/" + payload["id"]] = payload
+        return httpx.Response(204)
+
+
+class UserServer(Server):
+    def __init__(self) -> None:
+        super().__init__()
+        self.drop_owner = False
+        self.requests: list[tuple[str, str]] = []
+        self.data[COMPANY + "/groups"] = []
+        self.group_sequence = 0
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/auth")
+        self.requests.append((request.method, path))
+        group_root = COMPANY + "/groups"
+        if "/role-mappings/clients/" in path:
+            key = path.removesuffix("/composite")
+            if request.method == "GET":
+                return httpx.Response(200, json=self.data.get(key, []))
+            if request.method == "POST":
+                roles = json.loads(request.content)
+                self.writes.append(("POST", path, copy.deepcopy(roles)))
+                self.data.setdefault(key, []).extend(roles)
+                user = self.data[path.split("/role-mappings/")[0]]
+                for role in roles:
+                    self.data[
+                        COMPANY + "/clients/broker-id/roles/" + role["name"] + "/users"
+                    ].append(user)
+                return httpx.Response(204)
+        if request.method == "POST" and (
+            path == group_root or (path.startswith(group_root + "/") and path.endswith("/children"))
+        ):
+            body = json.loads(request.content)
+            self.writes.append(("POST", path, copy.deepcopy(body)))
+            self.group_sequence += 1
+            body["id"] = "group-" + str(self.group_sequence)
+            body["subGroupCount"] = 0
+            self.data.setdefault(path, []).append(body)
+            detail = group_root + "/" + body["id"]
+            self.data[detail] = body
+            self.data[detail + "/children"] = []
+            self.data[detail + "/members"] = []
+            if path.endswith("/children"):
+                self.data[path.removesuffix("/children")]["subGroupCount"] += 1
+            return httpx.Response(201)
+        if path.startswith(COMPANY + "/users/") and "/groups/" in path and request.method == "PUT":
+            user_path, group_id = path.split("/groups/", 1)
+            group = self.data[group_root + "/" + group_id]
+            self.writes.append(("PUT", path, None))
+            memberships = self.data.setdefault(user_path + "/groups", [])
+            if not any(item["id"] == group_id for item in memberships):
+                memberships.append(group)
+                self.data[group_root + "/" + group_id + "/members"].append(self.data[user_path])
+            return httpx.Response(204)
+        if (
+            request.method == "GET"
+            and path.startswith(COMPANY + "/users/")
+            and path.endswith("/groups")
+        ):
+            return httpx.Response(200, json=self.data.get(path, []))
+        if path in (COMPANY + "/users", SHARED + "/users"):
+            if request.method == "GET":
+                users = self.data.get(path, [])
+                for key in ("username", "email"):
+                    if key in request.url.params:
+                        users = [
+                            u
+                            for u in users
+                            if u.get(key, "").casefold() == request.url.params[key].casefold()
+                        ]
+                start = int(request.url.params.get("first", 0))
+                return httpx.Response(
+                    200, json=users[start : start + int(request.url.params.get("max", 100))]
+                )
+            if request.method == "POST":
+                body = json.loads(request.content)
+                self.writes.append(("POST", path, copy.deepcopy(body)))
+                body.pop("credentials")
+                body["id"] = "user-" + str(len(self.data.setdefault(path, [])))
+                body["username"] = body["username"].lower()
+                if body.get("email"):
+                    body["email"] = body["email"].lower()
+                # Keycloak exposes/stores declared attributes. This catches a
+                # missing ownership schema declaration rather than assuming it.
+                names = {
+                    a["name"]
+                    for a in self.data[path.removesuffix("/users") + "/users/profile"]["attributes"]
+                }
+                body["attributes"] = {k: v for k, v in body["attributes"].items() if k in names}
+                if self.drop_owner:
+                    body["attributes"].pop(USER_OWNER, None)
+                self.data[path].append(body)
+                self.data[path + "/" + body["id"]] = body
+                return httpx.Response(201)
+        if "/users/user-" in path and request.method == "PUT":
+            body = json.loads(request.content)
+            self.writes.append(("PUT", path, body))
+            self.data[path].update(body)
+            return httpx.Response(204)
+        return super().handle(request)
+
+
+PROVIDER_URL = "https://provider.test"
+ORG = "actual-generated-org-id"
+
+
+class ProviderServer:
+    def __init__(self):
+        self.subscriptions = {}
+        self.policies = {}
+        self.requests = []
+        self.writes = []
+        self.models = [{"id": "opt-125m"}, {"id": "granite-3-8b"}]
+        self.drop_owner = False
+        self.drop_policy = False
+        self.concurrent_edit = False
+        self.org_id = ORG
+        self.extra_organizations = []
+        self.plain_groups = False
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer private-provider-token"
+        assert request.headers["Connect-Protocol-Version"] == "1"
+        assert request.method == "POST"
+        service, procedure = request.url.path.removeprefix("/ai_grid.v1.").split("/")
+        payload = json.loads(request.content)
+        self.requests.append((service, procedure, payload))
+        if service == "Tenants" and procedure == "Get":
+            return httpx.Response(
+                200,
+                json={
+                    "object": {"id": self.org_id, "metadata": {"name": "qe-example", "version": 1}}
+                },
+            )
+        if service == "Tenants" and procedure == "List":
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"id": ORG, "metadata": {"name": "qe-example", "version": 1}},
+                        *self.extra_organizations,
+                    ]
+                },
+            )
+        if service == "Models" and procedure == "List":
+            offset = payload["offset"]
+            return httpx.Response(
+                200, json={"items": self.models[offset : offset + payload["limit"]]}
+            )
+        if service == "Subscriptions":
+            name = payload.get("id")
+            if procedure == "Get":
+                if name not in self.subscriptions:
+                    return httpx.Response(404, json={"code": "not_found"})
+                policy = self.policies.get(name + "-policy")
+                return httpx.Response(
+                    200,
+                    json={
+                        "object": self.subscriptions[name],
+                        "authPolicies": [policy] if policy else [],
+                    },
+                )
+            self.writes.append((procedure, copy.deepcopy(payload)))
+            if procedure == "Create":
+                obj = copy.deepcopy(payload["object"])
+                name = obj["id"]
+                if name in self.subscriptions:
+                    return httpx.Response(409, json={"code": "already_exists"})
+                assert all(
+                    "/" not in key or key == "openshift.io/description"
+                    for key in obj["metadata"]["annotations"]
+                )
+                obj["metadata"]["version"] = 1
+                if self.drop_owner:
+                    obj["metadata"]["annotations"].pop(SUBSCRIPTION_OWNER, None)
+                for ref in obj["spec"]["modelRefs"]:
+                    ref["modelId"] = ref["name"]
+                    ref["namespace"] = "models-as-a-service"
+                self.subscriptions[name] = obj
+                if not self.drop_policy:
+                    self.policies[name + "-policy"] = {
+                        "id": name + "-policy",
+                        "modelRefs": [
+                            {"name": ref["name"], "namespace": ref["namespace"]}
+                            for ref in obj["spec"]["modelRefs"]
+                        ],
+                        "subjectGroups": [
+                            group
+                            if self.plain_groups
+                            else obj["spec"]["organization"]["id"] + "/" + group
+                            for group in obj["spec"]["owner"]["groups"]
+                        ],
+                    }
+                return httpx.Response(200, json={"object": obj})
+            if procedure == "Delete":
+                obj = self.subscriptions[name]
+                if self.concurrent_edit:
+                    obj["metadata"]["version"] += 1
+                if payload["resourceVersion"] != obj["metadata"]["version"]:
+                    return httpx.Response(
+                        409, json={"code": "aborted", "message": "private-server-details"}
+                    )
+                del self.subscriptions[name]
+                self.policies.pop(name + "-policy", None)
+                return httpx.Response(200, json={})
+        raise AssertionError("Unexpected provider request")

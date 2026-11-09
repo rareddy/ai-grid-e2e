@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-grid-e2e"
+version = "0.1.0"
+description = "Reusable provisioning tools and end-to-end tests for AI Grid"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.28,<1", "PyYAML>=6.0.2,<7"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3,<10",
+    "ruff>=0.11,<1",
+    "mypy>=1.15,<2",
+    "types-PyYAML>=6,<7",
+    "pytest-cov>=6,<8",
+    "pytest-timeout>=2.3,<3",
+]
+ui = ["pytest-playwright>=0.7,<1"]
+
+[project.scripts]
+ag = "ai_grid_e2e.cli:main"
+ai-grid = "ai_grid_e2e.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ai_grid_e2e"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --import-mode=importlib -ra"
+timeout = 600
+timeout_method = "signal"
+markers = [
+  "p0: release-gate priority", "p1: important coverage", "p2: backlog coverage",
+  "api: API functional coverage", "ui: browser coverage",
+  "smoke: basic tenant credential-to-inference path",
+  "live: requires --run-live and a deployed Grid; creates only test-owned resources",
+  "destructive: changes availability or removes resources",
+  "shared_window: requires an agreed shared-service fault window",
+  "requires_capability(name): needs an explicitly configured environment capability",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+files = ["src"]
+strict = true
+

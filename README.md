@@ -1,2 +1,373 @@
-# ai-grid-e2e
-This repository to hold end to end tests for AI Grid
+# AI Grid E2E
+
+Python project for AI Grid functional tests and complete UI scenarios, with reusable
+administration utilities. Realm commands create/remove company directories. Separate
+organization commands connect existing realms or OIDC IdPs to AI Grid.
+User commands create/remove realm-local accounts and assign AI Grid Tenant User groups.
+Group commands create/remove the company realm group definitions offered during user creation.
+
+Browse the [ag command reference](docs/cli/README.md) for kubectl-style command pages,
+examples and all options. Start with [ag create](docs/cli/ag-create.md),
+[ag list](docs/cli/ag-list.md), or [ag query](docs/cli/ag-query.md) for inference.
+
+Cloud provider admin and tenant admin are separate identities. The cloud provider
+admin provisions realms, organizations, users/groups, subscriptions and model deployments. Both
+identities can read models and subscriptions through different APIs: the provider
+reads the platform catalog; the tenant reads its authorized scope. Model/subscription
+reads default to the tenant path; `--as provider` selects provider inventory.
+The tenant admin uses company SSO to manage API keys. Each API key selects one eligible subscription.
+See [all commands by identity and operation](docs/command-identities.md).
+
+Additional utilities provide key/directory/cluster inventory, organization members,
+API-key inference (including streaming), and `ag patch` for subscriptions, deployed
+models, organizations, cluster membership/placement labels and user grants/state.
+See [inventory, patches and inference](docs/resource-utilities.md) for commands,
+supported fields, confirmation requirements and backend limitations.
+
+Follow the [end-to-end example](#end-to-end-example) to onboard a company, deploy a
+model, grant a subscription, create a tenant API key, run inference and inspect usage.
+
+To execute automated smoke checks, follow [tenant smoke setup and execution](docs/tenant-smoke.md).
+It runs the functional/API path first, then the portal UI journey for **T-UI-03**
+smoke steps 1–5. Both use real backends, shared utilities and owned-key cleanup.
+
+```text
+src/ai_grid_e2e/   Python support package
+tests/unit/       Offline support-code checks
+tests/functional/ Tenant API smoke
+tests/scenarios/  Tenant portal UI smoke
+.config/          Local environments and credentials (gitignored)
+.logs/            Private command audit logs (gitignored)
+.state/           Private ownership and browser-session metadata (gitignored)
+.secrets/         One-time tenant API-key files (gitignored)
+examples/         Shareable configuration templates and usage examples
+docs/             Project documentation
+ci/               Jenkins agent and execution guidance
+Jenkinsfile       Dependency installation and static checks
+pyproject.toml    Packaging, dependencies, pytest markers, and check settings
+uv.lock           Reproducible dependency resolution
+```
+
+Use Python 3.11+ and `uv`:
+
+```bash
+uv sync --frozen --extra dev --extra ui
+uv run --frozen --extra dev --extra ui ruff check .
+uv run --frozen --extra dev --extra ui ruff format --check .
+uv run --frozen --extra dev --extra ui mypy
+uv run --frozen --extra dev --extra ui python -m ai_grid_e2e.cli_reference --check
+uv run --frozen --extra dev --extra ui pytest tests/unit --junitxml=reports/unit.xml
+```
+
+Jenkins adds coverage reporting without a minimum gate. To measure it locally, add
+`--cov=ai_grid_e2e --cov-report=term-missing` to the unit command. Tests have a
+600-second infrastructure hang limit; see [CI setup](ci/README.md).
+
+`ag` is the CLI name; `ai-grid` remains available as an alias. Run `uv sync --frozen
+--extra dev` after updating this checkout to install the new command.
+
+When changing commands, regenerate the reference with
+`uv run --frozen --extra dev python -m ai_grid_e2e.cli_reference` and include the
+updated pages. Jenkins rejects stale pages. See [reference maintenance](docs/cli-maintenance.md)
+for updating descriptions, examples and task guides alongside script changes.
+
+After configuring the smoke inputs and tenant password as described in the
+[run guide](docs/tenant-smoke.md), collect and run the tests with:
+
+```bash
+uv run --frozen --extra dev --extra ui pytest tests/functional/tenant tests/scenarios/tenant --collect-only -q
+uv run --frozen --extra dev --extra ui pytest tests/functional/tenant/test_smoke.py --run-live --tb=short --junitxml=reports/tenant-api-smoke.xml
+uv run --frozen --extra dev --extra ui pytest tests/scenarios/tenant/test_smoke.py --run-live --tb=short --junitxml=reports/tenant-ui-smoke.xml
+```
+
+The default browser is installed Google Chrome; Chromium installation is documented
+in the run guide. Ordinary pytest runs skip live checks unless `--run-live` is supplied.
+
+## Resource files
+
+Use individual command flags or kubectl-style YAML/JSON resource documents:
+
+```bash
+ag create -f examples/resources/subscription.yaml --dry-run
+ag deploy -f examples/resources/model.yaml --dry-run
+ag get -f examples/resources/model.yaml --as provider -o json
+ag patch model qe-model -p '{"spec":{"replicas":2}}' --dry-run
+```
+
+See [resource files](docs/resource-files.md) for kinds, fields, stdin examples and
+cleanup. Shared configuration and execution confirmations stay outside the file.
+
+Python tests can use the shared [environment loader and connection factories](docs/automation.md)
+without constructing CLI arguments. Provider, Keycloak and tenant connections apply
+the selected environment's configured resource protections within their context.
+Set absolute `AG_STATE_DIR` and `AG_SECRETS_DIR` when automation changes working
+directories; explicit output/state flags take precedence.
+
+## End-to-end example
+
+This example uses a fresh company realm/organization `qe-demo`, group
+`ai-grid-users`, tenant administrator `qe-alice`, model `qe-demo-smollm2`, subscription
+`qe-demo-standard` and key `qe-demo-key`. Use a fresh company/model prefix for each
+run and replace it consistently. These are example names, not resources assumed to
+exist in your environment.
+
+Run the commands in order. **CPA** steps use provider/platform credentials;
+**TA** steps use the new company user's SSO identity. Realm, group and user setup
+uses Keycloak administrator credentials; the existing group/user utilities are
+[documented API-boundary exceptions](docs/command-identities.md#api-boundary-audit).
+
+### 1. Prepare the environment
+
+Set up [shared configuration](docs/cli/configuration.md) with the target Grid's
+cluster contexts, `provider` connection, `keycloak.url`, and `tenant.url` and
+`tenant.login-origin`. Configure trusted certificates and prepare the
+[headless Chrome prerequisites](docs/headless-authentication.md). Common connection
+and TLS options are documented on that shared page.
+
+Install browser support for tenant login:
+
+```bash
+uv sync --frozen --extra dev --extra ui
+```
+
+Use an existing authenticated cluster-admin kubeconfig for provisioning. The
+provider context must identify the CPA host; Keycloak discovery searches the
+clusters in the selected Grid context. If several Keycloak deployments are found,
+use its shared placement options to select the intended one.
+
+### 2. Create the company realm and group — Keycloak administrator
+
+Commands: [create realm](docs/cli/ag-create-realm.md),
+[create group](docs/cli/ag-create-group.md).
+
+```bash
+uv run ag create realm qe-demo --apply
+uv run ag create group ai-grid-users --realm qe-demo --apply
+```
+
+The group is the entitlement group to select later for both the user and the
+subscription. Its name alone does not grant the organization administrator role.
+
+### 3. Prepare the broker and create the organization — CPA
+
+Before connecting this new realm, prepare its `saas-broker` confidential client,
+`users`/`admins` client roles, and outgoing group/role mappers using the
+[Keycloak guide's broker client](../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md#3-create-the-broker-client)
+and [claim mapper](../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md#4-add-the-outgoing-group-and-role-claims)
+steps. The callback must use the configured Keycloak URL and company alias:
+`<keycloak-url>/realms/saas/broker/qe-demo/endpoint`.
+
+An administrator must also make the broker client secret available in an existing
+CPA-readable Secret named `qe-demo-broker`, under key `client-secret`, as described
+in [organization prerequisites](docs/organizations.md#create). These are manual
+prerequisites; the realm and organization commands do not create this client or
+Secret. Use the CPA command below for the shared organization/IdP connection.
+
+Commands: [create organization](docs/cli/ag-create-organization.md),
+[get organization](docs/cli/ag-get-organization.md).
+
+```bash
+uv run ag create organization qe-demo --realm qe-demo \
+  --domain qe-demo.test --client-secret-name qe-demo-broker --apply
+uv run ag get organization qe-demo -o json
+```
+
+`keycloak.url` supplies the company issuer. CPA creates the organization and its
+shared login connection. Record the returned organization UUID for usage filtering.
+Continue when this connection is ready; the user/group and subscription checks
+need its broker configuration.
+
+### 4. Create the company tenant administrator — Keycloak administrator
+
+Command: [create user](docs/cli/ag-create-user.md).
+
+Collect a password in Bash without putting its value in command history. Keep the
+same shell for user creation and tenant login; in Jenkins, bind this variable from
+a credential instead.
+
+```bash
+read -r -s -p 'Password for qe-alice: ' QE_DEMO_PASSWORD
+printf '\n'
+export QE_DEMO_PASSWORD
+
+uv run ag create user qe-alice --realm qe-demo \
+  --email alice@qe-demo.test --first-name Alice --last-name Demo \
+  --group ai-grid-users --role admins --organization-alias qe-demo \
+  --password-env QE_DEMO_PASSWORD --permanent-password --verify-test-email --apply
+```
+
+`--role admins` grants the AI Grid organization administrator role; `--group`
+controls subscription membership. The explicit email-verification option is for
+this controlled fictitious `.test` account. Real addresses must complete verification.
+
+### 5. Deploy the model — CPA
+
+Commands: [list clusters](docs/cli/ag-list-clusters.md),
+[deploy model](docs/cli/ag-deploy-model.md),
+[get model](docs/cli/ag-get-model.md).
+
+```bash
+uv run ag list clusters
+uv run ag deploy model qe-demo-smollm2 \
+  --uri hf://HuggingFaceTB/SmolLM2-135M-Instruct --interactive
+uv run ag get model qe-demo-smollm2 --as provider -o json
+```
+
+The deployment command offers eligible inference clusters dynamically. Select the
+intended target and an installed serving preset compatible with its hardware,
+review the preview and approve it. A small model still needs a compatible serving
+runtime; the default NVIDIA configuration does not imply CPU support. See
+[deployment options](docs/models.md) for unattended placement/preset flags.
+
+Wait for serving reconciliation/readiness in the provider console before inference.
+The provider catalog read confirms the saved definition; it does not establish
+that inference is ready.
+
+### 6. Grant the model through a subscription — CPA
+
+Commands: [create subscription](docs/cli/ag-create-subscription.md),
+[get subscription](docs/cli/ag-get-subscription.md).
+
+```bash
+uv run ag create subscription qe-demo-standard --organization qe-demo \
+  --realm qe-demo --group ai-grid-users --model qe-demo-smollm2 \
+  --token-limit 10000 --window 1m --apply
+uv run ag get subscription qe-demo-standard --as provider -o json
+```
+
+The subscription grants this organization's `ai-grid-users` group access to the
+model with a 10,000-token/minute limit. Allow the saved subscription/access policy
+to reconcile before tenant checks. Creation reads organization/model information
+and writes through CPA; its read-only Keycloak lookup validates available groups
+and broker claims.
+Prepare a limited read credential in `AI_GRID_DIRECTORY_READ_TOKEN` (or select a
+dedicated service account with the documented flags) before subscription creation.
+This read path does not use realm-administrator password/bootstrap fallback. See
+[subscription prerequisites](docs/subscriptions.md).
+
+### 7. Sign in as the new tenant administrator — TA
+
+Add this entry under the selected environment's `tenant.identities` mapping; use
+the gateway and trusted Keycloak origin already set in shared configuration:
+
+```yaml
+qe-demo-admin:
+  username: alice@qe-demo.test
+  password-env: QE_DEMO_PASSWORD
+  login-idp: qe-demo
+```
+
+Commands: [login](docs/cli/ag-login.md),
+[list models](docs/cli/ag-list-models.md),
+[list subscriptions](docs/cli/ag-list-subscriptions.md).
+
+```bash
+uv run --extra ui ag login --session qe-demo-admin
+uv run --extra ui ag list models --as tenant --session qe-demo-admin
+uv run --extra ui ag list subscriptions --as tenant --session qe-demo-admin
+```
+
+These commands authenticate as Alice using headless Chrome and reuse her verified
+session. Confirm that `qe-demo-smollm2` is visible and ready and the intended
+subscription is administered by Alice. If access has not appeared, check
+reconciliation and the organization/group/role mapping before proceeding.
+
+### 8. Create a key for the subscription — TA
+
+Commands: [create api-key](docs/cli/ag-create-api-key.md),
+[list api-keys](docs/cli/ag-list-api-keys.md).
+
+```bash
+uv run --extra ui ag create api-key qe-demo-key --session qe-demo-admin \
+  --expires-in 1h --secret-file .secrets/qe-demo-key.key --interactive
+uv run --extra ui ag list api-keys --session qe-demo-admin
+```
+
+Choose the accessible subscription corresponding to `qe-demo-standard` from the
+list, review the preview and approve creation. The picker uses the tenant API's
+exact `subscription_id_header`; do not assume it equals the provider display name.
+For unattended creation, replace `--interactive` with
+`--subscription EXACT_TENANT_SUBSCRIPTION_ID --apply`.
+
+The key inherits that subscription's model access and limits. Its secret is saved
+once in `.secrets/qe-demo-key.key` with private permissions; it is not printed and
+an existing file is never overwritten.
+
+### 9. Run inference — tenant API-key identity
+
+Command: [query](docs/cli/ag-query.md).
+
+Save the request and call the configured tenant gateway:
+
+```bash
+mkdir -p .state
+cat > .state/qe-demo-chat.json <<'JSON'
+{
+  "messages": [{"role": "user", "content": "Say hello in one sentence."}],
+  "max_tokens": 32
+}
+JSON
+
+uv run ag query qe-demo-smollm2 \
+  --api-key-file .secrets/qe-demo-key.key --request-file .state/qe-demo-chat.json
+```
+
+Check for a successful OpenAI chat response. Add `--stream` to receive streaming
+JSON events. Inference uses only the API key and configured gateway, without a
+browser, SSO login or `--extra ui`. Each invocation sends a real request and consumes
+quota; failed requests are not automatically retried.
+
+### 10. Inspect recorded usage — CPA
+
+Command: [get usage](docs/cli/ag-get-usage.md).
+
+```bash
+uv run ag get usage --since 15m --model qe-demo-smollm2 --limit 20 -o json
+uv run ag get usage --summary --since 15m --model qe-demo-smollm2 -o json
+```
+
+The first command returns recorded usage metadata; the second aggregates request
+and token counts. Add `--organization-id ORGANIZATION_UUID` using the UUID recorded
+in step 3 to restrict attribution to this company. Check the organization/model,
+response type and recorded token counts. Collection can lag the request; an empty
+result is not evidence that no request ran. Both commands use CPA monitoring APIs,
+independently of Alice's session. See [usage interpretation](docs/usage.md).
+
+### Finish and cleanup
+
+Close Alice's local browser with [logout](docs/cli/ag-logout.md):
+
+```bash
+uv run ag logout --session qe-demo-admin
+unset QE_DEMO_PASSWORD
+```
+
+Logout leaves the API key active. When finished with the resources, revoke it with
+[remove api-key](docs/cli/ag-remove-api-key.md) as its owner before removing the
+[subscription](docs/cli/ag-remove-subscription.md) and
+[model deployment](docs/cli/ag-undeploy-model.md) as CPA. Remove the
+[user](docs/cli/ag-remove-user.md) and [group](docs/cli/ag-remove-group.md), then the
+[organization](docs/cli/ag-remove-organization.md) and
+[realm](docs/cli/ag-remove-realm.md). Organization removal also requires an empty
+member inventory; inspect [organization members](docs/cli/ag-list-organization-members.md)
+and follow [cleanup prerequisites](docs/organizations.md#remove) if brokered members
+remain. The upstream broker client/Secret are separate manual setup resources.
+Deletion commands preview by default and require apply plus exact-target confirmation.
+
+## Audit and further utilities
+
+Every CLI invocation appends sanitized events to private `.logs/ag-YYYY-MM-DD.log`
+(UTC). Set `AG_SESSION_ID` before the walkthrough to group its commands into one
+session. Logs include targets, outcomes and replay references, with credentials and
+request/response bodies excluded. See [command audit](docs/audit.md).
+
+For updates and other inventory operations, see [patch](docs/cli/ag-patch.md),
+[resource utilities](docs/resource-utilities.md) and the
+[complete command reference](docs/cli/README.md). Common configuration stays in
+[its shared page](docs/cli/configuration.md).
+
+Functional and scenario test subfolders will be created when their cases are implemented.
+See [AGENTS.md](AGENTS.md) for the test plan and research, and
+[ci/README.md](ci/README.md) for Jenkins prerequisites. Jenkins runs static checks
+and offline utility tests and publishes JUnit output. This walkthrough is a live
+procedure; its commands are not executed by the offline pipeline.

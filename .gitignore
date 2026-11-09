@@ -208,6 +208,16 @@ tempCodeRunnerFile.py
 # Ruff stuff:
 .ruff_cache/
 
+# Local AI Grid environments and test artifacts
+/.config/
+/.logs/
+/.state/
+/.secrets/
+reports/
+artifacts/
+playwright/.auth/
+test-results/
+
 # PyPI configuration file
 .pypirc
 

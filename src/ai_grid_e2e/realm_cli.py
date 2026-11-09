@@ -1,0 +1,448 @@
+"""Company-directory command arguments and execution."""
+
+import argparse
+import getpass
+import os
+import sys
+from contextlib import ExitStack, redirect_stdout
+from dataclasses import replace
+
+from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.cli_support import ask as ask
+from ai_grid_e2e.cli_support import confirm_removal as confirm_removal
+from ai_grid_e2e.cli_support import prompt as prompt
+from ai_grid_e2e.cli_support import replay_arguments as replay_arguments
+from ai_grid_e2e.cli_support import show as show
+from ai_grid_e2e.configuration import add_common_arguments
+from ai_grid_e2e.directory_cli import credentials as credentials
+from ai_grid_e2e.directory_cli import directory_overrides as directory_overrides
+from ai_grid_e2e.directory_cli import keycloak_connection as keycloak_connection
+from ai_grid_e2e.directory_cli import resolve_target as resolve_target
+from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.group_picker import select_groups
+from ai_grid_e2e.keycloak.groups import (
+    GroupOptions,
+    GroupPlan,
+    apply_group,
+    plan_group,
+    remove_group,
+)
+from ai_grid_e2e.keycloak.realm import RealmOptions, RealmPlan, apply_realm, plan_realm
+from ai_grid_e2e.keycloak.removal import RemovalPlan, plan_removal, remove_realm
+from ai_grid_e2e.keycloak.transport import Keycloak
+from ai_grid_e2e.keycloak.users import (
+    UserOptions,
+    UserPlan,
+    apply_user,
+    discover_user_groups,
+    find_user,
+    plan_user,
+    plan_user_removal,
+    remove_user,
+)
+from ai_grid_e2e.organization_cli import organization_arguments
+
+
+def realm_arguments(
+    realm: argparse.ArgumentParser,
+    *,
+    creating: bool,
+    kind: str = "realm",
+    reading: bool = False,
+    patching: bool = False,
+) -> None:
+    realm.add_argument(
+        "name",
+        nargs="?",
+        help={
+            "user": "Username",
+            "group": "Group name/path",
+            "realm": "Company realm name",
+            "subscription": "Subscription name",
+            "organization": "Organization alias (create) or exact name/alias/ID (remove)",
+        }[kind],
+    )
+    add_common_arguments(realm, "interactive")
+    if not reading:
+        writes = realm.add_mutually_exclusive_group()
+        writes.add_argument("--apply", action="store_true", help="Execute the previewed changes")
+        writes.add_argument(
+            "--dry-run", action="store_true", help="Preview only, even interactively"
+        )
+    add_common_arguments(
+        realm,
+        "context",
+        "environment",
+        "environment_context",
+        "kubeconfig",
+        "cluster",
+        "namespace",
+        "route",
+        "deployment",
+        "url",
+        "ca_file",
+        "shared_realm",
+    )
+    if kind == "subscription":
+        subscription_arguments(realm, creating=creating)
+    elif kind == "organization":
+        organization_arguments(realm, creating=creating)
+    elif kind == "group":
+        realm.set_defaults(app_client=None)
+        realm.add_argument("--realm", help="Company realm containing the group")
+        if not creating and not reading and not patching:
+            realm.add_argument(
+                "--confirm-group", metavar="REALM/GROUP", help="Exact deletion target for CI"
+            )
+            realm.add_argument(
+                "--allow-unmanaged",
+                action="store_true",
+                help="Allow deletion of an empty group without a utility ownership marker",
+            )
+    elif kind == "user":
+        realm.set_defaults(app_client=None)
+        realm.add_argument("--realm", help="Realm containing the user")
+        if creating:
+            for flag in ("email", "first-name", "last-name"):
+                realm.add_argument("--" + flag)
+            groups = realm.add_mutually_exclusive_group()
+            groups.add_argument(
+                "--group",
+                action="append",
+                metavar="NAME",
+                help="AI Grid Tenant User group name/path; repeat for each group",
+            )
+            groups.add_argument(
+                "--no-groups", action="store_true", help="Skip AI Grid Tenant User group selection"
+            )
+            realm.add_argument(
+                "--role",
+                action="append",
+                choices=("users", "admins"),
+                help="Organization role, separate from groups; defaults to users",
+            )
+            realm.add_argument(
+                "--organization-alias",
+                help="Company organization; otherwise infer through its shared-realm IdP link",
+            )
+            realm.add_argument(
+                "--password-env",
+                default="AI_GRID_USER_PASSWORD",
+                help="Environment variable holding a new user's initial password",
+            )
+            realm.add_argument(
+                "--permanent-password",
+                action="store_true",
+                help="Avoid a password-change prompt for a controlled test account",
+            )
+            realm.add_argument(
+                "--verify-test-email",
+                action="store_true",
+                help="Verify a controlled fictitious .test email; real addresses must verify",
+            )
+        elif not reading and not patching:
+            realm.add_argument(
+                "--confirm-user",
+                metavar="REALM/USERNAME",
+                help="Explicit user deletion confirmation for CI",
+            )
+            realm.add_argument(
+                "--allow-unmanaged",
+                action="store_true",
+                help="Allow removal of an existing user without a utility ownership marker",
+            )
+    else:
+        if not creating and not reading and not patching:
+            realm.add_argument(
+                "--confirm-realm",
+                metavar="NAME",
+                help="Explicit deletion confirmation for CI; must exactly match the realm name",
+            )
+            realm.add_argument(
+                "--allow-unmanaged",
+                action="store_true",
+                help="Delete a reviewed untracked realm; preserves organizations/IdPs",
+            )
+        realm.set_defaults(
+            organization_alias=None,
+            app_client=None,
+            display_name=None,
+            idp_alias=None,
+            domain=None,
+            trust_email=None,
+        )
+    add_common_arguments(
+        realm,
+        "admin_secret",
+        "token_env",
+        "client_id",
+        "client_secret_env",
+        "admin_user_env",
+        "admin_password_env",
+        "auth_realm",
+        "output",
+    )
+
+
+def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) -> None:
+    command.set_defaults(app_client=None)
+    command.add_argument(
+        "--organization",
+        help="Exact organization name, alias, or ID; collected first interactively",
+    )
+    command.add_argument("--realm", help="Disambiguate the organization's linked company realm")
+    add_common_arguments(
+        command,
+        "provider_url",
+        "provider_context",
+        "provider_namespace",
+        "provider_route",
+        "provider_ca_file",
+        "provider_token_env",
+    )
+    if creating:
+        command.add_argument(
+            "--group",
+            action="append",
+            metavar="NAME",
+            help="Defined company group name; repeat for each",
+        )
+        command.add_argument(
+            "--model",
+            action="append",
+            metavar="ID",
+            help="Provider catalog model ID; repeat for each",
+        )
+        command.add_argument(
+            "--token-limit", type=int, help="Token budget per model for the selected window"
+        )
+        command.add_argument("--window", help="Token window, e.g. 1m or 2h")
+        command.add_argument(
+            "--unlimited", action="store_true", help="Explicit access without token budgets"
+        )
+        command.add_argument("--priority", type=int, default=0)
+        command.add_argument("--description")
+    else:
+        command.add_argument(
+            "--confirm-subscription",
+            metavar="ORGANIZATION_ALIAS/NAME",
+            help="Exact target printed in preview; required for CI",
+        )
+        command.add_argument(
+            "--allow-unmanaged",
+            action="store_true",
+            help="Allow removal of a reviewed subscription without a utility ownership marker",
+        )
+
+
+def collect(args: argparse.Namespace) -> RealmOptions:
+    if args.interactive and not sys.stdin.isatty():
+        raise AgError("Interactive mode requires a terminal; supply command-line options for CI.")
+    if not args.name:
+        if not args.interactive:
+            raise AgError("Provide a realm NAME or use --interactive.")
+        args.name = prompt("Company realm name")
+    options = RealmOptions(
+        args.name,
+        shared_realm=args.shared_realm or "saas",
+        app_client=args.app_client or "tenant-demo",
+        organization_alias=args.organization_alias if args.verb == "create" else None,
+        display_name=args.display_name,
+        idp_alias=args.idp_alias,
+        domain=args.domain,
+        trust_email=args.trust_email,
+    )
+    options.validate()
+    return options
+
+
+def realm_command(args: argparse.Namespace) -> None:
+    args.original_kubeconfig = args.kubeconfig
+    with ExitStack() as stack:
+        resolve_target(args, stack)
+        options = collect(args)
+        execute_realm(args, options)
+
+
+def user_command(args: argparse.Namespace) -> None:
+    args.original_kubeconfig = args.kubeconfig
+    with ExitStack() as stack:
+        resolve_target(args, stack)
+        if not args.name:
+            if not args.interactive:
+                raise AgError("Provide a username or use --interactive.")
+            args.name = prompt("Username")
+        if not args.realm:
+            if not args.interactive:
+                raise AgError("Provide --realm or use --interactive.")
+            args.realm = prompt("Company realm")
+        options = UserOptions(args.realm, args.name, shared_realm=args.shared_realm)
+        options.validate()
+        with keycloak_connection(args) as (kc, warnings):
+            if args.verb == "create":
+                if args.interactive:
+                    if not find_user(kc, args.realm, args.name):
+                        for flag, label in (
+                            ("email", "Email"),
+                            ("first_name", "First name"),
+                            ("last_name", "Last name"),
+                        ):
+                            if getattr(args, flag) is None:
+                                setattr(args, flag, ask(label + " (optional): ").strip() or None)
+                    if args.group is None and not args.no_groups:
+                        discovery_options = replace(
+                            options, organization_alias=args.organization_alias
+                        )
+                        args.group = list(
+                            select_groups(list(discover_user_groups(kc, discovery_options)), ask)
+                        )
+                options = replace(
+                    options,
+                    email=args.email,
+                    first_name=args.first_name,
+                    last_name=args.last_name,
+                    groups=tuple(args.group or []),
+                    verify_test_email=args.verify_test_email,
+                    permanent_password=args.permanent_password,
+                    organization_alias=args.organization_alias,
+                    roles=tuple(args.role or []),
+                )
+            execute_options(kc, args, options, warnings)
+
+
+def group_command(args: argparse.Namespace) -> None:
+    args.original_kubeconfig = args.kubeconfig
+    with ExitStack() as stack:
+        resolve_target(args, stack)
+        if not args.name:
+            if not args.interactive:
+                raise AgError("Provide a group NAME or use --interactive.")
+            args.name = prompt("Group name/path")
+        if not args.realm:
+            if not args.interactive:
+                raise AgError("Provide --realm or use --interactive.")
+            args.realm = prompt("Company realm")
+        options = GroupOptions(args.realm, args.name, args.shared_realm)
+        options.validate()
+        with keycloak_connection(args) as (kc, warnings):
+            execute_options(kc, args, options, warnings)
+
+
+def user_password(args: argparse.Namespace) -> str:
+    value = os.environ.get(args.password_env)
+    if value:
+        return value
+    if not args.interactive or not sys.stdin.isatty():
+        raise AgError(f"Set {args.password_env} for the new user's initial password.")
+    value = getpass.getpass("New user password (hidden): ")
+    if not value or value != getpass.getpass("Repeat new user password (hidden): "):
+        raise AgError("New user passwords must be nonempty and match.")
+    return value
+
+
+def execute_realm(args: argparse.Namespace, options: RealmOptions) -> None:
+    with keycloak_connection(args) as (kc, warnings):
+        execute_options(kc, args, options, warnings)
+
+
+def execute_options(
+    kc: Keycloak,
+    args: argparse.Namespace,
+    options: RealmOptions | UserOptions | GroupOptions,
+    warnings: list[str],
+) -> None:
+    removing = args.verb == "remove"
+    plan: RealmPlan | RemovalPlan | UserPlan | GroupPlan
+    if isinstance(options, GroupOptions):
+        plan = plan_group(
+            kc, options, removing=removing, allow_unmanaged=getattr(args, "allow_unmanaged", False)
+        )
+    elif isinstance(options, UserOptions):
+        plan = (
+            plan_user_removal(kc, options, allow_unmanaged=args.allow_unmanaged)
+            if removing
+            else plan_user(kc, options)
+        )
+    else:
+        plan = (
+            plan_removal(
+                kc,
+                options.name,
+                options.shared_realm,
+                allow_unmanaged=args.allow_unmanaged,
+                organization_alias=args.organization_alias,
+                realm_only=True,
+            )
+            if removing
+            else plan_realm(kc, options)
+        )
+    extra = {
+        "warnings": warnings + plan.summary().get("warnings", []),
+        "context": args.context,
+        "namespace": args.namespace,
+    }
+    event("plan", summary={**plan.summary(), **extra})
+    apply = args.apply
+    offered_apply = args.interactive and not args.dry_run and bool(plan.actions)
+    json_deferred = args.output == "json" and (apply or offered_apply)
+    # JSON apply mode emits one final JSON object, suitable for scripts/Jenkins.
+    if not json_deferred:
+        show({"status": "preview", **plan.summary(), **extra}, args.output)
+    elif offered_apply or (
+        removing and apply and plan.actions and not getattr(args, "confirm_" + args.kind)
+    ):
+        with redirect_stdout(sys.stderr):
+            show({"status": "preview", **plan.summary(), **extra}, "text")
+    if removing and (apply or offered_apply) and plan.actions:
+        target = (
+            options.realm + "/" + options.username
+            if isinstance(options, UserOptions)
+            else options.realm + "/" + options.name
+            if isinstance(options, GroupOptions)
+            else options.name
+        )
+        confirm_removal(args, target)
+        apply = True
+    elif offered_apply and not args.apply:
+        apply = ask("Apply these changes? [y/N]: ").strip().lower() in ("y", "yes")
+    event(
+        "execution",
+        apply=apply,
+        target={"keycloak_url": args.url, "context": args.context, "namespace": args.namespace},
+        **replay(replay_arguments(args, options, apply=apply)),
+    )
+    if apply:
+        if isinstance(options, GroupOptions):
+            result = (
+                remove_group(kc, options, allow_unmanaged=args.allow_unmanaged)
+                if removing
+                else apply_group(kc, options)
+            )
+        elif isinstance(options, UserOptions):
+            if removing:
+                result = remove_user(kc, options, allow_unmanaged=args.allow_unmanaged)
+            else:
+                password = (
+                    user_password(args)
+                    if not find_user(kc, options.realm, options.username)
+                    else None
+                )
+                result = apply_user(kc, options, password=password)
+        else:
+            result = (
+                remove_realm(
+                    kc,
+                    options.name,
+                    options.shared_realm,
+                    allow_unmanaged=args.allow_unmanaged,
+                    organization_alias=args.organization_alias,
+                    realm_only=True,
+                )
+                if removing
+                else apply_realm(kc, options)
+            )
+        show({**result, **extra}, args.output)
+    elif args.output != "json" and plan.actions:
+        print("Preview only. Re-run with --apply to execute the listed changes.")
+    elif json_deferred:
+        show({"status": "preview", **plan.summary(), **extra}, args.output)

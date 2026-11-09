@@ -1,0 +1,229 @@
+"""CPA-GIT-13/RHAI-19925 support contracts (P0/Partial), not live acceptance.
+
+Organization commands must never call Keycloak directly. CPA-UI-11/OQ-10
+still requires real browser and reconciliation validation.
+"""
+
+import copy
+import json
+
+import httpx
+import pytest
+
+from ai_grid_e2e import connections
+from ai_grid_e2e.cli import main
+
+URL = "https://provider.test"
+ID = "a0a00000-0000-4000-8000-000000000001"
+
+
+@pytest.fixture
+def cpa(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AI_GRID_PROVIDER_TOKEN", "private-provider-token")
+    state = {
+        "orgs": {},
+        "calls": [],
+        "writes": [],
+        "members": [],
+        "subscriptions": [],
+        "member_status": 200,
+        "conflict": False,
+        "drop": False,
+    }
+
+    def handle(request):
+        assert request.url.host == "provider.test"
+        assert request.headers["Authorization"] == "Bearer private-provider-token"
+        service, method = request.url.path.removeprefix("/ai_grid.v1.").split("/")
+        body = json.loads(request.content)
+        state["calls"].append((service, method, copy.deepcopy(body)))
+        if service == "Subscriptions" and method == "List":
+            return httpx.Response(200, json={"items": state["subscriptions"]})
+        assert service == "Tenants"
+        if method == "List":
+            return httpx.Response(200, json={"items": list(state["orgs"].values())})
+        if method == "Get":
+            obj = state["orgs"].get(body["id"])
+            return (
+                httpx.Response(200, json={"object": obj})
+                if obj
+                else httpx.Response(404, json={"code": "not_found"})
+            )
+        if method == "ListMembers":
+            return httpx.Response(
+                state["member_status"],
+                json={"items": state["members"][:1], "total": len(state["members"])},
+            )
+        state["writes"].append((method, copy.deepcopy(body)))
+        if method == "Create":
+            obj = copy.deepcopy(body["object"])
+            obj["id"] = ID
+            obj["metadata"]["version"] = 1
+            state["orgs"][ID] = obj
+            if state["drop"]:
+                obj["spec"] = {}
+            return httpx.Response(200, json={"object": obj})
+        assert method == "Delete" and body["version"] == 1 and body["id"] == ID
+        if state["conflict"]:
+            return httpx.Response(409, json={"code": "aborted"})
+        del state["orgs"][body["id"]]
+        return httpx.Response(200, json={})
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        connections.httpx,
+        "Client",
+        lambda **kwargs: client(transport=httpx.MockTransport(handle), **kwargs),
+    )
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Organization lifecycle must use CPA exclusively")
+
+    monkeypatch.setattr("ai_grid_e2e.cli.keycloak_connection", forbidden)
+    monkeypatch.setattr("ai_grid_e2e.cli.resolve_target", forbidden)
+    monkeypatch.setattr("ai_grid_e2e.tenant_auth.user_connection", forbidden)
+    return state
+
+
+def invoke(verb, name="qe-acme", *flags):
+    return main([verb, "organization", name, "--provider-url", URL, "-o", "json", *flags])
+
+
+def test_cpa_create_preview_reuse_and_confirmed_versioned_removal(cpa, capsys):
+    assert invoke("create") == 0 and not cpa["writes"]
+    assert json.loads(capsys.readouterr().out)["status"] == "preview"
+    assert invoke("create", "qe-acme", "--apply") == 0
+    assert json.loads(capsys.readouterr().out)["organization_id"] == ID
+    assert invoke("create", "qe-acme", "--apply") == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "unchanged"
+    assert invoke("remove", "qe-acme", "--apply") == 1
+    assert "confirmation" in capsys.readouterr().err
+    assert invoke("remove", "qe-acme", "--apply", "--confirm-organization", "wrong") == 1
+    capsys.readouterr()
+    assert invoke("remove", "qe-acme", "--apply", "--confirm-organization", ID) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "removed"
+    assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]
+
+
+def test_oidc_is_configured_by_cpa_with_only_a_secret_reference(cpa, capsys):
+    flags = [
+        "--realm",
+        "qe-company",
+        "--keycloak-url",
+        "https://sso.test",
+        "--client-secret-name",
+        "qe-broker-secret",
+        "--domain",
+        "company.test",
+    ]
+    assert invoke("create", "qe-acme", *flags, "--apply") == 0
+    obj = cpa["writes"][0][1]["object"]
+    config = obj["spec"]["identityProvider"]["config"]
+    assert config["issuer"] == "https://sso.test/realms/qe-company"
+    assert config["clientSecretSecretName"] == "qe-broker-secret"
+    assert config["jwksUrl"] == "https://sso.test/realms/qe-company/protocol/openid-connect/certs"
+    assert obj["spec"]["domains"] == ["company.test"]
+    assert "clientSecret" not in config
+
+
+def test_interactive_realm_inputs_are_preserved_for_unattended_replay(
+    cpa,
+    monkeypatch,
+    tmp_path,
+    capsys,
+):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    answers = iter(["qe-company", "https://sso.test", "qe-client-secret"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert invoke("create", "qe-acme", "-i", "--dry-run") == 0
+    assert not cpa["writes"]
+    records = [
+        json.loads(line)
+        for p in (tmp_path / ".logs").glob("*.log")
+        for line in p.read_text().splitlines()
+    ]
+    replay = [r for r in records if r["event"] == "execution"][-1]["replay_argv"]
+    assert "--keycloak-url" in replay and "https://sso.test" in replay
+    assert "qe-client-secret" in replay and "--interactive" not in replay
+
+
+@pytest.mark.parametrize("dependency", ["members", "subscriptions", "member-api-unavailable"])
+def test_removal_refuses_dependencies_and_unavailable_member_api(cpa, capsys, dependency):
+    assert invoke("create", "qe-acme", "--apply") == 0
+    capsys.readouterr()
+    if dependency == "members":
+        cpa["members"] = [{"id": "user-id"}]
+    elif dependency == "subscriptions":
+        cpa["subscriptions"] = [{"id": "sub", "spec": {"organization": {"id": ID}}}]
+    else:
+        cpa["member_status"] = 404
+    assert invoke("remove", "qe-acme", "--apply", "--confirm-organization", ID) == 1
+    assert ID in cpa["orgs"]
+    assert all(method != "Delete" for method, _ in cpa["writes"])
+
+
+def test_unmanaged_organization_requires_explicit_exception(cpa, tmp_path, capsys):
+    cpa["orgs"][ID] = {"id": ID, "metadata": {"name": "qe-acme", "version": 1}, "spec": {}}
+    assert invoke("remove") == 1
+    assert "receipt" in capsys.readouterr().err
+    assert (
+        invoke("remove", "qe-acme", "--allow-unmanaged", "--apply", "--confirm-organization", ID)
+        == 0
+    )
+
+
+def test_delete_conflict_fails_without_retry(cpa, capsys):
+    assert invoke("create", "qe-acme", "--apply") == 0
+    capsys.readouterr()
+    cpa["conflict"] = True
+    assert invoke("remove", "qe-acme", "--apply", "--confirm-organization", ID) == 1
+    assert "HTTP 409" in capsys.readouterr().err
+    assert len([method for method, _ in cpa["writes"] if method == "Delete"]) == 1
+
+
+def test_dry_run_is_read_only_and_missing_org_is_a_noop(cpa, capsys):
+    assert invoke("create", "qe-acme", "--dry-run") == 0
+    assert not cpa["writes"]
+    capsys.readouterr()
+    assert invoke("remove", "qe-missing", "--apply") == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "absent"
+    assert not cpa["writes"]
+
+
+@pytest.mark.parametrize("name", ["saas", "main", "master", "grid-tenant-1", "grid-tenant-2"])
+def test_system_and_seeded_organizations_stay_protected(cpa, name):
+    assert invoke("create", name, "--apply") == 1
+    assert not cpa["writes"]
+
+
+def test_invalid_idp_secret_value_is_not_sent_or_audited(cpa, tmp_path):
+    file = tmp_path / "idp.json"
+    file.write_text(json.dumps({"config": {"clientSecret": "private-secret-value"}}))
+    assert invoke("create", "qe-acme", "--idp-config-file", str(file), "--apply") == 1
+    assert not cpa["calls"]
+    assert "private-secret-value" not in "".join(
+        p.read_text() for p in (tmp_path / ".logs").glob("*.log")
+    )
+
+
+def test_create_readback_failure_retains_the_owned_uuid(cpa, tmp_path, capsys):
+    cpa["drop"] = True
+    assert invoke("create", "qe-acme", "--domain", "company.test", "--apply") == 1
+    assert "differ" in capsys.readouterr().err
+    receipts = list((tmp_path / ".state/organizations").glob("*.json"))
+    assert len(receipts) == 1 and ID in json.loads(receipts[0].read_text())
+
+
+def test_replay_omits_deletion_confirmation_and_never_has_keycloak_admin_options(cpa, tmp_path):
+    assert invoke("create", "qe-acme", "--apply") == 0
+    assert invoke("remove", "qe-acme", "--apply", "--confirm-organization", ID) == 0
+    records = [
+        json.loads(line)
+        for p in (tmp_path / ".logs").glob("*.log")
+        for line in p.read_text().splitlines()
+    ]
+    command = [r for r in records if r["event"] == "execution"][-1]["replay_argv"]
+    assert ID in command and "--confirm-organization" not in command
+    assert "--token-env" not in command and "--url" not in command
+    assert "private-provider-token" not in json.dumps(records)

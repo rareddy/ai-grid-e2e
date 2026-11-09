@@ -1,0 +1,13 @@
+---
+command:
+- query
+summary: Run OpenAI chat inference with a tenant API key.
+examples:
+- ag query opt-125m --api-key-file .secrets/qe-key.key --request-file .state/chat.json
+- ag query opt-125m --api-key-env QE_API_KEY --request-file .state/chat.json --stream
+guides:
+- resource-utilities.md
+- api-keys.md
+---
+
+The request file must contain a nonempty messages array, for example `{"messages":[{"role":"user","content":"Say hello."}],"max_tokens":32}`. If present, its model must match NAME. Supply exactly one API-key reference; key files must be private regular files (mode 0600). Uses tenant.url or --tenant-url directly, with /v1/chat/completions and the model ID in the request body. No UI extra, browser, login, SSO token or session is required or used. --endpoint overrides the inference path and must share the configured tenant gateway's HTTPS origin; /v1 and full chat paths are supported. -i prompts only for a missing gateway URL. Inference identity and access come from the key's subscription. This immediately sends a real request and consumes quota: there is no preview/apply or automatic retry. Redirects are refused. Errors distinguish TLS verification, DNS/connection, timeout, protocol and JSON failures without exposing raw exceptions or payloads. Use the correct gateway certificate/hostname and trusted CA; --insecure is an explicit test-only bypass. Streaming prints JSON events and requires the final [DONE]. Output may be sensitive.

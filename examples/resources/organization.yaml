@@ -1,0 +1,9 @@
+apiVersion: ai-grid.io/v1alpha1
+kind: Organization
+metadata:
+  name: qe-company
+spec:
+  realm: qe-company
+  domains:
+  - company.test
+  clientSecretName: qe-company-broker

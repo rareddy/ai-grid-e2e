@@ -1,0 +1,40 @@
+# Copy to .config/ai-grid.yaml (the entire .config/ directory is gitignored).
+# Servers, CAs and credentials come from these existing kubeconfig contexts.
+apiVersion: ai-grid.io/v1alpha1
+kind: Config
+current-context: local
+contexts:
+- name: local
+  context:
+    clusters:
+    - ai-grid-hub
+    - ai-grid-ing-spoke
+    - ai-grid-inf-spoke
+    # Extend built-in protection; these names cannot be removed by utilities.
+    # protected:
+    #   realms: [production-company]
+    #   organizations: [production-company]
+    #   clusters: [shared-serving-cluster]
+    # Provider console hosting context; Keycloak may live on a different cluster.
+    # Optional base URL for deriving --realm OIDC endpoints in CPA organization creation:
+    # keycloak:
+    #   url: https://keycloak.apps.example.com
+    provider:
+      context: ai-grid-hub
+      namespace: ai-grid-provider-console
+      route: ai-grid-provider-console
+    # Tenant keys always use the domain user's portal SSO, never provider/oc tokens.
+    tenant:
+      # ag query uses this gateway directly with an API key; no SSO/browser required.
+      url: https://maas.apps.example.com
+      # Trusted host where automatic login may enter username/password:
+      # login-origin: https://keycloak.apps.example.com
+      # browser: chrome  # Username/password login defaults to installed Google Chrome
+      # identities:
+      #   acme-alice:  # Selected with --session acme-alice
+      #     username: alice@acme.test
+      #     password-env: QE_ALICE_PASSWORD
+      #     login-idp: qe-acme  # Optional shared-realm broker alias
+      # user-token-env: AI_GRID_USER_TOKEN  # Optional SSO access token for CI
+      # certificate-authority: tenant-ca.pem
+      # discovery-context: ai-grid-ing-spoke  # Optional GET-only endpoint discovery

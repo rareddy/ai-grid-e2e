@@ -1,0 +1,106 @@
+"""Interactive login details, with configuration defaults and hidden password input."""
+
+import argparse
+import getpass
+import os
+import sys
+from dataclasses import dataclass, field
+from typing import Any
+
+from ai_grid_e2e.errors import AgError
+
+
+@dataclass
+class PasswordInput:
+    value: str = field(repr=False)
+
+
+def prompt(label: str, default: str | None = None, *, optional: bool = False) -> str | None:
+    suffix = f" [{default}]" if default else ""
+    answer = input(label + suffix + ": ").strip()
+    if optional and answer == "-":
+        return None
+    return answer or default
+
+
+def accepted(label: str) -> bool:
+    answer = input(label + " [Y/n]: ").strip().lower()
+    if answer not in ("", "y", "yes", "n", "no"):
+        raise AgError("Answer yes or no to select login settings.")
+    return answer in ("", "y", "yes")
+
+
+def interactive_login_details(
+    args: argparse.Namespace, config: dict[str, Any], identities: dict[str, Any]
+) -> None:
+    if args.user_token_env:
+        return
+    if (
+        config.get("user_token_env")
+        and not (args.session or args.username or args.password_env)
+        and args.verb != "login"
+    ):
+        if accepted(f"Use configured end-user token reference {config['user_token_env']}?"):
+            args.user_token_env = config["user_token_env"]
+            return
+    config.pop("user_token_env", None)
+    if not args.session and not args.ephemeral:
+        default = "default"
+        if identities:
+            print("Configured sessions: " + ", ".join(sorted(identities)), file=sys.stderr)
+            if len(identities) == 1:
+                default = next(iter(identities))
+        args.session = prompt("Browser session", default)
+    identity = identities.get(args.session or "default", {})
+    defaults = {
+        "tenant_url": args.tenant_url or config.get("url"),
+        "username": args.username or identity.get("username"),
+        "password_env": args.password_env or identity.get("password_env"),
+        "login_origin": args.login_origin
+        or identity.get("login_origin")
+        or config.get("login_origin"),
+        "login_idp": args.login_idp or identity.get("login_idp"),
+    }
+    reuse = False
+    if defaults["username"] and defaults["login_origin"]:
+        print(
+            f"Login defaults for {args.session or 'default'}:\n"
+            f"  Tenant gateway: {defaults['tenant_url'] or '(not set)'}\n"
+            f"  Username: {defaults['username']}\n"
+            f"  Keycloak: {defaults['login_origin']}\n"
+            f"  Company IdP: {defaults['login_idp'] or '(domain discovery)'}\n"
+            f"  Password variable: {defaults['password_env'] or '(hidden input)'}",
+            file=sys.stderr,
+        )
+        reuse = accepted("Use these login settings?")
+    if not reuse:
+        args.tenant_url = defaults["tenant_url"] = prompt(
+            "Tenant gateway HTTPS URL", defaults["tenant_url"]
+        )
+        method = prompt("Sign-in method (password or browser)", "password")
+        if method == "browser":
+            args.username = args.password_env = args.login_idp = None
+            args.headed = False  # Manual browser sign-in is always headed.
+            config["manual_login"] = True
+            return
+        if method != "password":
+            raise AgError("Choose password or browser for the sign-in method.")
+        defaults["username"] = prompt("Username or company email", defaults["username"])
+        defaults["login_origin"] = prompt("Keycloak HTTPS origin", defaults["login_origin"])
+        defaults["login_idp"] = prompt(
+            "Company IdP alias (optional; - to clear)", defaults["login_idp"], optional=True
+        )
+        defaults["password_env"] = prompt(
+            "Password environment variable (optional; - for hidden input)",
+            defaults["password_env"],
+            optional=True,
+        )
+    for name, value in defaults.items():
+        setattr(args, name, value)
+    if not args.username or not args.login_origin:
+        raise AgError("Username and trusted Keycloak origin are required for password login.")
+    if not args.password_env or not os.environ.get(args.password_env):
+        password = getpass.getpass("End-user password (hidden): ")
+        if not password:
+            raise AgError("A password is required for password login.")
+        config["password_input"] = PasswordInput(password)

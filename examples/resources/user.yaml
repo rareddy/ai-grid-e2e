@@ -1,0 +1,12 @@
+apiVersion: ai-grid.io/v1alpha1
+kind: User
+metadata:
+  name: bob
+  realm: qe-company
+spec:
+  email: bob@company.test
+  groups:
+  - research
+  passwordEnv: QE_BOB_PASSWORD
+  permanentPassword: true
+  verifyTestEmail: true
