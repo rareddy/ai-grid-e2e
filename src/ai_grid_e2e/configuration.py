@@ -30,6 +30,7 @@ OPTION_GROUPS: dict[str, tuple[str, ...]] = {
         "provider_route",
         "provider_ca_file",
         "provider_token_env",
+        "provider_identity",
     ),
     "gateway": ("tenant_url", "tenant_ca_file", "insecure"),
     "login": (
@@ -165,6 +166,13 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
     "provider_token_env": (
         ("--provider-token-env",),
         {"help": "Variable holding the provider OpenShift token"},
+    ),
+    "provider_identity": (
+        ("--provider-identity",),
+        {
+            "metavar": "NAME",
+            "help": "Configured provider.identities entry whose token-env authenticates API calls",
+        },
     ),
     "namespace": (
         ("--namespace", "-n"),

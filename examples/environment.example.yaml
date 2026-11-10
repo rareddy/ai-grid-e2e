@@ -27,6 +27,19 @@ contexts:
       context: ai-grid-hub
       namespace: ai-grid-provider-console
       route: ai-grid-provider-console
+      # Trusted origin for console sign-in automation (hub OpenShift OAuth):
+      # login-origin: https://oauth-openshift.apps.hub.example.com
+      # Named provider-console users; references only. Select with --provider-identity.
+      # identities:
+      #   cpa-admin:
+      #     username: grid-admin
+      #     password-env: AI_GRID_CPA_PASSWORD
+      #     token-env: AI_GRID_CPA_TOKEN
+      #     login-idp: htpasswd  # OpenShift login provider to choose
+      #   unauthorized:  # Signed-in user without provider permissions
+      #     username: no-grid-role
+      #     password-env: AI_GRID_UNAUTHORIZED_PASSWORD
+      #     token-env: AI_GRID_UNAUTHORIZED_TOKEN
     # Tenant keys always use the domain user's portal SSO, never provider/oc tokens.
     tenant:
       # ag query uses this gateway directly with an API key; no SSO/browser required.

@@ -41,6 +41,7 @@ def model_arguments(command: argparse.ArgumentParser, *, undeploying: bool = Fal
         "provider_route",
         "provider_ca_file",
         "provider_token_env",
+        "provider_identity",
     )
     if undeploying:
         command.add_argument(
@@ -90,6 +91,7 @@ def model_replay(
         "provider_route",
         "provider_ca_file",
         "provider_token_env",
+        "provider_identity",
     ):
         value = getattr(args, attribute)
         if value is not None:

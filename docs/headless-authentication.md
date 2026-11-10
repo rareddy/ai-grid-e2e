@@ -47,7 +47,7 @@ Account setup and Jenkins agent preparation below are manual prerequisites for n
 If using Playwright's bundled Chromium instead of Chrome, install it separately:
 `uv run --extra ui python -m playwright install --with-deps chromium`, then pass
 `--browser chromium`. Browser installation and account provisioning are not automated
-by the current Jenkinsfile.
+by this repository.
 
 ## Sign in and reuse the session
 

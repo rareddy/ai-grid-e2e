@@ -39,6 +39,17 @@ contexts:
       route: ai-grid-provider-console
       # token-env: AI_GRID_PROVIDER_TOKEN
       # certificate-authority: provider-ca.pem
+      # login-origin: https://oauth-openshift.apps.hub.example.com
+      # identities:
+      #   cpa-admin:
+      #     username: grid-admin
+      #     password-env: AI_GRID_CPA_PASSWORD
+      #     token-env: AI_GRID_CPA_TOKEN
+      #     login-idp: htpasswd
+      #   unauthorized:
+      #     username: no-grid-role
+      #     password-env: AI_GRID_UNAUTHORIZED_PASSWORD
+      #     token-env: AI_GRID_UNAUTHORIZED_TOKEN
     tenant:
       url: https://maas.apps.example.com
       login-origin: https://keycloak.apps.example.com
@@ -107,6 +118,23 @@ hosting context's OpenShift token. An explicitly named alternative token variabl
 must be set. TLS verification is always enabled for provider operations.
 Provider CLI connection setup shares the environment/override resolver documented in
 [Python provider access](../automation.md#provider-environment-resolution).
+
+### Provider identities
+
+`provider.identities` names provider-console users, for example the cloud provider
+admin and a deliberately unauthorized user for access-denial checks. Each entry
+holds references only: `token-env` for API calls, `username` with `password-env` for
+console sign-in, or both. Optional `login-idp` names the OpenShift login provider
+to choose; `login-origin` (per identity, or `provider.login-origin`) is the trusted
+origin where browser automation may enter the password. A configured name says
+nothing about its permissions; the user defines what each identity is for.
+
+`--provider-identity NAME` authenticates provider API calls with that identity's
+`token-env`; `--provider-token-env` still overrides it. A selected identity never
+falls back to the hosting context's OpenShift login, so a missing token fails instead
+of silently using an administrator credential. Identities without `token-env` are
+browser-only and are rejected for API calls. Python fixtures read entries with
+[`provider_identity`](../automation.md#provider-identities).
 
 ## Tenant gateway and identity
 

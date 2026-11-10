@@ -110,8 +110,9 @@ passing them to the library. See [subscriptions](subscriptions.md).
 
 ## Execution and local data
 
-Jenkins runs static checks and offline unit tests. JUnit results and coverage are
-retained. See [CI setup](../ci/README.md).
+Static checks and offline unit tests run locally using the commands in the
+[root README](../README.md). CI integration is deferred; tests must remain suitable
+for unattended, headless execution.
 
 Local configuration, audit logs, ownership/session metadata and key secrets live
 in the gitignored `.config/`, `.logs/`, `.state/` and `.secrets/` directories.

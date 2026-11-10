@@ -48,8 +48,6 @@ tests/unit/       Offline support-code checks
 .secrets/         One-time tenant API-key files (gitignored)
 examples/         Shareable configuration templates and usage examples
 docs/             Project documentation
-ci/               Jenkins agent and execution guidance
-Jenkinsfile       Dependency installation and static checks
 pyproject.toml    Packaging, dependencies, pytest markers, and check settings
 uv.lock           Reproducible dependency resolution
 ```
@@ -65,16 +63,16 @@ uv run --frozen --extra dev --extra ui python -m ai_grid_e2e.cli_reference --che
 uv run --frozen --extra dev --extra ui pytest tests/unit --junitxml=reports/unit.xml
 ```
 
-Jenkins adds coverage reporting without a minimum gate. To measure it locally, add
-`--cov=ai_grid_e2e --cov-report=term-missing` to the unit command. Tests have a
-600-second infrastructure hang limit; see [CI setup](ci/README.md).
+To measure coverage locally, add `--cov=ai_grid_e2e --cov-report=term-missing`
+to the unit command. Tests have a 600-second infrastructure hang limit.
+CI integration is deferred; tests must still support unattended, headless execution.
 
 `ag` is the CLI name; `ai-grid` remains available as an alias. Run `uv sync --frozen
 --extra dev` after updating this checkout to install the new command.
 
 When changing commands, regenerate the reference with
 `uv run --frozen --extra dev python -m ai_grid_e2e.cli_reference` and include the
-updated pages. Jenkins rejects stale pages. See [reference maintenance](docs/cli-maintenance.md)
+updated pages. Run the freshness check locally before completing the change. See [reference maintenance](docs/cli-maintenance.md)
 for updating descriptions, examples and task guides alongside script changes.
 
 ## Resource files
@@ -406,6 +404,5 @@ For updates and other inventory operations, see [patch](docs/cli/ag-patch.md),
 
 Functional and scenario test subfolders will be created when their cases are implemented.
 See [AGENTS.md](AGENTS.md) for the test plan and research, and
-[ci/README.md](ci/README.md) for Jenkins prerequisites. Jenkins runs static checks
-and offline utility tests and publishes JUnit output. This walkthrough is a live
-procedure; its commands are not executed by the offline pipeline.
+[tests/README.md](tests/README.md) for test instructions. CI integration is deferred.
+This walkthrough is a live procedure; offline utility tests do not execute it.

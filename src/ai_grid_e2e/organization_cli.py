@@ -168,6 +168,7 @@ def organization_command(args: argparse.Namespace) -> None:
             "provider_route",
             "provider_ca_file",
             "provider_token_env",
+            "provider_identity",
         ):
             if getattr(args, flag):
                 resolved += ["--" + flag.replace("_", "-"), str(getattr(args, flag))]

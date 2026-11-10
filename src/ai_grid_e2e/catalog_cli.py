@@ -24,6 +24,7 @@ PROVIDER_OPTIONS = (
     "provider_route",
     "provider_ca_file",
     "provider_token_env",
+    "provider_identity",
 )
 TENANT_OPTIONS = (
     "tenant_url",
@@ -63,6 +64,7 @@ def catalog_arguments(command: argparse.ArgumentParser, *, provider_only: bool =
         "provider_route",
         "provider_ca_file",
         "provider_token_env",
+        "provider_identity",
     )
 
 

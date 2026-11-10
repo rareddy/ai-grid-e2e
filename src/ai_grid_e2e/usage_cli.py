@@ -103,6 +103,7 @@ def usage_command(args: argparse.Namespace) -> None:
             "provider_route",
             "provider_ca_file",
             "provider_token_env",
+            "provider_identity",
         ):
             value = getattr(args, name)
             if value is not None:

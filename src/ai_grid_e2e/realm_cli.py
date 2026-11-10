@@ -271,6 +271,7 @@ def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) 
         "provider_route",
         "provider_ca_file",
         "provider_token_env",
+        "provider_identity",
     )
     if creating:
         command.add_argument(

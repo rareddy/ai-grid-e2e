@@ -45,6 +45,23 @@ Route against an explicit URL, and resolves the appropriate token and CA. It
 never prompts or modifies the environment/overrides. Credentials remain
 references, not dataclass values. Provider CLI commands use these same routines.
 
+### Provider identities
+
+Select a configured `provider.identities` entry for API calls with
+`ProviderOverrides(identity="unauthorized")`; its `token-env` is used and the hosting
+context's own login is never substituted. Browser fixtures read the sign-in
+references with `provider_identity`:
+
+```python
+from ai_grid_e2e.provider_access import provider_identity
+
+admin = provider_identity(environment, "cpa-admin")
+# admin.username, admin.password_env, admin.login_idp, admin.login_origin
+```
+
+The result contains references only; read the password from `password_env` at the
+point of entry. See [provider identities](cli/configuration.md#provider-identities).
+
 ## Subscription group input
 
 The subscription lifecycle library accepts explicit group names and uses CPA alone:

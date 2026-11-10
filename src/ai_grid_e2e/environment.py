@@ -135,15 +135,36 @@ class Environment:
             }
             if keycloak.get("ca_file"):
                 keycloak["ca_file"] = str((path.parent / keycloak["ca_file"]).resolve())
-            provider_aliases = {"token-env": "token_env", "certificate-authority": "ca_file"}
+            provider_aliases = {
+                "token-env": "token_env",
+                "certificate-authority": "ca_file",
+                "login-origin": "login_origin",
+            }
             provider = {
                 provider_aliases.get(key, key): value
                 for key, value in context.get("provider", {}).items()
             }
-            if set(provider) - {"context", "namespace", "route", "url", "token_env", "ca_file"}:
+            if set(provider) - {
+                "context",
+                "namespace",
+                "route",
+                "url",
+                "token_env",
+                "ca_file",
+                "login_origin",
+                "identities",
+            }:
                 raise ConfigError(
-                    "Unsupported provider setting; use URL/context and token-env references."
+                    "Unsupported provider setting; use URL/context, token-env, login-origin "
+                    "and identities references."
                 )
+            if "identities" in provider:
+                provider["identities"] = provider_identities(provider["identities"])
+            if "login_origin" in provider and (
+                not isinstance(provider["login_origin"], str)
+                or not provider["login_origin"].strip()
+            ):
+                raise ConfigError("provider.login-origin must be a nonempty HTTPS origin.")
             if provider.get("ca_file"):
                 provider["ca_file"] = str((path.parent / provider["ca_file"]).resolve())
             tenant_aliases = {
@@ -247,6 +268,39 @@ class Environment:
             raise ConfigError(
                 "Cannot load environment; compare its YAML with examples/environment.example.yaml."
             ) from None
+
+
+PROVIDER_IDENTITY_FIELDS = frozenset(
+    {"username", "password_env", "token_env", "login_idp", "login_origin"}
+)
+
+
+def provider_identities(value: Any) -> dict[str, dict[str, str]]:
+    """Validate named provider-console identities: credential references, never values.
+
+    Each identity needs a token reference for API calls, a username/password reference
+    for console sign-in, or both. Membership is user-defined: an identity is not
+    assumed to have provider permissions (for example, a deliberately unauthorized user).
+    """
+    if not isinstance(value, dict):
+        raise ConfigError("Provider identities must map names to credential references.")
+    normalized = {}
+    for name, identity in value.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(identity, dict):
+            raise ConfigError("Each provider identity needs a name and credential references.")
+        identity = {key.replace("-", "_"): item for key, item in identity.items()}
+        if (
+            set(identity) - PROVIDER_IDENTITY_FIELDS
+            or any(not isinstance(v, str) or not v.strip() for v in identity.values())
+            or ("password_env" in identity and "username" not in identity)
+            or not ("token_env" in identity or "password_env" in identity)
+        ):
+            raise ConfigError(
+                "Provider identity requires token-env, or username with password-env, or both; "
+                "optional login-idp/login-origin are supported. Never store a credential value."
+            )
+        normalized[name] = identity
+    return normalized
 
 
 def load_environment(path: Path, context_name: str | None = None) -> Environment:

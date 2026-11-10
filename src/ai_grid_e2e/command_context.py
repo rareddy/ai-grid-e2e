@@ -125,6 +125,7 @@ class Invocation(argparse.Namespace):
                 "provider_route",
                 "provider_ca_file",
                 "provider_token_env",
+                "provider_identity",
             ),
             "directory": (
                 "url",
@@ -165,6 +166,7 @@ class Invocation(argparse.Namespace):
                 provider_route=provider.route,
                 provider_ca_file=provider.ca_file,
                 provider_token_env=provider.token_env,
+                provider_identity=provider.identity,
             )
         elif persona == "directory" and self.state.directory_target is not None:
             directory = self.state.directory_target

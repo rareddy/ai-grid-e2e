@@ -124,3 +124,58 @@ def test_command_references_keep_common_option_tables_on_configuration_page():
             assert "[Shared configuration](configuration.md)" in page
     assert "| `--environment, -e` |" in pages["configuration.md"]
     assert "| `--request-file` |" in pages["ag-query.md"]
+
+
+def _provider_file(tmp_path, provider_yaml):
+    path = tmp_path / "ai-grid.yaml"
+    path.write_text(
+        "apiVersion: ai-grid.io/v1alpha1\nkind: Config\ncurrent-context: local\n"
+        "contexts:\n- name: local\n  context:\n    clusters: [hub]\n    provider:\n" + provider_yaml
+    )
+    return path
+
+
+def test_provider_identities_load_as_references(tmp_path):
+    from ai_grid_e2e.environment import Environment
+
+    path = _provider_file(
+        tmp_path,
+        "      context: hub\n"
+        "      login-origin: https://oauth.hub.test\n"
+        "      identities:\n"
+        "        cpa-admin:\n"
+        "          username: grid-admin\n"
+        "          password-env: QE_CPA_PASSWORD\n"
+        "          token-env: QE_CPA_TOKEN\n"
+        "          login-idp: htpasswd\n"
+        "        unauthorized:\n"
+        "          token-env: QE_UNAUTHORIZED_TOKEN\n",
+    )
+    provider = Environment.load(path).provider
+    assert provider["login_origin"] == "https://oauth.hub.test"
+    assert provider["identities"]["cpa-admin"] == {
+        "username": "grid-admin",
+        "password_env": "QE_CPA_PASSWORD",
+        "token_env": "QE_CPA_TOKEN",
+        "login_idp": "htpasswd",
+    }
+    assert provider["identities"]["unauthorized"] == {"token_env": "QE_UNAUTHORIZED_TOKEN"}
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        "          password: inline-value\n",
+        "          password-env: QE_PASSWORD\n",
+        "          username: only-a-name\n",
+        "          token-env: ''\n",
+    ],
+)
+def test_invalid_provider_identities_are_rejected(tmp_path, identity):
+    from ai_grid_e2e.environment import Environment
+    from ai_grid_e2e.errors import ConfigError
+
+    header = "      context: hub\n      identities:\n        bad:\n"
+    path = _provider_file(tmp_path, header + identity)
+    with pytest.raises(ConfigError, match="Provider identity|Cannot load"):
+        Environment.load(path)

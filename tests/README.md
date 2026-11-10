@@ -44,7 +44,9 @@ cross-organization denial, ownership, versioned deletion of the managed catalog 
 confirmation, and sanitized replay. They support `CPA-GIT-11`/`RHAI-19921` prerequisites
 and do not establish `CPA-UI-12`/`RHAI-19922`, GitOps reconciliation, quota, or inference.
 
-Functional/API and UI scenario suites are not currently implemented. Preserve the
+Functional/API and UI scenario suites are not currently implemented; their grouping,
+fixtures and run order are planned in [the test execution plan](test-execution-plan.md).
+Preserve the
 existing plan's case IDs and Jira references when adding product tests.
 
 Tenant model utility checks support `T-UI-02` (P0/Auto, U-T-A1 and U-T-B1)/`RHAI-19932`.
@@ -108,6 +110,8 @@ flag-command output without live calls.
 
 `unit/test_framework_boundaries.py` enforces import layering, shared HTTPS policy,
 resolved-target reuse, explicit stable storage roots, canonical subscription views,
-shared chat validation and read-only credential separation. Coverage is measured
-in Jenkins without a minimum gate; pytest-timeout applies a 600-second hang limit.
+shared chat validation and read-only credential separation. Local coverage measurement
+is optional; pytest-timeout applies a 600-second hang limit. CI integration is deferred;
+tests must remain runnable unattended with configuration, secret references and a
+headless browser when needed.
 See [the review assessment](../review-by-sol.md) for remaining integration gaps.

@@ -68,6 +68,7 @@ def resolve_provider_target(
         route=args.provider_route,
         ca_file=args.provider_ca_file,
         token_env=args.provider_token_env,
+        identity=args.provider_identity,
         kubeconfig=str(kubeconfig) if kubeconfig else None,
     )
     try:

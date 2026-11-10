@@ -185,3 +185,81 @@ def test_keycloak_error_remains_a_compatibility_export_only():
     from ai_grid_e2e.keycloak.transport import KeycloakError
 
     assert KeycloakError is AgError
+
+
+def provider_environment(**identities):
+    return Environment(
+        [Cluster("hub", "hub", "hub-context")],
+        provider={
+            "url": "https://provider.test",
+            "login_origin": "https://oauth.hub.test",
+            "identities": identities,
+        },
+    )
+
+
+def test_provider_identity_selects_its_token_reference():
+    from ai_grid_e2e.provider_access import ProviderOverrides, resolve_provider
+
+    environment = provider_environment(unauthorized={"token_env": "QE_UNAUTHORIZED_TOKEN"})
+    target = resolve_provider(environment, ProviderOverrides(identity="unauthorized"))
+    assert target.token_env == "QE_UNAUTHORIZED_TOKEN" and target.identity == "unauthorized"
+    explicit = ProviderOverrides(identity="unauthorized", token_env="CUSTOM_PROVIDER_TOKEN")
+    assert resolve_provider(environment, explicit).token_env == "CUSTOM_PROVIDER_TOKEN"
+
+
+def test_unknown_or_browser_only_provider_identity_is_rejected_for_api_calls():
+    from ai_grid_e2e.errors import ConfigError
+    from ai_grid_e2e.provider_access import ProviderOverrides, resolve_provider
+
+    environment = provider_environment(
+        console={"username": "grid-admin", "password_env": "QE_CONSOLE_PASSWORD"}
+    )
+    with pytest.raises(ConfigError, match="no token-env"):
+        resolve_provider(environment, ProviderOverrides(identity="console"))
+    with pytest.raises(ConfigError, match="provider.identities"):
+        resolve_provider(environment, ProviderOverrides(identity="missing"))
+
+
+def test_selected_identity_never_falls_back_to_hosting_context_login(monkeypatch):
+    from ai_grid_e2e import provider_access
+    from ai_grid_e2e.errors import ConfigError
+    from ai_grid_e2e.provider_access import ProviderOverrides, open_provider
+
+    monkeypatch.setattr(
+        provider_access.discovery, "oc", lambda *a, **kw: pytest.fail("No admin token fallback")
+    )
+    environment = provider_environment(
+        unauthorized={"token_env": "AI_GRID_PROVIDER_TOKEN", "username": "no-role"}
+    )
+    with pytest.raises(ConfigError, match="AI_GRID_PROVIDER_TOKEN"):
+        with open_provider(environment, ProviderOverrides(identity="unauthorized")):
+            pass
+
+
+def test_provider_identity_reference_uses_provider_login_origin_default():
+    from ai_grid_e2e.provider_access import provider_identity
+
+    environment = provider_environment(
+        admin={"username": "grid-admin", "password_env": "QE_PASSWORD", "login_idp": "htpasswd"},
+        other={"token_env": "QE_TOKEN", "login_origin": "https://other.test"},
+    )
+    admin = provider_identity(environment, "admin")
+    assert admin.login_origin == "https://oauth.hub.test" and admin.login_idp == "htpasswd"
+    assert provider_identity(environment, "other").login_origin == "https://other.test"
+    assert "QE_PASSWORD" in repr(admin) and "secret" not in repr(admin).lower()
+
+
+def test_cli_provider_identity_reaches_overrides_and_replay(monkeypatch, tmp_path):
+    monkeypatch.setenv("QE_UNAUTHORIZED_TOKEN", "private-token")
+    file = tmp_path / "environment.yaml"
+    file.touch()
+    environment = provider_environment(unauthorized={"token_env": "QE_UNAUTHORIZED_TOKEN"})
+    args = arguments("-e", str(file), "--provider-identity", "unauthorized")
+    with patch("ai_grid_e2e.configuration.Environment.load", return_value=environment):
+        selected = resolve_provider_target(args)
+    target = selected.state.provider_target
+    assert target.identity == "unauthorized" and target.token_env == "QE_UNAUTHORIZED_TOKEN"
+    replay = selected.replay_flags("provider")
+    assert replay[replay.index("--provider-identity") + 1] == "unauthorized"
+    assert "private-token" not in replay

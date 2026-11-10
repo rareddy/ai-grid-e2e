@@ -45,7 +45,7 @@ or browser state, authenticate, or execute example commands. No new dependency, 
 server or skill is required. Example validation checks argparse syntax only; it does
 not establish that a resource exists or a live workflow passed.
 
-Jenkins checks freshness during static checks. `--check` writes nothing and fails on
+Run the freshness check locally. `--check` writes nothing and fails on
 missing, changed or obsolete generated pages. New/removed commands require reviewed
 metadata; options without parser help require an explicit description. Options and
 defaults cannot silently drift from the parser. Behavioral changes still require
