@@ -37,6 +37,12 @@ With -i and no supplied groups, enter comma-separated names. Names must match to
 groups; default creation does not connect to Keycloak or validate directory definitions.
 Repeat --model as needed. Supply --token-limit/--window or explicit --unlimited.
 
+CPA takes bare group names plus the organization UUID and qualifies its internal
+managed-policy subjects as ORGANIZATION_UUID/group-name. Readback validates those
+exact subjects independently of the token identity contract, along with model
+references and the subscription settings. Matching existing entries are reused
+without writes; catalog verification does not establish live entitlement.
+
 Add --groups-from-keycloak to discover group definitions from the organization's
 linked local realm. With -i, select from the complete dynamic list; otherwise supply
 --group names to validate. With -f, supply spec.groups in the document and keep

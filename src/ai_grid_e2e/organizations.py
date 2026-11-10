@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, HttpStatusError
 from ai_grid_e2e.ownership import ReceiptStore, require_owned
 from ai_grid_e2e.patching import verify_patch
 from ai_grid_e2e.policy import is_protected
@@ -69,22 +69,13 @@ def organization_receipts(directory: Path, origin: str) -> ReceiptStore:
 
 
 def organization_dependencies(provider: Provider, organization: dict[str, Any]) -> None:
+    """Check Grid dependencies; external IdP users/groups have independent lifetimes."""
     for item in provider.items("Subscriptions"):
         org = item.get("spec", {}).get("organization", {}).get("id")
         if not isinstance(org, str) or not org:
             raise AgError("Invalid subscription organization inventory; cleanup blocked.")
         if org == organization["id"]:
             raise AgError("Organization has subscriptions; remove them first.")
-    page = provider.call(
-        "Tenants", "ListMembers", {"id": organization["id"], "offset": 0, "limit": 1}
-    )
-    if not isinstance(page, dict) or not isinstance(page.get("items", []), list):
-        raise AgError("Member inventory is unavailable; cleanup blocked.")
-    total = page.get("total", len(page.get("items", [])))
-    if type(total) is not int or total < 0:
-        raise AgError("Invalid member inventory; cleanup blocked.")
-    if total or page.get("items"):
-        raise AgError("Organization has members; remove memberships before cleanup.")
 
 
 @dataclass(frozen=True)
@@ -193,7 +184,22 @@ def apply_organization(
         ):
             raise AgError("Organization changed after preview; review a fresh preview.")
         if creating and not existing:
-            response = provider.call("Tenants", "Create", {"object": desired})
+            try:
+                response = provider.call("Tenants", "Create", {"object": desired})
+            except HttpStatusError as error:
+                if error.status_code != 404 or not desired.get("spec", {}).get("identityProvider"):
+                    raise
+                raise HttpStatusError(
+                    "Provider Tenants/Create failed (HTTP 404). Check the broker Secret reference "
+                    "in CPA's AI_GRID_IDP_SECRET_NAMESPACE (required key: client-secret), "
+                    "the IdP prerequisites and deployed Tenants/Create support. "
+                    "Response omitted; creation was not retried. Inspect organizations "
+                    "before retrying; partial state may remain.",
+                    service=error.service,
+                    status_code=error.status_code,
+                    product_code=error.product_code,
+                    headers=error.headers,
+                ) from None
             created = response.get("object", {}) if response else {}
             if not isinstance(created.get("id"), str) or not created["id"]:
                 raise AgError("CPA create did not return a UUID; inspect before retrying.")

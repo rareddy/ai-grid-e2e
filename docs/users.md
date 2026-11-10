@@ -5,7 +5,7 @@ manage that reference directory; production customers bring their own IdP. See
 [the identity model](command-identities.md#customer-idp-and-keycloak-reference-implementation).
 
 `ag create user` provisions a realm-local account, joins selected company groups and
-assigns AI Grid organization roles. It shares environment discovery, administrator
+assigns the company's `saas-broker` client roles. It shares environment discovery, administrator
 authentication, TLS, preview/apply, JSON output and private [audit logs](audit.md).
 
 The current flow follows the [Keycloak Admin UI guide](../../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md).
@@ -13,10 +13,24 @@ Company group memberships directly supply `groups`; native `saas-broker` client 
 supply `roles`. The shared broker supplies the trusted organization UUID and name.
 No company `maas_groups` or `maas_roles` attributes are written.
 
+## Shared realm prerequisite
+
+Company user/group provisioning is independent of the platform broker. With the
+current native claim mappings, user creation and group selection read and write
+only the company realm. They do not inspect `saas` profiles, organizations, IdPs or
+token mappers. They can run before a Grid organization exists.
+
+Platform engineering owns the shared `saas` realm and customer IdP onboarding.
+Company administrators should not modify it. Successful local provisioning does
+not establish that Grid login or authorization works; verify those separately
+after [CPA organization onboarding](organizations.md). The earlier `ADMIN_EDIT`
+preflight was a utility coupling, not proof of a product login failure. See the
+[platform contract investigation](shared-idp-profile-gap.md).
+
 ## Create a user
 
-Create the [realm](create-realm.md), onboard its [organization](organizations.md),
-then create its groups and users:
+Create the [realm](create-realm.md), then its groups and users. Onboard the
+[organization](organizations.md) separately before Grid login:
 
 ```bash
 uv run ag create group ai-grid-users --realm acme-corp --cluster ai-grid-hub --apply
@@ -44,15 +58,23 @@ uv run ag create user alice --realm acme-corp --cluster ai-grid-hub \
 ```
 
 For Jenkins, bind the initial password to `AI_GRID_USER_PASSWORD` or select another
-variable with `--password-env`. Passwords are temporary by default;
-`--permanent-password` avoids a password-change prompt for controlled test accounts.
+variable with `--password-env`. New user passwords are always permanent
+(`temporary: false`). `--permanent-password` remains a compatibility flag;
+it is not required. Resource files may omit `permanentPassword` or set it to `true`;
+`false` is rejected.
 Existing passwords are always preserved.
 
-Real addresses are created unverified with a `VERIFY_EMAIL` required action. Complete
-verification before portal login. Only an explicit `--verify-test-email` marks a
-fictitious `.test` address verified and removes its `VERIFY_EMAIL` action; other required
-actions and existing verified states are preserved. With IdP email trust off, verification
-is also required in the shared realm. The utility does not send verification messages.
+Supplied email addresses are marked verified by default for this reference-IdP
+provisioning utility, including `alice@acme.corp`. Repeating `ag create user` also
+marks an existing email verified and removes only its `VERIFY_EMAIL` required
+action. Passwords, memberships, roles and unrelated required actions are preserved.
+The old `--verify-test-email` flag and `verifyTestEmail` resource property remain
+accepted for compatibility; neither is required, and no `.test` suffix is needed.
+An account with no email is not marked verified. No verification message is sent.
+
+This changes only the company account. If the platform's IdP configuration does not
+trust upstream email verification, shared-realm verification is a separate platform
+login concern; the user utility does not update `saas` or its trust settings.
 
 Omit both `--group` and `--role` in a flag-only command for a local account without
 AI Grid grants. In interactive mode, `--no-groups` skips the group picker. Administration
@@ -81,17 +103,22 @@ role scope mappings when **Full Scope Allowed** is disabled.
 These client roles do not grant Keycloak directory administration. The optional
 `realm-management` delegation in the guide must be assigned separately by an administrator.
 
-The tool finds the company organization through an IdP with the selected realm's exact
-issuer. `--organization-alias` narrows ambiguity; `--shared-realm` selects a nonstandard
-broker realm. It verifies the hardcoded organization bindings and native transport
-before granting access. This does not require a portal client named `tenant-demo`.
+For native grants, the tool validates only the company broker's outgoing group/role
+mappers, role definitions and scope. It does not look up an organization or assert
+Grid access. Results include the expected groups/roles, without an inferred
+organization UUID or shared IdP alias. This does not require a portal client named
+`tenant-demo`.
 
 The shared account receives `maas_groups`, `maas_roles`, `maas_org_id` and `maas_org_name`
 at the next broker login. On the updated contract, subscriptions/policies use the exact
 plain group names plus a separate organization ID. No subscription, API key, brokered
 account or live login is created by user provisioning.
 
-Complete legacy organization-JSON connections retain their previous attribute transport.
+Complete legacy organization-JSON connections retain their previous attribute transport
+and shared connection checks. Only that historical path uses `--organization-alias`
+to select the organization and `--shared-realm` to select the broker realm. Native
+provisioning accepts `--organization-alias` for compatibility, warns and ignores it;
+omit it in new commands. `--shared-realm` still protects that realm from mutations.
 Existing flat company attribute mappers or stale company authorization attributes require
 explicit migration; the utility does not silently convert them or recreate accounts.
 Preview/results report the detected `identity_contract` and expected groups/roles;

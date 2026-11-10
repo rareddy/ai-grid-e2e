@@ -6,7 +6,7 @@
 
 Fetch provider usage-log request counts, recorded tokens or individual records.
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Read-only, browser-free CPA console/Perses API calls. Discovers the configured project and exposed Loki datasource; if several exist, choose --datasource. No direct Loki access or tenant/provider credential fallback. Defaults to individual usage-log records. --summary aggregates all matching ingested records in a fixed (start,end] window: request counts by response type and recorded total/prompt/completion tokens from hit records. Missing token samples are null, not zero. Default grouping is model; repeat --group-by for organization, user, subscription or cluster. Filters are exact values. --usage-cluster filters log attribution; --cluster selects the provider hosting cluster. Log records contain selected attributes only, omitting raw bodies and unknown fields. --limit applies only to logs (default 100, maximum 1000); truncated is explicit. Default lookback is 1h, maximum 7d. --start excludes --since; timestamps require timezone and whole-second precision. Queries reject warnings and unexpected result shapes. Capture/ingestion gaps, fallback zero tokens and producer-cluster labels do not establish billing completeness or inference-spoke attribution. Audit excludes queries/results; resolved replay pins the absolute window. Output may contain user/organization metadata.
+Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Read-only, browser-free CPA console/Perses API calls. Discovers the configured project and exposed Loki datasource; if several exist, choose --datasource. No direct Loki access or tenant/provider credential fallback. Defaults to a summary; --summary is optional. Summaries aggregate all matching ingested records in a fixed (start,end] window: request counts by response type and recorded total/prompt/completion tokens from hit records. Missing token samples are null, not zero. Default grouping is model; repeat --group-by for organization, user, subscription or cluster. Filters are exact values. --usage-cluster filters log attribution; --cluster selects the provider hosting cluster. Log records contain selected attributes only, omitting raw bodies and unknown fields. --limit N selects individual logs instead of a summary (1–1000 records); truncated is explicit. --limit cannot be combined with --summary or --group-by. Default lookback is 1h, maximum 7d. --start excludes --since; timestamps require timezone and whole-second precision. Queries reject warnings and unexpected result shapes. Capture/ingestion gaps, fallback zero tokens and producer-cluster labels do not establish billing completeness or inference-spoke attribution. Audit excludes queries/results; resolved replay pins the absolute window. Output may contain user/organization metadata.
 
 ```text
 ag list usage [-h] [--as {provider}] [--summary] [--since SINCE | --start START] [--end END]
@@ -21,7 +21,7 @@ ag list usage [-h] [--as {provider}] [--summary] [--since SINCE | --start START]
 ```bash
 ag list usage --since 1h --model smollm2-135m-instruct
 ag list usage --since 1d --limit 20 -o json
-ag list usage --summary --since 1h --organization-id ORGANIZATION_UUID --group-by user --group-by model -o json
+ag list usage --since 1h --organization-id ORGANIZATION_UUID --group-by user --group-by model -o json
 ```
 
 ## Input
@@ -34,7 +34,7 @@ Pass time windows, filters and `--summary` as command-line options. Use `-o json
 | --- | --- | --- | --- |
 | `-h, --help` | flag | `—` | show this help message and exit |
 | `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `--summary` | flag | `false` | Aggregate request/token metrics instead of listing usage-log records |
+| `--summary` | flag | `false` | Aggregate request/token metrics (default); cannot combine with --limit |
 | `--since` | string | `—` | Lookback duration, e.g. 30m, 1h, 1d; default 1h, maximum 7d |
 | `--start` | string | `—` | Start RFC3339 timestamp with timezone, whole-second precision |
 | `--end` | string | `—` | End RFC3339 timestamp; defaults to the current UTC second |
@@ -45,7 +45,7 @@ Pass time windows, filters and `--summary` as command-line options. Use `-o json
 | `--subscription` | string | `—` | Exact subscription value in usage records |
 | `--usage-cluster` | string | `—` | Exact cluster value in usage records |
 | `--group-by` | string | `—` | Summary grouping; repeat as needed, default model Repeatable. Choices: `model`, `organization`, `user`, `subscription`, `cluster`. |
-| `--limit` | int | `—` | Logs only: most recent records, default 100, maximum 1000 |
+| `--limit` | int | `—` | List this many individual log records instead of a summary (1–1000) |
 
 At most one of `--since`, `--start`.
 

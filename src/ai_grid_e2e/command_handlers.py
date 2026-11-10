@@ -20,7 +20,6 @@ HANDLERS = {
     "provider-organizations": ("catalog_cli", "provider_catalog_command"),
     "provider-patch": ("resource_cli", "provider_resource_command"),
     "provider-clusters": ("resource_cli", "provider_resource_command"),
-    "provider-members": ("resource_cli", "provider_resource_command"),
     "directory-read": ("directory_cli", "directory_command"),
     "directory-patch": ("directory_cli", "directory_command"),
     "key-catalog": ("key_catalog_cli", "key_catalog_command"),

@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, HttpStatusError
 from ai_grid_e2e.ownership import Annotation, OwnershipMarker, require_owned
 from ai_grid_e2e.provider import Provider
 
@@ -95,6 +95,11 @@ class ModelOptions:
             raise AgError("Use a supported model URI without credentials, query, or fragment.")
         if not self.clusters or len(set(self.clusters)) != len(self.clusters):
             raise AgError("Select at least one unique target cluster.")
+        if any(any(char in ref for char in "/:@") for ref in self.base_refs):
+            raise AgError(
+                "Serving presets are installed configuration names; "
+                "pass a container image with --image instead of --base-ref."
+            )
         if not 0 <= self.replicas <= 99:
             raise AgError("Replicas must be between 0 and 99.")
         for value in (*self.base_refs, *self.clusters, self.runtime, self.image):
@@ -152,6 +157,9 @@ def plan_model(provider: Provider, options: ModelOptions) -> dict[str, Any]:
         raise AgError(
             "Selected target clusters are not eligible: "
             + ", ".join(sorted(set(options.clusters) - set(eligible)))
+            + ". Current eligible clusters: "
+            + (", ".join(eligible) or "none")
+            + ". Eligibility is rechecked through CPA before preview and apply."
         )
     existing = provider.call("Models", "Get", {"id": options.name}, optional=True)
     if existing is not None:
@@ -163,7 +171,7 @@ def plan_model(provider: Provider, options: ModelOptions) -> dict[str, Any]:
     ]
     if not options.base_refs and not options.image:
         warnings.append(
-            "No preset or image supplied: KServe's default NVIDIA vLLM image applies. "
+            "No preset or image supplied: the platform's default NVIDIA vLLM image applies. "
             "Check GPU capacity and model compatibility."
         )
     return {
@@ -197,14 +205,36 @@ def apply_model(provider: Provider, options: ModelOptions) -> dict[str, Any]:
     plan = plan_model(provider, options)
     desired = options.desired()
     MODEL_MARKER.stamp(desired)
-    provider.call("Models", "Create", {"object": desired})
-    response = provider.call("Models", "Get", {"id": options.name})
+    guidance = "Inspect the provider catalog before retrying."
+    try:
+        provider.call("Models", "Create", {"object": desired})
+    except AgError as exc:
+        if isinstance(exc, HttpStatusError) and exc.status_code < 500 and exc.status_code != 408:
+            raise
+        # Keep the original category and HTTP metadata for structured output and audit.
+        exc.args = (f"{exc} Submission is unconfirmed; the model may have been saved. {guidance}",)
+        raise
+    try:
+        response = provider.call("Models", "Get", {"id": options.name})
+    except AgError as exc:
+        exc.args = (
+            f"{exc} Provider accepted creation, but catalog verification failed. {guidance}",
+        )
+        raise
     if not response or not contains(response.get("object"), desired):
         raise AgError(
             "Model may have been saved, but catalog readback did not match. "
-            "Inspect it before retrying; no rollback attempted."
+            f"{guidance} No rollback attempted."
         )
-    return {**plan, "status": "saved", "completed_actions": plan["actions"]}
+    return {
+        **plan,
+        "status": "saved",
+        "message": "Deployment submitted; provider catalog verified. "
+        "Cluster readiness and inference have not been verified.",
+        "catalog_verified": True,
+        "deployment_verified": False,
+        "completed_actions": plan["actions"],
+    }
 
 
 def plan_undeploy(

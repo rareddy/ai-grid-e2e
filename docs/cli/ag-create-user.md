@@ -6,7 +6,21 @@
 
 Create a user in an existing company realm.
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Select existing AI Grid Tenant User groups using repeated --group or --no-groups. With groups selected, the organization role defaults to users; admins is explicit and separate from group membership. Email must be verified for login; only controlled .test accounts may use --verify-test-email. Passwords use an environment reference or hidden interactive input.
+Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Select existing AI Grid Tenant User groups using repeated --group or --no-groups. With groups selected, the organization role defaults to users; admins is explicit and separate from group membership. Supplied email addresses are verified by default. Repeating create also verifies an existing email and removes only VERIFY_EMAIL; passwords and unrelated required actions are preserved. --verify-test-email remains a compatibility flag and is not required. Passwords use an environment reference or hidden interactive input.
+
+Native group/client-role provisioning uses only the company realm and can run
+before Grid organization onboarding. It validates local broker mappers and role
+scope without reading or changing shared saas settings. The result does not prove
+Grid login or entitlement. --organization-alias is a legacy selector; native
+provisioning ignores it with a warning. Historical organization-JSON transport
+retains its linked-organization checks. See the
+[provisioning boundary](../users.md#shared-realm-prerequisite).
+
+New user passwords are always permanent (`temporary: false`); no first-login
+password change is requested by this utility. `--permanent-password` is retained
+for compatibility and is not required. Resource files may omit `permanentPassword`
+or set it to `true`; `false` is rejected. Existing passwords and unrelated required
+actions are preserved.
 
 ```text
 ag create user [-h] [--apply | --dry-run] [--realm REALM] [--email EMAIL]
@@ -62,16 +76,16 @@ The file example previews the operation. Replace `--dry-run` with `--apply` to e
 | `--apply` | flag | `false` | Execute the previewed changes |
 | `--dry-run` | flag | `false` | Preview only, even interactively |
 | `--realm` | string | `—` | Realm containing the user |
-| `--email` | string | `—` | User email address; verification is required for the supported login flow. |
+| `--email` | string | `—` | User email address; reference-IdP provisioning marks it verified by default. |
 | `--first-name` | string | `—` | User's given name. |
 | `--last-name` | string | `—` | User's family name. |
 | `--group` | NAME | `—` | AI Grid Tenant User group name/path; repeat for each group Repeatable. |
 | `--no-groups` | flag | `false` | Skip AI Grid Tenant User group selection |
 | `--role` | string | `—` | Organization role, separate from groups; defaults to users Repeatable. Choices: `users`, `admins`. |
-| `--organization-alias` | string | `—` | Company organization; otherwise infer through its shared-realm IdP link |
+| `--organization-alias` | string | `—` | Legacy organization/IdP selector; ignored for native realm-local grants |
 | `--password-env` | string | `AI_GRID_USER_PASSWORD` | Environment variable holding a new user's initial password |
-| `--permanent-password` | flag | `false` | Avoid a password-change prompt for a controlled test account |
-| `--verify-test-email` | flag | `false` | Verify a controlled fictitious .test email; real addresses must verify |
+| `--permanent-password` | flag | `true` | Compatibility flag; new user passwords are always permanent |
+| `--verify-test-email` | flag | `false` | Compatibility flag; supplied user emails are verified by default |
 | `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
 
 At most one of `--apply`, `--dry-run`.

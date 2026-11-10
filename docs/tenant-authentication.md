@@ -29,11 +29,15 @@ log in headlessly through installed Google Chrome with configured credential ref
 There is no separate non-interactive flag and no terminal-based mode detection.
 
 With `-i`, the command offers the configured login details for confirmation. Accept
-them, or edit the gateway, username, trusted Keycloak origin, company IdP alias and
-password-variable reference. Missing passwords use hidden terminal input and remain
-in memory only. With no configured details, interactive mode collects them. Selecting
-`browser` as the sign-in method opens manual federation, including Google/MFA when
-configured. The command detects the return to the portal and verifies `/whoami`;
+them or edit the gateway, then choose a sign-in method: press Enter for `browser`
+(the interactive default) to sign in yourself on the website, or type `password`
+for automatic login.
+Accepting saved settings does not skip this choice. Password login can also edit
+the username, trusted Keycloak origin, company IdP alias and password-variable
+reference. Missing passwords use hidden terminal input and remain in memory only;
+manual browser login does not collect a password in the terminal. With no configured
+details, interactive mode collects them. Selecting `browser` opens manual federation,
+including Google/MFA when configured. The command detects the return to the portal and verifies `/whoami`;
 no Enter acknowledgement is needed.
 
 `--login-idp ALIAS` selects the broker company; `--headed` shows automatic login.

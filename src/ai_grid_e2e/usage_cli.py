@@ -18,7 +18,7 @@ def usage_arguments(command: argparse.ArgumentParser) -> None:
     command.add_argument(
         "--summary",
         action="store_true",
-        help="Aggregate request/token metrics instead of listing usage-log records",
+        help="Aggregate request/token metrics (default); cannot combine with --limit",
     )
     dates = command.add_mutually_exclusive_group()
     dates.add_argument(
@@ -51,7 +51,9 @@ def usage_arguments(command: argparse.ArgumentParser) -> None:
         help="Summary grouping; repeat as needed, default model",
     )
     command.add_argument(
-        "--limit", type=int, help="Logs only: most recent records, default 100, maximum 1000"
+        "--limit",
+        type=int,
+        help="List this many individual log records instead of a summary (1–1000)",
     )
 
 
@@ -64,13 +66,14 @@ def usage_command(args: argparse.Namespace) -> None:
         if getattr(args, "filter_" + name) is not None
     }
     selector(filters)  # Validate before connecting/authenticating.
-    view = "summary" if args.summary else "logs"
     if args.summary and args.limit is not None:
         raise AgError(
             "--limit applies only to usage-log records; summaries use full-window queries."
         )
+    args = args.with_options(summary=args.limit is None)
+    view = "summary" if args.summary else "logs"
     if not args.summary and args.group_by is not None:
-        raise AgError("--group-by requires --summary.")
+        raise AgError("--group-by applies to summaries; omit --limit.")
     limit = args.limit if args.limit is not None else 100
     if not 1 <= limit <= 1000:
         raise AgError("Usage log --limit must be between 1 and 1000.")

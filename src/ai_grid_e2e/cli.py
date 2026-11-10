@@ -124,10 +124,13 @@ def parser() -> argparse.ArgumentParser:
         "clusters", aliases=["cluster"], help="Provider cluster inventory"
     )
     provider_arguments(clusters)
+    clusters.add_argument(
+        "--type",
+        dest="cluster_type",
+        choices=("ingress", "inference", "combined"),
+        help="Filter by cluster type; combined selects clusters serving both roles",
+    )
     clusters.set_defaults(kind="provider-clusters", resource="cluster")
-    members = resources.add_parser("organization-members", help="Provider organization membership")
-    provider_arguments(members)
-    members.set_defaults(kind="provider-members", resource="organization")
     for resource in ("realm", "user", "group"):
         read = resources.add_parser(resource + "s", aliases=[resource])
         realm_arguments(read, creating=False, kind=resource, reading=True)
@@ -172,7 +175,6 @@ def dispatch(args: argparse.Namespace, argv: list[str]) -> int:
         require_interactive(args)
         if args.kind in (
             "provider-clusters",
-            "provider-members",
             "directory-read",
             "key-catalog",
             "inference",

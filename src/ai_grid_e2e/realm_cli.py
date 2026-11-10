@@ -6,6 +6,7 @@ import os
 import sys
 from contextlib import ExitStack
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event
@@ -20,6 +21,13 @@ from ai_grid_e2e.directory_cli import keycloak_connection as keycloak_connection
 from ai_grid_e2e.directory_cli import resolve_target as resolve_target
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.group_picker import select_groups
+from ai_grid_e2e.keycloak.company import (
+    CompanyPlan,
+    apply_company_realm,
+    plan_company_realm,
+    plan_company_removal,
+    remove_company_realm,
+)
 from ai_grid_e2e.keycloak.groups import (
     GroupOptions,
     GroupPlan,
@@ -27,8 +35,7 @@ from ai_grid_e2e.keycloak.groups import (
     plan_group,
     remove_group,
 )
-from ai_grid_e2e.keycloak.realm import RealmOptions, RealmPlan, apply_realm, plan_realm
-from ai_grid_e2e.keycloak.removal import RemovalPlan, plan_removal, remove_realm
+from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.transport import Keycloak
 from ai_grid_e2e.keycloak.users import (
     UserOptions,
@@ -42,6 +49,7 @@ from ai_grid_e2e.keycloak.users import (
 )
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.organization_cli import organization_arguments
+from ai_grid_e2e.private_files import state_root
 
 
 def replay_arguments(
@@ -87,6 +95,10 @@ def replay_arguments(
         return result
     if args.verb == "remove" and args.allow_unmanaged:
         result += ["--allow-unmanaged"]
+    if args.state_dir:
+        result += ["--state-dir", str(args.state_dir)]
+    if args.verb == "create" and args.secret_file:
+        result += ["--secret-file", str(args.secret_file)]
     return result
 
 
@@ -170,7 +182,7 @@ def realm_arguments(
             )
             realm.add_argument(
                 "--organization-alias",
-                help="Company organization; otherwise infer through its shared-realm IdP link",
+                help="Legacy organization/IdP selector; ignored for native realm-local grants",
             )
             realm.add_argument(
                 "--password-env",
@@ -180,12 +192,13 @@ def realm_arguments(
             realm.add_argument(
                 "--permanent-password",
                 action="store_true",
-                help="Avoid a password-change prompt for a controlled test account",
+                default=True,
+                help="Compatibility flag; new user passwords are always permanent",
             )
             realm.add_argument(
                 "--verify-test-email",
                 action="store_true",
-                help="Verify a controlled fictitious .test email; real addresses must verify",
+                help="Compatibility flag; supplied user emails are verified by default",
             )
         elif not reading and not patching:
             realm.add_argument(
@@ -199,6 +212,16 @@ def realm_arguments(
                 help="Allow removal of an existing user without a utility ownership marker",
             )
     else:
+        if not reading and not patching:
+            realm.add_argument(
+                "--state-dir", type=Path, help="Private local realm broker-export receipt directory"
+            )
+            if creating:
+                realm.add_argument(
+                    "--secret-file",
+                    type=Path,
+                    help="Private output for the broker client secret; never overwritten",
+                )
         if not creating and not reading and not patching:
             realm.add_argument(
                 "--confirm-realm",
@@ -414,7 +437,7 @@ def execute_options(
 ) -> None:
     args = invocation(args)
     removing = args.verb == "remove"
-    plan: RealmPlan | RemovalPlan | UserPlan | GroupPlan
+    plan: CompanyPlan | UserPlan | GroupPlan
     if isinstance(options, GroupOptions):
         plan = plan_group(
             kc, options, removing=removing, allow_unmanaged=getattr(args, "allow_unmanaged", False)
@@ -427,17 +450,23 @@ def execute_options(
         )
     else:
         plan = (
-            plan_removal(
+            plan_company_removal(
                 kc,
                 options.name,
                 options.shared_realm,
                 allow_unmanaged=args.allow_unmanaged,
-                organization_alias=args.organization_alias,
-                realm_only=True,
+                state_dir=args.state_dir,
             )
             if removing
-            else plan_realm(kc, options)
+            else plan_company_realm(
+                kc, options, secret_file=args.secret_file, state_dir=args.state_dir
+            )
         )
+        args = args.with_options(
+            state_dir=(args.state_dir or state_root() / "realms").expanduser().absolute()
+        )
+        if not removing:
+            args = args.with_options(secret_file=plan.secret_file)
     directory = args.state.directory_target
     extra = {
         "warnings": warnings + plan.summary().get("warnings", []),
@@ -465,16 +494,17 @@ def execute_options(
                 result = apply_user(kc, options, password=password)
         else:
             result = (
-                remove_realm(
+                remove_company_realm(
                     kc,
                     options.name,
                     options.shared_realm,
                     allow_unmanaged=args.allow_unmanaged,
-                    organization_alias=args.organization_alias,
-                    realm_only=True,
+                    state_dir=args.state_dir,
                 )
                 if removing
-                else apply_realm(kc, options)
+                else apply_company_realm(
+                    kc, options, secret_file=args.secret_file, state_dir=args.state_dir
+                )
             )
         return {**result, **extra}
 

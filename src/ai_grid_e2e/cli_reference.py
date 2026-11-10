@@ -70,8 +70,6 @@ def action_help(action: argparse.Action, command: Command) -> str:
             params["choices"] = ", ".join(map(str, action.choices))
         return action.help % params
     if action.dest == "name":
-        if command.path[-1] == "organization-members":
-            return "Organization name or UUID whose members should be listed. Required at runtime."
         return "Resource name or ID; see the synopsis for creation and exact-lookup requirements."
     if action.dest not in OPTION_HELP:
         raise ValueError(f"Missing option description: {command.title} {action.dest}")

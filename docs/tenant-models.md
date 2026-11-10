@@ -25,7 +25,9 @@ uv run --extra ui ag get models --insecure --output json
 ```
 
 JSON output is an OpenAI-style `{"object":"list","data":[...]}` object preserving
-returned model metadata. An empty successful response prints an explicit empty-list
+returned model metadata. Browser results retain the native fields and add `id`,
+`ready`, `url` and `owned_by` for the CLI's common display. `Running`, `Stop` and
+`Unknown` map to true, false and unknown readiness. An empty successful response prints an explicit empty-list
 message (or an empty JSON array). An unavailable exact ID, rejected authentication,
 HTTP 403, malformed response or partial response is an error, not an empty success.
 The utility preserves duplicate rows so it does not hide backend aggregation issues.
@@ -43,12 +45,30 @@ claims. The backend decides visibility using the signed-in user's actual authori
 An explicit gateway URL/configuration requires no cluster access. Optional endpoint
 discovery remains a separate GET-only cluster operation.
 
-The direct endpoint is `/maas-api/v1/models`; browser login uses the tenant portal
-backend at `/maas-portal/maas/api/v1/models`. Both go through the
+The direct endpoint is `/maas-api/v1/models`; browser login uses
+`/maas-portal/gen-ai/api/v1/aaa/models?sources=maas`, matching the web Model endpoints
+page. The source filter selects only tenant-authorized MaaS models; it does not
+request Kubernetes namespace or custom-endpoint inventory. Both go through the
 [shared tenant authentication module](tenant-authentication.md). Use
 `--session acme-alice` to reuse that user's browser across commands, including API-key
 operations. Named sessions keep their window open; `--ephemeral` closes a fresh
 browser after the command.
+
+After upgrading from the older portal model endpoint, reload any running session
+worker once:
+
+```bash
+uv run ag logout --session acme-alicem --insecure
+uv run --extra ui ag login --session acme-alicem -i --insecure
+uv run ag list models --as tenant --session acme-alicem --insecure
+```
+
+These examples use the development environment's explicit TLS override; use your
+configured CA instead when available. A running worker keeps its original endpoint
+guard until restarted. The utility reports that condition without silently
+discarding the signed-in session. The older direct portal `/maas/api/v1/models`
+route is not used as a fallback.
+
 See [tenant authentication](tenant-authentication.md) for login and session reuse. The private audit records identity subject,
 endpoint, request metadata, model count and replay arguments; it excludes authentication
 material and model response bodies.

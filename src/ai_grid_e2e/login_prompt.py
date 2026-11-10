@@ -77,15 +77,16 @@ def interactive_login_details(
         reuse = accepted("Use these login settings?")
     if not reuse:
         defaults["tenant_url"] = prompt("Tenant gateway HTTPS URL", defaults["tenant_url"])
-        args = args.with_options(tenant_url=defaults["tenant_url"])
-        method = prompt("Sign-in method (password or browser)", "password")
-        if method == "browser":
-            args = args.with_options(username=None, password_env=None, login_idp=None)
-            args = args.with_options(headed=False)  # Manual browser sign-in is always headed.
-            config["manual_login"] = True
-            return args
-        if method != "password":
-            raise AgError("Choose password or browser for the sign-in method.")
+    args = args.with_options(tenant_url=defaults["tenant_url"])
+    method = prompt("Sign-in method (password=automatic, browser=manual website)", "browser")
+    if method == "browser":
+        args = args.with_options(username=None, password_env=None, login_idp=None)
+        args = args.with_options(headed=False)  # Manual browser sign-in is always headed.
+        config["manual_login"] = True
+        return args
+    if method != "password":
+        raise AgError("Choose password or browser for the sign-in method.")
+    if not reuse:
         defaults["username"] = prompt("Username or company email", defaults["username"])
         defaults["login_origin"] = prompt("Keycloak HTTPS origin", defaults["login_origin"])
         defaults["login_idp"] = prompt(

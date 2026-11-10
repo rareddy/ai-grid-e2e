@@ -46,11 +46,6 @@ def _user_connection(config: TenantTarget, *, interactive: bool) -> Iterator[Ten
         raise AgError("Select username/password or an end-user token, not both.")
     insecure = bool(config.get("insecure", False))
     event("tenant_tls", verify_certificates=not insecure)
-    if insecure:
-        print(
-            "Warning: HTTPS certificate verification disabled for this tenant session.",
-            file=sys.stderr,
-        )
     variable = config.get("user_token_env")
     if variable and not os.environ.get(variable, "").strip() and interactive:
         event("tenant_login_required", reason="user_token_missing")

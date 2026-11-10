@@ -43,7 +43,6 @@ def test_admin_groups_preserve_broker_and_do_not_require_portal_client(
             groups=("ai-grid-users", "ai-grid-admins"),
             roles=("admins",),
             verify_test_email=True,
-            permanent_password=True,
         ),
         password="new-user-secret",
     )
@@ -81,6 +80,17 @@ def test_missing_password_fails_before_writes(users: tuple[UserServer, Keycloak]
     server, kc = users
     with pytest.raises(KeycloakError, match="requires a password"):
         apply_user(kc, UserOptions("qe-example", "qe-bob"))
+    assert not server.writes
+
+
+def test_temporary_password_request_is_rejected_before_network(
+    users: tuple[UserServer, Keycloak],
+) -> None:
+    server, kc = users
+    with pytest.raises(KeycloakError, match="passwords must be permanent"):
+        apply_user(
+            kc, UserOptions("qe-example", "qe-bob", permanent_password=False), password="secret"
+        )
     assert not server.writes
 
 
@@ -127,7 +137,7 @@ def test_email_collision_and_identity_change_are_rejected(
 def test_missing_broker_mapper_blocks_grant_assignment(users: tuple[UserServer, Keycloak]) -> None:
     server, kc = users
     server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = []
-    with pytest.raises(KeycloakError, match="organization transport mapper"):
+    with pytest.raises(KeycloakError, match="grant transport is incomplete"):
         apply_user(
             kc, UserOptions("qe-example", "qe-bob", groups=("ai-grid-users",)), password="secret"
         )
@@ -192,6 +202,11 @@ def test_cli_password_audit_and_confirmed_removal(
     args = ["user", "qe-bob", "--realm", "qe-example", "--url", BASE, "-o", "json"]
     assert main(["create", *args, "--group", "ai-grid-users", "--apply"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "configured"
+    created = next(
+        body for method, path, body in server.writes if method == "POST" and path.endswith("/users")
+    )
+    assert created["credentials"][0]["temporary"] is False
+    assert "UPDATE_PASSWORD" not in created["requiredActions"]
     assert main(["remove", *args, "--apply"]) == 1  # No unattended confirmation.
     assert server.data[COMPANY + "/users"]
     capsys.readouterr()

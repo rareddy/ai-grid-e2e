@@ -16,7 +16,9 @@ clusters with `Models/ListPlacementClusters`, displays a plain list, and asks ye
 for each. Multiple selections are supported; nothing is selected by default. These
 are ACM ManagedCluster names, which may differ from local kubeconfig contexts.
 It also asks for an installed serving preset name when neither presets nor an image
-were supplied. Blank uses KServe defaults. It then previews the deployment and asks
+were supplied. A preset is an installed configuration name, not a container image;
+use `--image` for an image reference. Blank uses the platform's default vLLM
+configuration. It then previews the deployment and asks
 whether to apply it. `--dry-run` suppresses the apply question; `--apply` authorizes
 saving without that question. Interactive mode requires a terminal.
 
@@ -48,6 +50,23 @@ resources require integral quantities and equal requests/limits; a request such 
 and cluster admission perform remaining validation. The router enables the scheduler
 and managed route, using the product's default gateway.
 
+For the current CPU inference cluster, this previews a deployment with the same
+pinned vLLM CPU image used by the existing SmolLM model:
+
+```bash
+uv run ag deploy model acme-smollm2 \
+  --uri hf://HuggingFaceTB/SmolLM2-135M-Instruct \
+  --target-cluster inf-spoke \
+  --image registry.redhat.io/rhaii/vllm-cpu-rhel9@sha256:0ec0f5ff9a5ff263f58db0cfb19e3d7eef24b94c2d8629fe5145f5a8747e28c9 \
+  --request cpu=2 --request memory=4Gi --dry-run
+```
+
+Replace `--dry-run` with `--interactive` to review and confirm creation. This image
+and target were checked on the development environment; verify compatibility on
+other deployments. CPA eligibility is checked again during planning and before
+saving. If a target is rejected, the error includes the current eligible list;
+the utility does not bypass the provider's placement checks.
+
 Artifact schemes are `hf://`, `oci://`, `s3://`, `pvc://`, `http://`, and `https://`.
 Embedded credentials, query strings and fragments are rejected. Configure artifact
 access using the deployment's existing secret/preset mechanisms; this command does
@@ -70,6 +89,22 @@ before retrying. There is no automatic rollback or mutation retry.
 
 `status: saved` means catalog readback succeeded. Argo CD reconciliation, pod readiness,
 ingress readiness, subscription access, and inference must be validated separately.
+Successful output says the deployment was submitted.
+JSON output includes `catalog_verified: true` and `deployment_verified: false`.
+Check catalog progress with:
+
+```bash
+uv run ag get model acme-smollm2 --as provider -o json
+```
+
+Use the same provider configuration/overrides as the deployment command. A returned
+`SavedToGit` state means the definition was saved; it does not confirm serving readiness.
+HTTP 5xx, transport failures, and invalid responses during creation leave submission
+unconfirmed. A successful Create followed by a failed Get is reported as accepted
+creation with failed catalog verification. Inspect before retrying in either case;
+the utility preserves the original error category and HTTP metadata and never
+automatically resubmits a write.
+
 Command/API metadata and resolved replay commands are recorded in the private
 [command audit](audit.md), outside configuration under `.logs/`.
 

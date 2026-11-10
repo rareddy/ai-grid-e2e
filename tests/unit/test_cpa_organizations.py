@@ -25,11 +25,10 @@ def cpa(monkeypatch, tmp_path):
         "orgs": {},
         "calls": [],
         "writes": [],
-        "members": [],
         "subscriptions": [],
-        "member_status": 200,
         "conflict": False,
         "drop": False,
+        "create_status": 200,
     }
 
     def handle(request):
@@ -50,13 +49,13 @@ def cpa(monkeypatch, tmp_path):
                 if obj
                 else httpx.Response(404, json={"code": "not_found"})
             )
-        if method == "ListMembers":
-            return httpx.Response(
-                state["member_status"],
-                json={"items": state["members"][:1], "total": len(state["members"])},
-            )
         state["writes"].append((method, copy.deepcopy(body)))
         if method == "Create":
+            if state["create_status"] != 200:
+                return httpx.Response(
+                    state["create_status"],
+                    json={"code": "not_found", "message": "private-response"},
+                )
             obj = copy.deepcopy(body["object"])
             obj["id"] = ID
             obj["metadata"]["version"] = 1
@@ -149,14 +148,10 @@ def test_direct_python_organization_lifecycle_uses_same_receipts_and_guards(cpa,
         assert not cpa["writes"]
         result = apply_organization(provider, inventory, options)
         assert result["status"] == "saved" and result["organization_id"] == ID
-        cpa["members"] = [{"id": "qe-member"}]
-        with pytest.raises(Exception, match="members"):
-            apply_organization(provider, inventory, options, removing=True, expected_version=1)
-        assert [method for method, _ in cpa["writes"]] == ["Create"]
-        cpa["members"] = []
         result = apply_organization(provider, inventory, options, removing=True, expected_version=1)
         assert result["status"] == "removed"
         assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]
+        assert all(method != "ListMembers" for _, method, _ in cpa["calls"])
 
 
 def test_oidc_is_configured_by_cpa_with_only_a_secret_reference(cpa, capsys):
@@ -180,6 +175,52 @@ def test_oidc_is_configured_by_cpa_with_only_a_secret_reference(cpa, capsys):
     assert "clientSecret" not in config
 
 
+def test_idp_create_404_explains_prerequisites_without_retry_or_response_leak(cpa, capsys):
+    cpa["create_status"] = 404
+    assert (
+        invoke(
+            "create",
+            "acme-corp",
+            "--realm",
+            "acme-corp",
+            "--keycloak-url",
+            "https://sso.test",
+            "--client-secret-name",
+            "acme-corp-broker",
+            "--apply",
+        )
+        == 1
+    )
+    error = capsys.readouterr().err
+    assert "HTTP 404" in error
+    assert "AI_GRID_IDP_SECRET_NAMESPACE" in error and "client-secret" in error
+    assert "not retried" in error and "private-response" not in error
+    assert [method for method, _ in cpa["writes"]] == ["Create"]
+    assert not cpa["orgs"]
+
+
+@pytest.mark.parametrize(("status", "idp"), [(404, False), (403, True)])
+def test_other_create_errors_keep_the_original_status_without_idp_hint(cpa, capsys, status, idp):
+    cpa["create_status"] = status
+    flags = (
+        [
+            "--realm",
+            "acme-corp",
+            "--keycloak-url",
+            "https://sso.test",
+            "--client-secret-name",
+            "acme-corp-broker",
+        ]
+        if idp
+        else []
+    )
+    assert invoke("create", "acme-corp", *flags, "--apply") == 1
+    error = capsys.readouterr().err
+    assert f"HTTP {status}" in error and "AI_GRID_IDP_SECRET_NAMESPACE" not in error
+    assert "private-response" not in error
+    assert [method for method, _ in cpa["writes"]] == ["Create"]
+
+
 def test_interactive_realm_inputs_are_preserved_for_unattended_replay(
     cpa,
     monkeypatch,
@@ -201,19 +242,29 @@ def test_interactive_realm_inputs_are_preserved_for_unattended_replay(
     assert "qe-client-secret" in replay and "--interactive" not in replay
 
 
-@pytest.mark.parametrize("dependency", ["members", "subscriptions", "member-api-unavailable"])
-def test_removal_refuses_dependencies_and_unavailable_member_api(cpa, capsys, dependency):
+def test_removal_refuses_existing_subscriptions(cpa, capsys):
     assert invoke("create", "qe-acme", "--apply") == 0
     capsys.readouterr()
-    if dependency == "members":
-        cpa["members"] = [{"id": "user-id"}]
-    elif dependency == "subscriptions":
-        cpa["subscriptions"] = [{"id": "sub", "spec": {"organization": {"id": ID}}}]
-    else:
-        cpa["member_status"] = 404
+    cpa["subscriptions"] = [{"id": "sub", "spec": {"organization": {"id": ID}}}]
     assert invoke("remove", "qe-acme", "--apply", "--confirm-organization", ID) == 1
+    assert "has subscriptions" in capsys.readouterr().err
     assert ID in cpa["orgs"]
     assert all(method != "Delete" for method, _ in cpa["writes"])
+
+
+def test_removal_uses_only_cpa_organization_and_subscription_operations(cpa):
+    # Company users/groups remain in the independent IdP. The fixture rejects
+    # directory connections and any endpoint outside CPA's supported lifecycle.
+    assert invoke("create", "acme-corp", "--apply") == 0
+    cpa["calls"].clear()
+    assert invoke("remove", "acme-corp", "--apply", "--confirm-organization", ID) == 0
+    assert ID not in cpa["orgs"]
+    assert {(service, method) for service, method, _ in cpa["calls"]} == {
+        ("Tenants", "List"),
+        ("Tenants", "Get"),
+        ("Tenants", "Delete"),
+        ("Subscriptions", "List"),
+    }
 
 
 def test_unmanaged_organization_requires_explicit_exception(cpa, tmp_path, capsys):

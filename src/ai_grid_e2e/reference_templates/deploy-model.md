@@ -24,3 +24,22 @@ manifest_options:
 ---
 
 Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Discover targets dynamically; repeat --target-cluster for multiple ManagedCluster names (not kubeconfig contexts). Supply serving presets, runtime/image and resources required by the hardware. The hub is protected. A successful catalog write is not evidence of serving readiness.
+
+--base-ref takes an installed configuration name, such as
+v3-6-0-kserve-config-llm-template-cpu. Container image references belong in --image;
+they are rejected as preset names. Omitting both uses the platform's default vLLM
+configuration. Placement eligibility is checked again before preview/apply; a
+rejection reports the provider's current eligible clusters.
+
+Successful output reports deployment submission and verified catalog readback,
+with a progress command: ag get model NAME --as provider -o json. Use the same
+provider settings. JSON returns status: saved, catalog_verified: true,
+deployment_verified: false. Workflow suggestions are printed separately on stderr.
+Cluster readiness and inference require separate validation; SavedToGit does not
+mean the model is serving.
+
+HTTP 5xx or transport failures during creation leave submission unconfirmed;
+the model may have been saved. If Create succeeds but Get fails, the command
+reports accepted creation with failed catalog verification. Check the catalog
+before retrying. Writes are never automatically retried, and the original error
+category and HTTP metadata remain available in the audit.

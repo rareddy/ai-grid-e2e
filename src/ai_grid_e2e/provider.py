@@ -62,9 +62,7 @@ class Provider:
 
     def request_raw(self, service: str, procedure: str, payload: dict[str, Any]) -> ApiResponse:
         """Return status/data/evidence without raising on HTTP status or business validation."""
-        if (procedure == "ListPlacementClusters" and service == "Models") or (
-            procedure == "ListMembers" and service == "Tenants"
-        ):
+        if procedure == "ListPlacementClusters" and service == "Models":
             pass
         elif service not in ("Tenants", "Models", "Subscriptions", "Clusters") or procedure not in (
             "List",
@@ -126,15 +124,6 @@ class Provider:
         ):
             return None
         if not response.success:
-            if response.status_code == 404 and procedure == "ListMembers":
-                raise HttpStatusError(
-                    "Provider membership API is unavailable (HTTP 404); "
-                    "the deployed console/backend must support Tenants/ListMembers.",
-                    service="provider",
-                    status_code=response.status_code,
-                    headers=response.headers,
-                    product_code=response.product_code,
-                )
             raise HttpStatusError(
                 f"Provider {service}/{procedure} failed (HTTP {response.status_code}); "
                 "response omitted.",

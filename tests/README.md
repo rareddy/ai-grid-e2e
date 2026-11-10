@@ -1,8 +1,8 @@
 # Test organization
 
 CPA organization lifecycle checks in `unit/test_cpa_organizations.py` verify
-provider-only requests, Secret references, private UUID receipts, member/subscription
-guards, versioned deletion and exact confirmation. Direct Keycloak and tenant
+provider-only requests, Secret references, private UUID receipts, subscription
+guards, directory-independent removal, versioned deletion and exact confirmation. Direct Keycloak and tenant
 connections are forbidden by those tests. Subscription checks resolve organization
 identity through CPA, retain the approved read-only directory group lookup and
 verify removal works without a Keycloak connection. Historical direct-Keycloak builders live only under `tests/support/`, outside the installed package.
@@ -75,8 +75,9 @@ They do not establish live workload/route cleanup or `CPA-UI-10` acceptance.
 Current native identity fixtures come from GitOps `nov4` at `1a88249` (upstream main
 through `6309914`); historical attribute fixtures remain for migration conflict checks.
 Checks cover native membership/client-role transport, exact broker organization binding,
-role scope restrictions, explicit email trust, controlled test email verification, plain
-flat subscription/policy groups, additive user reuse and protected cleanup. Company
+role scope restrictions, explicit email trust, default user email verification, plain
+flat token/API groups with organization-qualified policy subjects, additive user reuse
+and protected cleanup. Company
 profiles remain unchanged by native realm creation; user provisioning adds only its
 ownership field. These support `CPA-GIT-13` (U-CPA/P0/Partial)/`RHAI-19925` prerequisites.
 `CPA-UI-11` (P0/Partial/OQ-10), live rollout, login and inference remain unexecuted.

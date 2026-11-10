@@ -684,7 +684,7 @@ def test_insecure_is_explicit_and_audited(monkeypatch, tmp_path, tenant, capsys)
     )
 
 
-def test_insecure_session_warns_and_records_tls_setting(monkeypatch, tmp_path, capsys):
+def test_insecure_session_records_tls_setting_without_warning(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("AG_AUDIT_DIR", str(tmp_path / "logs"))
     audit = Audit()
     context = active.set(audit)
@@ -695,7 +695,7 @@ def test_insecure_session_warns_and_records_tls_setting(monkeypatch, tmp_path, c
     finally:
         active.reset(context)
         audit.close()
-    assert "certificate verification disabled" in capsys.readouterr().err
+    assert not capsys.readouterr().err
     events = [json.loads(line) for line in audit.path.read_text().splitlines()]
     assert events[0]["event"] == "tenant_tls"
     assert events[0]["verify_certificates"] is False

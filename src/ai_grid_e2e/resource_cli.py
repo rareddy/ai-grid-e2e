@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.catalog_cli import catalog_arguments, catalog_items
+from ai_grid_e2e.catalog_cli import catalog_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
-from ai_grid_e2e.errors import AgError, ContractError
+from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 from ai_grid_e2e.provider_resources import (
@@ -20,6 +20,7 @@ from ai_grid_e2e.provider_resources import (
     cluster_guard as cluster_guard,
 )
 from ai_grid_e2e.provider_resources import (
+    cluster_items,
     patch_resource,
     plan_patch,
 )
@@ -58,54 +59,17 @@ def provider_resource_command(args: argparse.Namespace) -> None:
     resolve_provider_target(args)
     service = by_name(args.resource).service or ""
     with provider_connection(args) as provider:
-        if args.kind == "provider-members":
-            if not args.name:
-                raise AgError("Provide an organization name or ID.")
-            org = catalog_items(provider, service, args.name)[0]
-            items = []
-            expected_total: int | None = None
-            for offset in range(0, 100000, 100):
-                page = provider.call(
-                    service, "ListMembers", {"id": org["id"], "offset": offset, "limit": 100}
-                )
-                if page is None:
-                    raise ContractError("Provider returned no member inventory.")
-                batch = page.get("items", [])
-                total = page.get("total")
-                if (
-                    not isinstance(batch, list)
-                    or len(batch) > 100
-                    or any(not isinstance(item, dict) or not item.get("id") for item in batch)
-                    or page.get("size", len(batch)) != len(batch)
-                    or (total is not None and (type(total) is not int or total < 0))
-                ):
-                    raise AgError("Invalid member inventory.")
-                if total is not None:
-                    if expected_total is not None and total != expected_total:
-                        raise AgError("Member inventory changed during listing; retry.")
-                    expected_total = total
-                items.extend(batch)
-                if len(items) == expected_total:
-                    break
-                if len(batch) < 100:
-                    if expected_total is not None and len(items) != expected_total:
-                        raise AgError("Member inventory is incomplete.")
-                    break
-            else:
-                raise AgError("Member pagination exceeded its bound.")
-            # Member representations are explicitly selected; never dump arbitrary auth data.
-            items = [
-                {
-                    k: v
-                    for k, v in item.items()
-                    if k in ("id", "username", "email", "firstName", "lastName", "enabled")
-                }
-                for item in items
-            ]
-            render(items, args.output)
-            return
         if args.kind == "provider-clusters":
-            render(catalog_items(provider, service, args.name), args.output)
+            items = cluster_items(provider, args.name, cluster_type=args.cluster_type)
+            render(items, args.output)
+            event(
+                "provider_catalog_listed",
+                provider_url=provider.base,
+                resource=service,
+                count=len(items),
+                access="provider",
+                cluster_type=args.cluster_type,
+            )
             return
         if not args.name:
             raise AgError("Patch requires an exact resource name or ID.")

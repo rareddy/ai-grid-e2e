@@ -300,7 +300,6 @@ class ProviderServer:
         self.concurrent_edit = False
         self.org_id = ORG
         self.extra_organizations = []
-        self.plain_groups = False
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer private-provider-token"
@@ -369,9 +368,7 @@ class ProviderServer:
                             for ref in obj["spec"]["modelRefs"]
                         ],
                         "subjectGroups": [
-                            group
-                            if self.plain_groups
-                            else obj["spec"]["organization"]["id"] + "/" + group
+                            obj["spec"]["organization"]["id"] + "/" + group
                             for group in obj["spec"]["owner"]["groups"]
                         ],
                     }

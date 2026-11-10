@@ -11,10 +11,11 @@ The November 7 update follows the [current Admin UI guide](../../../ai-grid-work
 and local GitOps `nov4` at `1a88249`, incorporating upstream main through `6309914`.
 New flat company provisioning uses native group membership and `saas-broker` client
 roles, not company authorization attributes. The tool creates `users`/`admins` roles,
-requires explicit email trust for new providers, verifies real emails through required
-actions, and accepts only matching plain flat subscription/policy groups. Existing flat
+requires explicit email trust for new providers, marks reference-IdP user emails
+verified during provisioning, and accepts bare flat token/API groups while verifying
+organization-qualified internal policy subjects. Existing flat
 attribute connections require explicit migration. The earlier findings below describe
-the prior revision and qualified-policy behavior, not current provisioning behavior.
+the prior revision; internal policy qualification remains current as detailed below.
 Validation is offline; no deployment, browser login or inference was performed.
 
 The original review uses upstream source, not a live security acceptance run. The reference

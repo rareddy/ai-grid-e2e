@@ -21,4 +21,4 @@ manifest_options:
 - provider
 ---
 
-get and list share a parser. A missing name performs a collection read for resources that support it; use list for collection examples. organization-members requires an organization name/ID. sessions reads local browser metadata.
+get and list share a parser. A missing name performs a collection read for resources that support it; use list for collection examples. sessions reads local browser metadata.

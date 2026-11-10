@@ -136,6 +136,19 @@ def test_api_denial_never_triggers_sign_in_or_retry(query_setup, monkeypatch, st
     assert len(calls) == 1
 
 
+def test_rate_limit_explanation_goes_to_stderr_without_success_json(
+    query_setup, monkeypatch, capsys
+):
+    calls, _ = install_http(monkeypatch, status=429)
+    assert main([*query_setup, "--tenant-url", "https://grid.test"]) == 1
+    output = capsys.readouterr()
+    assert not output.out
+    assert "rate limit exceeded (HTTP 429)" in output.err
+    assert "server did not identify which limit" in output.err
+    assert "not retried" in output.err
+    assert len(calls) == 1
+
+
 def test_cross_origin_endpoint_rejected_before_sending_key(query_setup, monkeypatch):
     calls, _ = install_http(monkeypatch)
     assert (
@@ -157,7 +170,7 @@ def test_insecure_requires_explicit_flag(query_setup, monkeypatch, capsys):
     _, options = install_http(monkeypatch)
     assert main([*query_setup, "--tenant-url", "https://grid.test", "--insecure"]) == 0
     assert options[0]["verify"] is False
-    assert "certificate verification disabled" in capsys.readouterr().err
+    assert not capsys.readouterr().err
 
 
 def test_configured_and_overridden_ca_without_identity_setup(query_setup, monkeypatch, tmp_path):

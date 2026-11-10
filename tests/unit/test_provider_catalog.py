@@ -87,6 +87,50 @@ def invoke(*args):
     return main([*args, "--as", "provider", "--provider-url", "https://provider.example.test"])
 
 
+@pytest.mark.parametrize(
+    ("cluster_type", "expected"),
+    [
+        (None, {"ingress-east", "inference-west", "combined-north", "unassigned"}),
+        ("ingress", {"ingress-east", "combined-north"}),
+        ("inference", {"inference-west", "combined-north"}),
+        ("combined", {"combined-north"}),
+    ],
+)
+def test_cluster_type_filter_uses_complete_provider_inventory(
+    catalog, capsys, cluster_type, expected
+):
+    inventory = [
+        {"id": "ingress-east", "metadata": {"labels": {"ai-grid/role": "ingress"}}},
+        {"id": "inference-west", "metadata": {"labels": {"ai-grid/role": "inference"}}},
+        {"id": "combined-north", "metadata": {"labels": {"ai-grid/role": "combined"}}},
+        {"id": "unassigned"},
+    ]
+    # Matches on a later page must not disappear when the first page is filtered.
+    catalog["Clusters"] = [{"id": f"unassigned-{i}"} for i in range(100)] + inventory
+    flags = ["--type", cluster_type] if cluster_type else []
+    assert invoke("list", "clusters", *flags, "-o", "json") == 0
+    result = json.loads(capsys.readouterr().out)
+    expected_items = [
+        item for item in catalog["Clusters"] if cluster_type is None or item["id"] in expected
+    ]
+    assert result == expected_items
+    assert catalog["requests"] == [
+        ("Clusters", "List", {"offset": 0, "limit": 100}),
+        ("Clusters", "List", {"offset": 100, "limit": 100}),
+    ]
+
+
+def test_cluster_type_filter_handles_exact_lookup_and_no_matches(catalog, capsys):
+    catalog["Clusters"] = [
+        {"id": "ingress-east", "metadata": {"labels": {"ai-grid/role": "ingress"}}}
+    ]
+    assert invoke("get", "cluster", "ingress-east", "--type", "inference", "-o", "json") == 0
+    assert json.loads(capsys.readouterr().out) == []
+    assert catalog["requests"] == [("Clusters", "Get", {"id": "ingress-east"})]
+    assert invoke("list", "clusters", "--type", "combined") == 0
+    assert "No resources found." in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("verb", ["get", "list"])
 @pytest.mark.parametrize("kind", ["model", "models", "subscription", "subscriptions"])
 def test_provider_aliases_use_provider_api_and_preserve_native_json(catalog, capsys, verb, kind):

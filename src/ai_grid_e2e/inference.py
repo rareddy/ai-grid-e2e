@@ -1,6 +1,7 @@
 """OpenAI chat transport with API-key auth, bounded SSE and no payload audit."""
 
 import json
+import re
 import socket
 import ssl
 import time
@@ -14,6 +15,31 @@ import httpx
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.errors import AgError, HttpStatusError, TransportError, ValidationError
 from ai_grid_e2e.responses import ApiResponse, error_code, safe_headers
+
+
+def rate_limit_message(body: Any, headers: dict[str, str]) -> str:
+    """Explain a 429 using fixed text; never echo arbitrary server content."""
+    code = error_code(body)
+    error = body.get("error", body) if isinstance(body, dict) else body
+    message = error.get("message") if isinstance(error, dict) else error
+    token_limit = code in {"token_rate_limit_exceeded", "token_limit_exceeded"} or (
+        isinstance(message, str)
+        and message.strip().lower().rstrip(".")
+        in {"token rate limit exceeded", "token limit exceeded", "too many tokens"}
+    )
+    reason = (
+        "The server reports a token rate limit."
+        if token_limit
+        else "The server did not identify which limit was exceeded; "
+        "check subscription token/request limits and gateway capacity."
+    )
+    retry_after = headers.get("retry-after", "")
+    retry = (
+        f" Retry after {int(retry_after)} seconds."
+        if re.fullmatch(r"[0-9]{1,9}", retry_after)
+        else ""
+    )
+    return f"Inference rate limit exceeded (HTTP 429). {reason}{retry} Request not retried."
 
 
 def build_chat_request(model: str, body: Any = None, *, stream: bool = False) -> dict[str, Any]:
@@ -133,11 +159,14 @@ def chat(
                         raw.clear()
                         break
                 try:
-                    code = error_code(json.loads(raw))
+                    error_body = json.loads(raw)
                 except ValueError:
-                    code = None
+                    error_body = raw.decode("utf-8", errors="replace")
+                code = error_code(error_body)
                 raise HttpStatusError(
-                    f"Inference failed (HTTP {response.status_code}); body omitted.",
+                    rate_limit_message(error_body, headers)
+                    if response.status_code == 429
+                    else f"Inference failed (HTTP {response.status_code}); body omitted.",
                     service="inference",
                     status_code=response.status_code,
                     product_code=code,

@@ -80,11 +80,13 @@ def show(summary: dict[str, Any], output: str) -> None:
         print(
             f"User: {summary['username']} (ID: {summary.get('user_id') or 'assigned on creation'})"
         )
-        if summary.get("maas_groups"):
+        if summary.get("organization_id"):
             print(
                 f"MaaS organization: {summary['organization_alias']} ({summary['organization_id']})"
             )
+        if summary.get("maas_groups"):
             print("AI Grid Tenant User groups: " + ", ".join(summary["maas_groups"]))
+        if summary.get("maas_roles"):
             print("MaaS roles: " + ", ".join(summary["maas_roles"]))
     if summary.get("context"):
         print(f"Hosting context: {summary['context']} / namespace: {summary['namespace']}")
@@ -103,7 +105,9 @@ def show(summary: dict[str, Any], output: str) -> None:
 
     if summary.get("status") == "removed":
         print("Owned resource cleanup verified.")
-    if summary.get("status") in ("saved", "catalog-entry-absent"):
+    if summary.get("status") == "saved" and summary.get("model"):
+        print(summary["message"])
+    elif summary.get("status") in ("saved", "catalog-entry-absent"):
         print(
             "Provider catalog verified. Live reconciliation/access/cleanup has not been verified."
         )

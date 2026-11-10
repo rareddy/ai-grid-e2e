@@ -117,18 +117,33 @@ def test_user_joins_defined_group_and_receives_maas_claims(users) -> None:
     assert not any(path.startswith(SHARED) for _, path, _ in server.writes)
 
 
-def test_real_email_requires_verification_without_resetting_password(users) -> None:
+def test_user_email_is_verified_by_default_and_repairs_existing_state(users) -> None:
     server, kc = users
     options = UserOptions("qe-example", "qe-bob", email="bob@company.example")
     result = apply_user(kc, options, password="initial-secret")
     user_path = COMPANY + "/users/" + result["user_id"]
-    assert server.data[user_path]["emailVerified"] is False
-    assert server.data[user_path]["requiredActions"] == ["VERIFY_EMAIL"]
-    server.data[user_path]["requiredActions"] = []
+    assert server.data[user_path]["emailVerified"] is True
+    assert server.data[user_path]["requiredActions"] == []
+    server.data[user_path]["emailVerified"] = False
+    server.data[user_path]["requiredActions"] = ["VERIFY_EMAIL", "UPDATE_PASSWORD"]
     server.writes.clear()
+    # Existing email is enough; callers need not supply it again or reset credentials.
+    apply_user(kc, UserOptions("qe-example", "qe-bob"))
+    assert server.data[user_path]["emailVerified"] is True
+    assert server.data[user_path]["requiredActions"] == ["UPDATE_PASSWORD"]
+    assert server.writes == [
+        (
+            "PUT",
+            user_path,
+            {
+                "emailVerified": True,
+                "requiredActions": ["UPDATE_PASSWORD"],
+            },
+        )
+    ]
+    writes = list(server.writes)
     apply_user(kc, options)
-    assert server.data[user_path]["emailVerified"] is False
-    assert server.writes == [("PUT", user_path, {"requiredActions": ["VERIFY_EMAIL"]})]
+    assert server.writes == writes
 
 
 def test_email_verification_clears_only_verify_email_action(users) -> None:

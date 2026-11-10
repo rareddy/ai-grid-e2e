@@ -1,6 +1,7 @@
 """Interactive or unattended provider model deployment."""
 
 import argparse
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -143,7 +144,10 @@ def model_command(args: argparse.Namespace) -> None:
                 if ask_yes_no(f"Deploy on {cluster}?", ask):
                     args = args.with_options(target_cluster=[*args.target_cluster, cluster])
         if args.interactive and args.base_ref is None and args.image is None:
-            ref = ask("Installed serving preset (blank uses KServe defaults): ").strip()
+            ref = ask(
+                "Installed serving preset name (--base-ref; for images use --image; "
+                "blank uses default vLLM configuration): "
+            ).strip()
             args = args.with_options(base_ref=[ref] if ref else [])
         options = ModelOptions(
             args.name,
@@ -158,10 +162,21 @@ def model_command(args: argparse.Namespace) -> None:
         )
         summary = plan_model(provider, options)
         event("plan", summary=summary)
+
+        def apply_deployment() -> dict[str, Any]:
+            try:
+                return apply_model(provider, options)
+            except AgError as exc:
+                check = shlex.join(
+                    ["ag", "get", "model", options.name, "--as", "provider", "-o", "json"]
+                )
+                exc.args = (f"{exc} Inspect with `{check}` using the same provider settings.",)
+                raise
+
         run_mutation(
             args,
             summary,
-            apply=lambda: apply_model(provider, options),
+            apply=apply_deployment,
             replay_arguments=lambda execute: model_replay(args, options, apply=execute),
             render=show,
             reader=ask,

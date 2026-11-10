@@ -147,13 +147,80 @@ def test_invalid_model_response_is_not_empty_success(payload):
         TenantAPI(http, ORIGIN).models()
 
 
-def test_portal_model_envelope_matches_direct_api():
+def test_portal_models_use_the_browser_genai_endpoint_and_normalize_fields():
+    http = Mock()
+    native = {
+        "model_id": "qe-model",
+        "model_name": "qe-model",
+        "model_source_type": "maas",
+        "status": "Running",
+        "endpoints": ["external:" + MODEL["url"]],
+        "serving_runtime": "vllm",
+        "subscriptions": MODEL["subscriptions"],
+    }
+    http.fetch.return_value = SimpleNamespace(status=200, json=lambda: {"data": [native]})
+    assert TenantAPI(http, ORIGIN, portal=True).models() == [
+        {**native, **MODEL, "owned_by": "vllm"}
+    ]
+    assert http.fetch.call_args.args[0] == (
+        ORIGIN + "/maas-portal/gen-ai/api/v1/aaa/models?sources=maas"
+    )
+    assert http.fetch.call_args.kwargs["method"] == "GET"
+
+
+@pytest.mark.parametrize("status,ready", [("Running", True), ("Stop", False), ("Unknown", None)])
+def test_portal_model_readiness_is_not_invented(status, ready):
     http = Mock()
     http.fetch.return_value = SimpleNamespace(
-        status=200, json=lambda: {"data": {"object": "list", "data": [MODEL]}}
+        status=200,
+        json=lambda: {
+            "data": [
+                {
+                    "model_id": "qe-model",
+                    "model_source_type": "maas",
+                    "status": status,
+                    "endpoints": [],
+                }
+            ]
+        },
     )
-    assert TenantAPI(http, ORIGIN, portal=True).models() == [MODEL]
-    assert http.fetch.call_args.args[0] == ORIGIN + "/maas-portal/maas/api/v1/models"
+    model = TenantAPI(http, ORIGIN, portal=True).models("qe-model")[0]
+    assert model["ready"] is ready
+    assert model["url"] is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"object": "list", "data": []},
+        [None],
+        [{"model_id": "", "model_source_type": "maas", "status": "Running"}],
+        [{"model_id": "qe-model", "model_source_type": "namespace", "status": "Running"}],
+        [{"model_id": "qe-model", "model_source_type": "maas", "status": "Mystery"}],
+        [
+            {
+                "model_id": "qe-model",
+                "model_source_type": "maas",
+                "status": "Running",
+                "endpoints": "url",
+            }
+        ],
+    ],
+)
+def test_portal_invalid_or_wrong_source_models_are_errors(payload):
+    http = Mock()
+    http.fetch.return_value = SimpleNamespace(status=200, json=lambda: {"data": payload})
+    with pytest.raises(KeycloakError, match="invalid or incomplete"):
+        TenantAPI(http, ORIGIN, portal=True).models()
+
+
+def test_portal_model_failure_never_falls_back_to_legacy_endpoint():
+    http = Mock()
+    http.fetch.return_value = SimpleNamespace(status=502, json=lambda: {"error": {"code": "502"}})
+    with pytest.raises(KeycloakError, match="HTTP 502"):
+        TenantAPI(http, ORIGIN, portal=True).models()
+    assert http.fetch.call_count == 1
 
 
 def test_backend_duplicates_are_not_hidden(api):

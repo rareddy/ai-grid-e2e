@@ -165,11 +165,13 @@ a user or removing groups/roles does not revoke issued API keys or promise immed
 invalidation of existing tokens. Existing-key offboarding behavior remains OQ-3/OQ-4
 in the test plan.
 
-## Members and Grid membership
+## Grid membership
 
 ```bash
-uv run ag list organization-members acme-corp
 uv run ag list clusters
+uv run ag list clusters --type ingress
+uv run ag list clusters --type inference
+uv run ag list clusters --type combined
 uv run ag get cluster inf-spoke
 # Join an already imported spoke to the Grid; preview first:
 uv run ag patch cluster inference-east \
@@ -191,11 +193,18 @@ shared-service changes require an agreed maintenance window. Cluster patches
 support the provider's `ai-grid/*` metadata keys and the `location` label; other
 keys are preserved and backend validation rejects unauthorized changes.
 
-Organization members come from `Tenants/ListMembers`, not from expanding subscription
-groups. No supported tenant organization-members or resolved subscription-members
-endpoint was found in the inspected backend contracts. Those commands are not
-invented or implemented through a provider fallback. A subscription's `spec.owner`
-shows entitlement references, which are not proof of current resolved membership.
+Cluster reads accept `--type ingress`, `--type inference` or `--type combined`.
+Ingress/inference filters include clusters labeled `ai-grid/role=combined`;
+`combined` selects only combined-role clusters. Without a filter, all provider clusters
+are returned. Type filtering uses provider metadata and does not establish
+enablement, readiness or placement eligibility. Python callers use
+`provider_resources.cluster_items(provider, cluster_type="inference")`.
+
+Company users and groups belong to the external IdP. Use the reference-Keycloak
+`list users`/`list groups` utilities for directory inventory, or the customer's own
+IdP tools. CPA organization operations do not list or delete those users/groups.
+A subscription's `spec.owner` shows entitlement references, which are not proof
+of current resolved membership.
 Creating/deleting actual clusters and provisioning their infrastructure are outside
 these Grid-label operations.
 
@@ -204,10 +213,8 @@ these Grid-label operations.
 Offline tests cover merge preservation, locks/conflicts, preview safety, readback,
 user grant replacement, credential separation, metadata filtering, streaming and
 sanitized errors. Live read-only verification covered provider cluster inventory
-and a model patch preview. The live organization-members request returned HTTP 404:
-the deployed provider console/backend does not expose the inspected `ListMembers`
-contract. Membership support needs a compatible deployment. No live patch, tenant
-login or inference was performed for this extension. These utilities support the test plan;
+and a model patch preview. No live patch, organization deletion, tenant login or
+inference was performed for this change. These utilities support the test plan;
 their unit tests do not mark UI journeys or release cases as passed.
 
 No new Python dependencies or MCP skills are required. Inference needs only the base

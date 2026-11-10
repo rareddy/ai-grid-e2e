@@ -73,10 +73,12 @@ uv run ag create subscription acme-standard \
 
 Repeat `--group NAME` and `--model ID` for multiple selections. Models must exist in
 the provider catalog. Groups are supplied unchanged as bare names; nested paths are
-rejected. Default creation uses the current flat-group contract: owner and policy
-groups match plain token groups, with the organization UUID stored separately.
-Opt-in Keycloak discovery detects complete legacy connections and retains their
-qualified policy-group checks. Preview/results show `identity_contract`, expected
+rejected. On the current flat-group contract, token groups and CPA owner-group
+input/readback use bare names, with the organization UUID stored separately.
+CPA internally qualifies managed-policy subjects as `ORGANIZATION_UUID/group-name`.
+The utility verifies those exact subjects for both flat and legacy connections;
+plain policy subjects are not interchangeable with flat token claims.
+Preview/results show `identity_contract`, expected
 `maas_groups` and `policy_groups`.
 `--priority` defaults to `0`; `--description` is optional.
 
@@ -91,6 +93,9 @@ this command does not update existing subscriptions. Utility-created entries rec
 an `ag-owner` metadata annotation. Both ownership readback and the managed policy's
 group references are checked after creation. Failure may leave partial catalog state;
 inspect the preview before retrying. No automatic rollback or mutation retry occurs.
+If creation previously reported a policy verification failure because it expected
+bare policy subjects, rerun the same command with this version. A matching existing
+subscription and qualified policy are reused without writes or ownership changes.
 
 ## Python library
 

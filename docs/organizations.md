@@ -30,14 +30,29 @@ uv run ag create organization acme-corp --context ai-grid-hub --domain acme.corp
 # Add --apply after reviewing the preview.
 ```
 
-To connect an existing company realm, first prepare its confidential broker client,
-native groups/roles and claim mappers using the company-realm/client portions of the
+To connect a company realm, run [realm creation](create-realm.md) to prepare its
+confidential broker client, native roles and claim mappers and save the client
+secret locally. For a manually maintained customer directory, prepare equivalent
+settings using the company-realm/client portions of the
 [Keycloak guide](../../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md).
-The realm command creates the directory; it does not prepare that broker client.
 The broker client must allow the shared realm's broker callback for the new
 organization name. Provide its secret to CPA through an existing Kubernetes Secret
 where CPA is configured to read IdP secrets, with key `client-secret`. This is an
 external setup prerequisite; the utility neither reads nor writes that Secret.
+
+For the current development deployment:
+
+```bash
+uv run ag create realm acme-corp --secret-file .secrets/acme-corp-broker.secret --apply
+oc --context=ai-grid-hub -n ai-grid-idp-secrets create secret generic acme-corp-broker \
+  --from-file=client-secret=.secrets/acme-corp-broker.secret
+```
+
+CPA selects the namespace with its backend `AI_GRID_IDP_SECRET_NAMESPACE` setting.
+The current development deployment uses `ai-grid-idp-secrets`; a Secret in the
+Keycloak namespace is not sufficient. Use the actual `saas-broker` client secret
+from the company realm. `--client-secret-name` references the Kubernetes Secret;
+it does not create it or obtain the client secret from Keycloak.
 
 ```bash
 uv run ag create organization acme-corp --context ai-grid-hub \
@@ -51,6 +66,10 @@ broker client ID defaults to `saas-broker`; override with `--broker-client-id`.
 Alternatively, supply the complete Keycloak realm issuer with `--issuer`.
 Realm/client existence and end-to-end login are not verified through direct
 Keycloak access. CPA validates its inputs and resolves the Secret reference.
+If creation returns HTTP 404, check the referenced Secret's namespace/key and the
+IdP setup before treating it as a missing API route. Inspect CPA organization
+inventory before retrying; a failed multi-step create may leave partial state.
+The utility does not retry creation automatically.
 
 For an external OIDC issuer, use `--idp-config-file FILE` containing the CPA
 `IdentityProvider` JSON object:
@@ -100,7 +119,7 @@ uv run ag remove organization ORGANIZATION_UUID --context ai-grid-hub \
   --apply --confirm-organization ORGANIZATION_UUID
 ```
 
-Deletion requires the local CPA creation receipt, an empty subscription/member
+Deletion requires the local CPA creation receipt, an empty subscription
 inventory, a valid CPA version and exact UUID confirmation. It pins the UUID and
 version, rechecks dependencies and verifies absence afterward. `--allow-unmanaged`
 permits a reviewed organization without a receipt; it does not bypass other guards.
@@ -127,11 +146,12 @@ It does not delete the company realm, upstream broker client, users/groups, LDAP
 federation or externally prepared client Secret. Those remain prerequisites owned
 outside this command.
 
-If CPA's `ListMembers` endpoint is missing, forbidden or unreadable, deletion is
-blocked. The current inspected deployment returned HTTP 404 for that endpoint;
-it needs a compatible CPA deployment before this guarded cleanup can run. There
-is no Keycloak fallback. Offline tests exercise create/delete behavior; this
-migration has not performed a live organization mutation.
+Company directory membership belongs to the external IdP. Organization removal
+neither lists nor deletes directory users/groups, and their presence does not
+block removal. User/group operations likewise preserve the CPA organization.
+The CLI and Python library keep these lifecycles separate; no member-list API is
+required from CPA. Offline tests verify these request boundaries; this change
+has not performed a live organization deletion.
 
 Commands follow the existing [audit](audit.md) conventions. Replay preserves
 configuration/Secret references and omits deletion confirmation; it never includes

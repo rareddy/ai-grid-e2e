@@ -74,8 +74,6 @@ def query_command(args: argparse.Namespace) -> None:
     url = endpoint_url(config["url"], args.endpoint or config["url"])
     verify = tls_context(config.get("ca_file"), insecure=args.insecure, label="trusted tenant")
     event("inference_tls", verify_certificates=not args.insecure)
-    if args.insecure:
-        print("Warning: HTTPS certificate verification disabled for inference.", file=sys.stderr)
     with http_client(verify=verify, timeout=120, network=config.get("network")) as http:
 
         def record_response(response: Any) -> None:

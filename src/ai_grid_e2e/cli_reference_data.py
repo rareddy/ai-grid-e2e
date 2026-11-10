@@ -54,7 +54,7 @@ OPTION_HELP = {
     "broker_client_id": "Existing confidential OIDC broker client in the company realm.",
     "description": "Resource description.",
     "dry_run": "Preview without writing, including in interactive mode.",
-    "email": "User email address; verification is required for the supported login flow.",
+    "email": "User email address; reference-IdP provisioning marks it verified by default.",
     "first_name": "User's given name.",
     "last_name": "User's family name.",
     "limit": "Container resource limit as RESOURCE=QUANTITY; repeat for each resource.",

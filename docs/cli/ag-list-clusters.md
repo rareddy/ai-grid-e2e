@@ -8,8 +8,14 @@ Read clusters in the selected scope.
 
 Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Cluster IDs are ManagedCluster identifiers, not local context names. Exact names must match uniquely; use an ID to disambiguate.
 
+--type filters the provider inventory by its ai-grid/role label. ingress includes
+ingress and combined clusters; inference includes inference and combined clusters;
+combined selects combined clusters only. Omit --type for the full inventory, including
+clusters without a Grid role. Filtering does not establish Grid enablement,
+readiness or model-placement eligibility. Empty matches return an empty list.
+
 ```text
-ag list clusters [-h] [--as {provider}] [name] [shared configuration options]
+ag list clusters [-h] [--as {provider}] [--type {ingress,inference,combined}] [name] [shared configuration options]
 ```
 
 Aliases: `cluster`.
@@ -18,6 +24,9 @@ Aliases: `cluster`.
 
 ```bash
 ag list clusters
+ag list clusters --type ingress
+ag list clusters --type inference -o json
+ag list clusters --type combined
 ```
 
 ## Input
@@ -36,6 +45,7 @@ Use the arguments and filter options shown above. Connection and identity defaul
 | --- | --- | --- | --- |
 | `-h, --help` | flag | `—` | show this help message and exit |
 | `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
+| `--type` | string | `—` | Filter by cluster type; combined selects clusters serving both roles Choices: `ingress`, `inference`, `combined`. |
 
 Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag list clusters --help` for all accepted flags.
 

@@ -173,6 +173,12 @@ admin Secret read. The actual account must have only the required read permissio
 
 ## TLS and private files
 
+Realm creation prepares the reference company broker client and saves its secret
+under AG_SECRETS_DIR/realms (default .secrets/realms), or --secret-file. It tracks
+the export under AG_STATE_DIR/realms (default .state/realms), or --state-dir.
+Realm removal uses that receipt to clean the unchanged owned file after confirmed
+remote deletion. See [realm setup](../create-realm.md) for Secret upload and cleanup.
+
 Utility-owned HTTPX clients share verified TLS and disabled redirects. They ignore
 HTTP proxy environment variables (`trust_env=False`); select an explicit proxy below
 when direct access is unavailable. TLS contexts use configured CA files or
@@ -211,7 +217,9 @@ session. Proxy values are excluded from audit/replay and stored browser metadata
 Verified HTTPS is the default. Configure `certificate-authority` in the appropriate
 YAML section or its matching CA flag. Browser login also needs tenant/IdP CAs trusted
 by the browser. Explicit `--insecure` is accepted only for tenant/inference test
-connections; it skips certificate/hostname checks, prints a warning and is audited.
+connections; it skips certificate/hostname checks and is recorded in the audit log.
+Routine TLS and browser-session status details stay in the audit log rather than
+command output.
 This user-approved opt-in also works in unattended runs; it is never an automatic
 fallback after certificate errors.
 Use consistent TLS settings when reusing a session.

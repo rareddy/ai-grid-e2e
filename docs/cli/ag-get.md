@@ -6,11 +6,11 @@
 
 Read a resource by exact name or ID in the selected identity's scope.
 
-get and list share a parser. A missing name performs a collection read for resources that support it; use list for collection examples. organization-members requires an organization name/ID. sessions reads local browser metadata.
+get and list share a parser. A missing name performs a collection read for resources that support it; use list for collection examples. sessions reads local browser metadata.
 
 ```text
 ag get [-h] [-f FILENAME]
-              {usage,models,model,subscriptions,subscription,organizations,organization,sessions,api-keys,api-key,clusters,cluster,organization-members,realms,realm,users,user,groups,group} ...
+              {usage,models,model,subscriptions,subscription,organizations,organization,sessions,api-keys,api-key,clusters,cluster,realms,realm,users,user,groups,group} ...
 ag get -f FILE [operation flags] [shared configuration options]
 ```
 
@@ -58,7 +58,6 @@ To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omittin
 - [ag get sessions](ag-get-sessions.md) — Read a sessions in the selected scope.
 - [ag get api-key](ag-get-api-key.md) — Read a api-key in the selected scope.
 - [ag get cluster](ag-get-cluster.md) — Read a cluster in the selected scope.
-- [ag get organization-members](ag-get-organization-members.md) — Read a organization-members in the selected scope.
 - [ag get realm](ag-get-realm.md) — Read a realm in the selected scope.
 - [ag get user](ag-get-user.md) — Read a user in the selected scope.
 - [ag get group](ag-get-group.md) — Read a group in the selected scope.

@@ -18,10 +18,13 @@ admin provisions realms, organizations, users/groups, subscriptions and model de
 identities can read models and subscriptions through different APIs: the provider
 reads the platform catalog; the tenant reads its authorized scope. Model/subscription
 reads default to the tenant path; `--as provider` selects provider inventory.
+Tenant browser model reads use the same MaaS-only API as the web Model endpoints
+page. See [tenant model discovery](docs/tenant-models.md) for session-worker upgrade
+instructions.
 The tenant admin uses company SSO to manage API keys. Each API key selects one eligible subscription.
 See [all commands by identity and operation](docs/command-identities.md).
 
-Additional utilities provide key/directory/cluster inventory, organization members,
+Additional utilities provide key/directory/cluster inventory,
 API-key inference (including streaming), and `ag patch` for subscriptions, deployed
 models, organizations, cluster membership/placement labels and user grants/state.
 See [inventory, patches and inference](docs/resource-utilities.md) for commands,
@@ -154,27 +157,33 @@ Commands: [create realm](docs/cli/ag-create-realm.md),
 [create group](docs/cli/ag-create-group.md).
 
 ```bash
-uv run ag create realm acme-corp --apply
+uv run ag create realm acme-corp --secret-file .secrets/acme-corp-broker.secret --apply
 uv run ag create group ai-grid-users --realm acme-corp --apply
 ```
 
 The group is the entitlement group to select later for both the user and the
 subscription. Its name alone does not grant the organization administrator role.
 
-### 3. Prepare the broker and create the organization — CPA
+### 3. Upload the broker secret and create the organization — CPA
 
-Before connecting this new realm, prepare its `saas-broker` confidential client,
-`users`/`admins` client roles, and outgoing group/role mappers using the
-[Keycloak guide's broker client](../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md#3-create-the-broker-client)
-and [claim mapper](../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md#4-add-the-outgoing-group-and-role-claims)
-steps. The callback must use the configured Keycloak URL and company alias:
-`<keycloak-url>/realms/saas/broker/acme-corp/endpoint`.
+The realm command prepared `saas-broker`, its `users`/`admins` roles and native
+claim mappers, and saved the client secret privately without a trailing newline.
+Re-running step 2 also prepares a realm created by the older realm-only utility.
+Compatible clients and exports are reused without secret rotation.
 
-An administrator must also make the broker client secret available in an existing
-CPA-readable Secret named `acme-corp-broker`, under key `client-secret`, as described
-in [organization prerequisites](docs/organizations.md#create). These are manual
-prerequisites; the realm and organization commands do not create this client or
-Secret. Use the CPA command below for the shared organization/IdP connection.
+Upload the file as a separate administrator setup step. CPA's backend
+`AI_GRID_IDP_SECRET_NAMESPACE` selects the namespace; this deployment uses
+`ai-grid-idp-secrets`. `--client-secret-name` references this existing Secret;
+it does not create it. See [organization prerequisites](docs/organizations.md#create).
+
+```bash
+oc --context=ai-grid-hub -n ai-grid-idp-secrets create secret generic acme-corp-broker \
+  --from-file=client-secret=.secrets/acme-corp-broker.secret
+```
+
+The company callback uses the same realm/organization alias:
+`<keycloak-url>/realms/saas/broker/acme-corp/endpoint`. The following CPA command
+creates the shared organization/IdP connection separately.
 
 Commands: [create organization](docs/cli/ag-create-organization.md),
 [get organization](docs/cli/ag-get-organization.md).
@@ -194,6 +203,10 @@ need its broker configuration.
 
 Command: [create user](docs/cli/ag-create-user.md).
 
+Company user provisioning uses only the reference company IdP and can also run
+before organization onboarding. It does not require changes or access to the
+shared `saas` realm. See [the provisioning boundary](docs/users.md#shared-realm-prerequisite).
+
 Collect a password in Bash without putting its value in command history. Keep the
 same shell for user creation and tenant login; in Jenkins, bind this variable from
 a credential instead.
@@ -205,15 +218,15 @@ export ACME_ALICE_PASSWORD
 
 uv run ag create user alice --realm acme-corp \
   --email alice@acme.corp --first-name Alice --last-name Morgan \
-  --group ai-grid-users --role admins --organization-alias acme-corp \
-  --password-env ACME_ALICE_PASSWORD --permanent-password --apply
+  --group ai-grid-users --role admins \
+  --password-env ACME_ALICE_PASSWORD --apply
 ```
 
 `--role admins` grants the AI Grid organization administrator role; `--group`
-controls subscription membership. Complete email verification for
-`alice@acme.corp` before tenant login, including in the shared realm when required.
-The `--verify-test-email` shortcut accepts only `.test` addresses and cannot be
-used with this domain. The utility does not send verification messages.
+controls subscription membership. The utility marks `alice@acme.corp` verified in
+the company realm by default. It preserves existing passwords and unrelated
+required actions. Shared-realm verification, if required by the platform's IdP
+trust configuration, remains separate; this command does not modify `saas`.
 
 ### 5. Deploy the model — CPA
 
@@ -222,7 +235,7 @@ Commands: [list clusters](docs/cli/ag-list-clusters.md),
 [get model](docs/cli/ag-get-model.md).
 
 ```bash
-uv run ag list clusters
+uv run ag list clusters --type inference
 uv run ag deploy model acme-smollm2 \
   --uri hf://HuggingFaceTB/SmolLM2-135M-Instruct --interactive
 uv run ag get model acme-smollm2 --as provider -o json
@@ -232,11 +245,18 @@ The deployment command offers eligible inference clusters dynamically. Select th
 intended target and an installed serving preset compatible with its hardware,
 review the preview and approve it. A small model still needs a compatible serving
 runtime; the default NVIDIA configuration does not imply CPU support. See
-[deployment options](docs/models.md) for unattended placement/preset flags.
+[deployment options](docs/models.md) for unattended placement/preset flags and a
+copyable pinned vLLM CPU image example. Pass container images with `--image`;
+the serving-preset prompt accepts installed configuration names only.
 
 Wait for serving reconciliation/readiness in the provider console before inference.
 The provider catalog read confirms the saved definition; it does not establish
 that inference is ready.
+Successful submission reports `status: saved`, `catalog_verified: true` and
+`deployment_verified: false` in JSON output. The CLI suggests a progress command
+and subscription creation on stderr.
+If submission returns HTTP 503 or a transport error, check the catalog using the
+same provider settings before retrying; the write outcome may be unknown.
 
 ### 6. Grant the model through a subscription — CPA
 
@@ -275,15 +295,31 @@ Commands: [login](docs/cli/ag-login.md),
 [list subscriptions](docs/cli/ag-list-subscriptions.md).
 
 ```bash
-uv run --extra ui ag login --session acme-alice
-uv run --extra ui ag list models --as tenant --session acme-alice
-uv run --extra ui ag list subscriptions --as tenant --session acme-alice
+uv run --extra ui ag login --session acme-alice --insecure
+uv run --extra ui ag list models --as tenant --session acme-alice --insecure
+uv run --extra ui ag list subscriptions --as tenant --session acme-alice --insecure
 ```
+
+These development-environment examples use `--insecure` to disable certificate
+verification. Keep that option consistent when reusing the browser session; omit
+it throughout when the gateway and Keycloak certificates are trusted.
 
 These commands authenticate as Alice using headless Chrome and reuse her verified
 session. Confirm that `acme-smollm2` is visible and ready and the intended
 subscription is administered by Alice. If access has not appeared, check
 reconciliation and the organization/group/role mapping before proceeding.
+
+To sign in yourself through the website, close any existing session and run:
+
+```bash
+uv run ag logout --session acme-alice
+uv run --extra ui ag login --session acme-alice -i --insecure
+```
+
+Answer **y** to **Use these login settings?**, then press Enter at the
+sign-in method prompt to accept **browser**. Type **password** for automatic login.
+The utility detects
+successful login and reuses that browser session for the following tenant commands.
 
 ### 8. Create a key for the subscription — TA
 
@@ -292,8 +328,8 @@ Commands: [create api-key](docs/cli/ag-create-api-key.md),
 
 ```bash
 uv run --extra ui ag create api-key alice-inference --session acme-alice \
-  --expires-in 1h --secret-file .secrets/alice-inference.key --interactive
-uv run --extra ui ag list api-keys --session acme-alice
+  --expires-in 1h --secret-file .secrets/alice-inference.key --interactive --insecure
+uv run --extra ui ag list api-keys --session acme-alice --insecure
 ```
 
 Choose the accessible subscription corresponding to `acme-standard` from the
@@ -322,25 +358,29 @@ cat > .state/acme-chat.json <<'JSON'
 JSON
 
 uv run ag query acme-smollm2 \
-  --api-key-file .secrets/alice-inference.key --request-file .state/acme-chat.json
+  --api-key-file .secrets/alice-inference.key --request-file .state/acme-chat.json --insecure
 ```
 
 Check for a successful OpenAI chat response. Add `--stream` to receive streaming
 JSON events. Inference uses only the API key and configured gateway, without a
 browser, SSO login or `--extra ui`. Each invocation sends a real request and consumes
 quota; failed requests are not automatically retried.
+For HTTP 429, the CLI explains the rate limit and shows a numeric `Retry-After`
+delay when provided. It identifies token limits only when the server explicitly
+reports a recognized token-limit code or message; a generic 429 cannot distinguish
+token limits from other rate limits or capacity restrictions.
 
 ### 10. Inspect recorded usage — CPA
 
 Command: [get usage](docs/cli/ag-get-usage.md).
 
 ```bash
+uv run ag get usage --since 15m --model acme-smollm2 -o json
 uv run ag get usage --since 15m --model acme-smollm2 --limit 20 -o json
-uv run ag get usage --summary --since 15m --model acme-smollm2 -o json
 ```
 
-The first command returns recorded usage metadata; the second aggregates request
-and token counts. Add `--organization-id ORGANIZATION_UUID` using the UUID recorded
+The first command summarizes request and token counts; the second returns up to
+20 individual usage records. Add `--organization-id ORGANIZATION_UUID` using the UUID recorded
 in step 3 to restrict attribution to this company. Check the organization/model,
 response type and recorded token counts. Collection can lag the request; an empty
 result is not evidence that no request ran. Both commands use CPA monitoring APIs,
@@ -361,10 +401,12 @@ Logout leaves the API key active. When finished with the resources, revoke it wi
 [model deployment](docs/cli/ag-undeploy-model.md) as CPA. Remove the
 [user](docs/cli/ag-remove-user.md) and [group](docs/cli/ag-remove-group.md), then the
 [organization](docs/cli/ag-remove-organization.md) and
-[realm](docs/cli/ag-remove-realm.md). Organization removal also requires an empty
-member inventory; inspect [organization members](docs/cli/ag-list-organization-members.md)
-and follow [cleanup prerequisites](docs/organizations.md#remove) if brokered members
-remain. The upstream broker client/Secret are separate manual setup resources.
+[realm](docs/cli/ag-remove-realm.md). Organization removal checks for subscriptions
+and preserves the company realm, users and groups; directory membership is managed
+separately in the IdP. Realm removal deletes its broker client and the unchanged tracked local
+secret export after dependency checks and confirmed realm deletion. The uploaded
+Kubernetes Secret remains a separate administrator-managed resource; delete it
+only after removing the organization connection that uses it.
 Deletion commands preview by default and require apply plus exact-target confirmation.
 
 ## Audit and further utilities

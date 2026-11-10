@@ -309,7 +309,7 @@ def test_interactive_can_accept_configured_login_defaults(tmp_path, monkeypatch,
         },
     )
     monkeypatch.setenv("QE_PASSWORD", SECRET)
-    confirm = Mock(return_value="")
+    confirm = Mock(side_effect=["", "password"])
     monkeypatch.setattr("builtins.input", confirm)
     hidden = Mock(side_effect=AssertionError("Configured password is available"))
     monkeypatch.setattr(login_prompt.getpass, "getpass", hidden)
@@ -317,8 +317,9 @@ def test_interactive_can_accept_configured_login_defaults(tmp_path, monkeypatch,
     selected = tenant_auth.settings(args)
     assert selected["username"] == "alice@company.test"
     assert tenant_auth.browser_credentials(selected)["password"] == SECRET
-    confirm.assert_called_once()
-    assert "Use these login settings?" in confirm.call_args.args[0]
+    assert confirm.call_count == 2
+    assert "Use these login settings?" in confirm.call_args_list[0].args[0]
+    assert "Sign-in method" in confirm.call_args_list[1].args[0]
     assert SECRET not in repr(selected) + capsys.readouterr().err
     hidden.assert_not_called()
 
@@ -372,8 +373,11 @@ def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
     hidden.assert_called_once()
 
 
+@pytest.mark.parametrize(
+    "responses", [["n", "", "browser"], ["y", "browser"], ["y", ""], ["n", "", ""]]
+)
 def test_interactive_can_choose_manual_browser_instead_of_configured_password(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, responses
 ):
     args = configured_arguments(
         tmp_path,
@@ -384,8 +388,12 @@ def test_interactive_can_choose_manual_browser_instead_of_configured_password(
             "identities": {"alice": {"username": "alice", "password-env": "QE_ALICE"}},
         },
     )
-    answers = iter(["n", "", "browser"])
+    answers = iter(responses)
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr(
+        "ai_grid_e2e.login_prompt.getpass.getpass",
+        Mock(side_effect=AssertionError("Manual browser login must not collect a password")),
+    )
     args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["manual_login"] and "username" not in config
@@ -411,7 +419,7 @@ def test_interactive_sole_config_identity_is_offered_as_default(tmp_path, monkey
 
     monkeypatch.setattr("builtins.input", accept)
     assert tenant_auth.settings(args)["session"] == "alice"
-    assert "[alice]" in prompts[0] and len(prompts) == 2
+    assert "[alice]" in prompts[0] and len(prompts) == 3
 
 
 def test_removed_non_interactive_flag_is_rejected():

@@ -47,6 +47,27 @@ def catalog_items(provider: Provider, service: str, name: str | None) -> list[di
     return items
 
 
+def cluster_items(
+    provider: Provider, name: str | None = None, *, cluster_type: str | None = None
+) -> list[dict[str, Any]]:
+    """Read CPA cluster inventory, optionally selecting serving-role capabilities."""
+    roles = {
+        "ingress": {"ingress", "combined"},
+        "inference": {"inference", "combined"},
+        "combined": {"combined"},
+    }
+    if cluster_type is not None and cluster_type not in roles:
+        raise AgError("Cluster type must be ingress, inference or combined.")
+    items = catalog_items(provider, "Clusters", name)
+    if cluster_type is None:
+        return items
+    return [
+        item
+        for item in items
+        if item.get("metadata", {}).get("labels", {}).get("ai-grid/role") in roles[cluster_type]
+    ]
+
+
 def check_protected(kind: ResourceKind, *names: Any) -> None:
     """Refuse when any current or resulting name/ID is protected for this kind."""
     if kind.protection and any(

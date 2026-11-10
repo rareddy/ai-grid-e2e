@@ -105,6 +105,8 @@ def run_mutation(
     if execute:
         if before_apply is not None:
             before_apply()
-        render(apply(), args.output)
-    elif deferred:
-        render(summary, args.output)
+        result = apply()
+        render(result, args.output)
+    else:
+        if deferred:
+            render(summary, args.output)

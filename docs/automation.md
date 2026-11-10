@@ -105,6 +105,38 @@ select an explicit host. The directory factory returns its client and persistenc
 warnings together; the warnings are part of its result.
 These interfaces do not expand the permitted Keycloak utility boundary.
 
+## Company realm and broker exports from Python
+
+These reusable functions are the realm CLI's implementation:
+
+```python
+from pathlib import Path
+from ai_grid_e2e.keycloak.company import (
+    apply_company_realm,
+    plan_company_realm,
+    plan_company_removal,
+    remove_company_realm,
+)
+from ai_grid_e2e.keycloak.realm import RealmOptions
+
+with open_directory(environment, DirectoryOverrides()) as (directory, warnings):
+    options = RealmOptions("acme-corp")
+    output = Path(".secrets/acme-corp-broker.secret")
+    preview = plan_company_realm(directory, options, secret_file=output).summary()
+    created = apply_company_realm(directory, options, secret_file=output)
+    # After removing the separate CPA organization/IdP connection:
+    preview = plan_company_removal(directory, "acme-corp").summary()
+    removed = remove_company_realm(directory, "acme-corp")
+```
+
+Create/remove share a target-scoped private receipt lock. The client secret is
+saved locally, with a receipt for the exact file; it is never returned as a value.
+Removal rechecks dependencies and file identity before deleting the realm and
+cleans the local file only after confirmed remote absence. Changed or unrelated
+files are refused. No Kubernetes Secret upload/delete or CPA writes occur here.
+See [realm setup and recovery](create-realm.md). The bare `keycloak.realm`
+plan/apply helpers remain available without broker setup or local filesystem work.
+
 ## Directory inventory and user patches from Python
 
 The reference-IdP library exposes the same operations used by the CLI:

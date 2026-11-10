@@ -57,7 +57,7 @@ use Playwright helpers for the actions being tested.
 | Resource kind descriptors | `resource_kinds.py`: document fields, provider service, patchable fields, protected names and patch guards per kind |
 | Tenant operations and transport | `api_keys.py`, `tenant.py`, `tenant_connection.py` |
 | Tenant authentication and session reuse | `browser_login.py`, `browser_sessions.py` |
-| Reference customer IdP | `keycloak/users.py` (lifecycle and patch plan/apply), `keycloak/inventory.py`, realm/group helpers, optional `subscription_groups.py` |
+| Reference customer IdP | `keycloak/company.py` (realm/broker setup, private export and cleanup), `keycloak/users.py` (lifecycle and patch plan/apply), `keycloak/inventory.py`, realm/group helpers, optional `subscription_groups.py` |
 | Inference transport | `inference.py` |
 | Test composition and assertions | `testing/`, plus fixtures in `tests/conftest.py` |
 | Shared safeguards and evidence | `audit.py`, `policy.py`, `ownership.py`, `connections.py`, `network.py`, `private_files.py` |
@@ -129,6 +129,10 @@ created resource itself: a CPA annotation for models and subscriptions, a Keyclo
 attribute for users and groups. `require_owned` is the single `--allow-unmanaged`
 policy for removals. Realm inventories keep their own record because they also
 distinguish created from reused realms.
+Company realm setup also records its broker-secret export in a target-scoped local
+receipt. It saves exact bytes to a private file and cleans that unchanged file
+after confirmed realm deletion. Kubernetes Secret upload remains an external
+administrator setup step; organization operations use CPA's Secret reference.
 
 Receipts require their declared matching fields; incomplete inventories fail
 closed. API-key receipts require ID, name and subscription. Username is checked

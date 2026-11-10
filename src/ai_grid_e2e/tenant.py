@@ -14,6 +14,39 @@ from ai_grid_e2e.audit import AuditError, event, response_event
 from ai_grid_e2e.errors import AgError, ContractError, HttpStatusError, TransportError
 from ai_grid_e2e.responses import ApiResponse, safe_headers
 
+PORTAL_MODELS_PATH = "/maas-portal/gen-ai/api/v1/aaa/models?sources=maas"
+
+
+def portal_model_list(payload: Any) -> list[dict[str, Any]]:
+    """Normalize the tenant UI's MaaS-only discovery response, retaining native fields."""
+    if not isinstance(payload, list):
+        raise AgError("Tenant API returned an invalid or incomplete model list.")
+    result = []
+    readiness = {"Running": True, "Stop": False, "Unknown": None}
+    for item in payload:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("model_id"), str)
+            or not item["model_id"].strip()
+            or item.get("model_source_type") != "maas"
+            or not isinstance(item.get("status"), str)
+            or item["status"] not in readiness
+            or not isinstance(item.get("endpoints", []), list)
+            or any(not isinstance(url, str) for url in item.get("endpoints", []))
+        ):
+            raise AgError("Tenant API returned an invalid or incomplete model list.")
+        endpoints = item.get("endpoints", [])
+        result.append(
+            {
+                **item,
+                "id": item["model_id"],
+                "ready": readiness[item["status"]],
+                "url": endpoints[0].removeprefix("external:") if endpoints else None,
+                "owned_by": item.get("serving_runtime", ""),
+            }
+        )
+    return result
+
 
 @dataclass(frozen=True)
 class SubscriptionView:
@@ -85,20 +118,26 @@ class TenantAPI:
         self.identity: dict[str, Any] = {}
 
     def request_raw(self, method: str, path: str, body: Any = None) -> ApiResponse:
-        event("tenant_request_start", method=method, path=path)
+        portal_models = self.portal and path == "/models" and method == "GET"
+        request_path = PORTAL_MODELS_PATH if portal_models else path
+        event("tenant_request_start", method=method, path=request_path)
         response: Any = None
         started = time.monotonic()
         try:
             if self.portal:
                 options = {"data": {"data": body}} if body is not None else {}
                 response = self.http.fetch(
-                    self.base + path, method=method, max_redirects=0, timeout=30000, **options
+                    self.origin + PORTAL_MODELS_PATH if portal_models else self.base + path,
+                    method=method,
+                    max_redirects=0,
+                    timeout=30000,
+                    **options,
                 )
                 status = response.status
             else:
                 response = self.http.request(method, self.base + path, json=body)
                 status = response.status_code
-            response_event("tenant_request", method=method, path=path, status=status)
+            response_event("tenant_request", method=method, path=request_path, status=status)
             try:
                 result, valid = response.json(), True
             except (ValueError, TypeError):
@@ -169,6 +208,8 @@ class TenantAPI:
     def models(self, name: str | None = None) -> list[dict[str, Any]]:
         """Models visible to this user; authorization and aggregation stay server-side."""
         result = self.request("GET", "/models")
+        if self.portal:
+            result = {"object": "list", "data": portal_model_list(result)}
         if (
             not isinstance(result, dict)
             or not isinstance(result.get("data"), list)

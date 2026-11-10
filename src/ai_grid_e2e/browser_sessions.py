@@ -34,7 +34,7 @@ from ai_grid_e2e.private_files import private_directory as private_directory
 from ai_grid_e2e.private_files import read_private as read_private
 from ai_grid_e2e.private_files import state_root
 from ai_grid_e2e.private_files import write_private as write_private
-from ai_grid_e2e.tenant import TenantAPI, TenantAuthenticationError
+from ai_grid_e2e.tenant import PORTAL_MODELS_PATH, TenantAPI, TenantAuthenticationError
 
 MAX_MESSAGE = 8 * 1024 * 1024
 
@@ -162,9 +162,12 @@ def _open_worker(spec: SessionSpec, *, start: bool, secret_env: str | None) -> s
             return _connect(spec)
         except OSError:
             raise AgError(
-                "No live browser session; run ag login --session "
+                "No live browser session; configure username/password-env under "
+                "tenant.identities."
                 + spec.name
-                + " for portal SSO, or provide an end-user token."
+                + " for automated login, or run ag login --session "
+                + spec.name
+                + " --interactive for portal SSO."
             ) from None
     private_directory(spec.root)
     private_directory(spec.socket_path.parent)
@@ -263,7 +266,22 @@ class BrowserSession:
     ) -> BrowserResponse:
         if max_redirects != 0:
             raise AgError("Managed browser API requests must not follow redirects.")
-        result = self.call("fetch", url=url, method=method, data=data, timeout=min(timeout, 30000))
+        try:
+            result = self.call(
+                "fetch", url=url, method=method, data=data, timeout=min(timeout, 30000)
+            )
+        except AgError as exc:
+            # A running worker retains the endpoint guard from when it was launched.
+            if (
+                url.endswith(PORTAL_MODELS_PATH)
+                and str(exc) == "Browser request is outside the selected session's tenant API."
+            ):
+                raise AgError(
+                    "Browser worker predates the current model-discovery endpoint. "
+                    "Run ag logout for this session, then ag login with the same session and TLS "
+                    "settings to load the updated worker."
+                ) from None
+            raise
         return BrowserResponse(
             result["status"],
             result.get("body"),
@@ -327,10 +345,6 @@ def managed_browser_session(
             session=spec.name,
             user_subject=result["subject"],
             reused=result["reused"],
-        )
-        print(
-            f"Browser session: {spec.name} ({'reused' if result['reused'] else 'signed in'})",
-            file=sys.stderr,
         )
         yield session
     finally:
@@ -492,19 +506,20 @@ class BrowserOwner:
         url = request.get("url", "")
         target, origin = urlsplit(url), urlsplit(self.config["url"])
         decoded_path = unquote(target.path)
+        method = request.get("method", "GET")
+        model_discovery = target.path + "?" + target.query == PORTAL_MODELS_PATH and method == "GET"
         if (
             target.scheme != origin.scheme
             or target.hostname != origin.hostname
             or (target.port or 443) != (origin.port or 443)
             or target.username
             or target.password
-            or not target.path.startswith("/maas-portal/maas/api/v1/")
+            or not (target.path.startswith("/maas-portal/maas/api/v1/") or model_discovery)
             or "\\" in decoded_path
             or any(part in (".", "..") for part in decoded_path.split("/"))
             or target.fragment
         ):
             raise AgError("Browser request is outside the selected session's tenant API.")
-        method = request.get("method", "GET")
         if method not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
             raise AgError("Unsupported managed browser request method.")
         self.verify()  # A manual user switch cannot silently redirect a later command's writes.

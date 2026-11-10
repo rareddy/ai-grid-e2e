@@ -25,6 +25,16 @@ Use the supported CPA identity-provider configuration described in
 [organization onboarding](organizations.md#create). Keep the customer directory
 separate from Grid's shared identity broker and from the Grid organization record.
 
+Organization deletion preserves the company realm and directory users/groups;
+directory user/group deletion preserves the CPA organization. Directory membership
+does not block organization removal and is not queried through CPA.
+
+Native company user/group provisioning and broker-role assignment use only the
+company realm and can precede organization onboarding. They must not depend on
+shared `saas` profile settings or IdP/organization lookup. Grid login and entitlement
+remain separate platform checks. Historical organization-JSON provisioning retains
+its legacy linked-organization checks.
+
 Keycloak provisioning endpoints, subscription group discovery and controlled
 password-form automation are specific to the reference implementation. They do
 not establish support for arbitrary customer IdP administration or unattended
@@ -38,7 +48,7 @@ The approved direct Keycloak exceptions are:
 
 | Operation | Keycloak scope |
 | --- | --- |
-| Realm create/remove and get/list | Company directory lifecycle and inventory |
+| Realm create/remove and get/list | Company directory lifecycle and inventory; creation prepares its broker client/roles/mappers and private local secret export; removal cleans that owned export |
 | User create/remove and get/list | Users in the selected company realm |
 | Group create/remove and get/list | Group definitions in the selected company realm |
 | User patch | Enabled state, direct group membership and broker-role assignments |
@@ -51,8 +61,7 @@ exclusively from CPA. Outside the listed exceptions, unsupported product operati
 must be reported as gaps rather than implemented against lower-level systems.
 
 Organization lifecycle/reads, provider resource patches (including `patch organization`),
-model deployment/removal, cluster inventory/membership patches and provider member
-listing use the provider API. Tenant model/subscription reads and API-key management
+model deployment/removal, cluster inventory/membership patches use the provider API. Tenant model/subscription reads and API-key management
 use tenant APIs. Local login/session, configuration and audit commands are supporting
 mechanics. Inference uses the previously requested tenant API-key data plane.
 Subscription organization lookup and create/remove use CPA. Only CLI creation with
@@ -76,8 +85,8 @@ that access distinction; implementation status follows it.
 
 | Command | Identity | Scope |
 | --- | --- | --- |
-| `ag create/remove realm` | Cloud provider admin; Keycloak administrator credential | Company realm only; deletion refuses organization/IdP dependencies |
-| `ag create/remove organization` | Cloud provider admin; provider credential | CPA `Tenants` lifecycle; OIDC client/Secret preparation is external; preserves company realms |
+| `ag create/remove realm` | Cloud provider admin; Keycloak administrator credential | Company directory and broker-client setup/local export; deletion refuses organization/IdP dependencies and cleans only the tracked local file |
+| `ag create/remove organization` | Cloud provider admin; provider credential | CPA `Tenants` lifecycle; broker Secret upload is external; preserves company realms |
 | `ag list organizations`, `ag get organization NAME_OR_ID` | Cloud provider admin; provider credential | Platform organizations through the provider `Tenants` API |
 | `ag create/remove group` | Cloud provider admin; Keycloak administrator credential | Group definitions in the selected company realm |
 | `ag create/remove user` | Cloud provider admin; Keycloak administrator credential | Company users, selected groups and organization role |
@@ -89,7 +98,6 @@ that access distinction; implementation status follows it.
 | `ag get/list usage` | Cloud provider admin; provider credential | Recorded request/token summaries or selected usage-log metadata through the CPA console/Perses relay; no tenant metrics fallback |
 | `ag patch model/subscription/organization/cluster` | Cloud provider admin; provider credential | Supported fields, version lock and readback |
 | `ag list/get realms/users/groups`, `ag patch user` | Keycloak administrator or explicitly authorized directory credential | Realm-local inventory, direct groups, broker roles and enabled state |
-| `ag list organization-members ORGANIZATION` | Cloud provider admin; provider credential | Organization's brokered directory members |
 | `ag list clusters`, `ag get cluster ID` | Cloud provider admin; provider credential | ManagedCluster catalog; Grid membership changes use `patch cluster` |
 | `ag get/list models`, `ag get model ID` — provider access | Cloud provider admin; provider credential | Platform model catalog through the provider API |
 | `ag get/list models`, `ag get model ID` — tenant access | Tenant admin or authorized tenant user | Tenant model API; only models visible to the signed-in user |
@@ -138,6 +146,6 @@ a personal key. The backend supplies the eligible subscriptions for that user.
 
 Inference queries use `ag query MODEL_ID` and the issued API key with its
 subscription's model access and limits. See [resource utilities](resource-utilities.md)
-for patch fields, key inventory, inference and member API limitations.
+for patch fields, key inventory and inference limitations.
 Ordinary tenant-user capabilities remain subject to backend policy;
 being able to see models or create a personal key does not confer provider privileges.

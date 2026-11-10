@@ -485,6 +485,38 @@ def test_reuse_does_not_report_success_with_a_missing_or_mismatched_policy(catal
     assert not backend.writes
 
 
+def test_flat_subscription_accepts_cpa_qualified_policy_and_reuses_without_writes(catalog):
+    _, _, backend, provider = catalog
+    selected = options(identity_contract="flat")
+    result = apply_subscription(provider, selected)
+    assert result["status"] == "saved"
+    assert result["maas_groups"] == ["research"]
+    assert result["policy_groups"] == [ORG + "/research"]
+    backend.writes.clear()
+    assert apply_subscription(provider, selected)["status"] == "unchanged"
+    assert not backend.writes
+
+
+@pytest.mark.parametrize("change", ["bare-group", "foreign-org", "users", "model-namespace"])
+def test_flat_policy_verification_preserves_authorization_boundaries(catalog, change):
+    _, _, backend, provider = catalog
+    selected = options(identity_contract="flat")
+    apply_subscription(provider, selected)
+    policy = backend.policies["qe-standard-policy"]
+    if change == "bare-group":
+        policy["subjectGroups"] = ["research"]
+    elif change == "foreign-org":
+        policy["subjectGroups"] = ["another-org/research"]
+    elif change == "users":
+        policy["subjectUsers"] = ["unrequested-user"]
+    else:
+        policy["modelRefs"][0]["namespace"] = "another-namespace"
+    backend.writes.clear()
+    with pytest.raises(KeycloakError, match="managed policy"):
+        apply_subscription(provider, selected)
+    assert not backend.writes
+
+
 def forbid_directory(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("Manual subscription creation must not use Keycloak")
@@ -515,7 +547,6 @@ def manual_create():
 
 def test_library_accepts_group_list_without_directory_definitions(catalog, monkeypatch):
     server, kc, backend, provider = catalog
-    backend.plain_groups = True
 
     def forbidden(*args, **kwargs):
         raise AssertionError("Library must not read the directory")
@@ -527,7 +558,9 @@ def test_library_accepts_group_list_without_directory_definitions(catalog, monke
     result = apply_subscription(provider, selected)
     assert result["status"] == "saved"
     assert result["groups"] == ["external-research", "external-engineering"]
-    assert backend.policies["qe-standard-policy"]["subjectGroups"] == sorted(selected.groups)
+    assert backend.policies["qe-standard-policy"]["subjectGroups"] == [
+        ORG + "/" + group for group in sorted(selected.groups)
+    ]
     assert not server.writes
 
 
@@ -541,8 +574,6 @@ def test_manual_cli_create_and_replay_require_only_cpa(catalog, monkeypatch, tmp
     install_cli_transport(catalog, monkeypatch, tmp_path)
     forbid_directory(monkeypatch)
     monkeypatch.delenv("AI_GRID_DIRECTORY_READ_TOKEN")
-    backend = catalog[2]
-    backend.plain_groups = True
     command = [*manual_create(), "--group", "external-users", "--group", "external-admins"]
     assert main([*command, "--apply"]) == 0
     result = json.loads(capsys.readouterr().out)
@@ -593,8 +624,6 @@ def test_manual_unattended_missing_groups_never_prompts(catalog, monkeypatch, tm
 def test_manifest_groups_do_not_require_keycloak(catalog, monkeypatch, tmp_path, capsys):
     install_cli_transport(catalog, monkeypatch, tmp_path)
     forbid_directory(monkeypatch)
-    backend = catalog[2]
-    backend.plain_groups = True
     resource = tmp_path / "subscription.json"
     resource.write_text(
         json.dumps(

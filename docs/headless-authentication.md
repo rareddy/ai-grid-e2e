@@ -28,8 +28,8 @@ Account setup and Jenkins agent preparation below are manual prerequisites for n
    is used for this login.
 5. Prepare enabled controlled test users with permanent passwords, verified emails
    and no pending password change, profile completion, consent, account-linking or
-   other required action. Use the normal email-verification flow; the existing explicit
-   test-email option applies only to controlled fictitious `.test` accounts. The
+   other required action. Reference-IdP user provisioning marks email verified by
+   default; shared-realm verification/trust is a separate platform concern. The
    supported forms are the standard English Keycloak username/password forms, with
    an optional identity-discovery screen. MFA, CAPTCHA and Google login are separate
    flows; this helper does not automate or disable those challenges.

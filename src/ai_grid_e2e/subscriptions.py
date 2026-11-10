@@ -187,8 +187,7 @@ class SubscriptionPlan:
                 for group in sorted(set(self.options.groups))
             ],
             "policy_groups": [
-                group if self.state.get("identity_contract") == "flat" else org["id"] + "/" + group
-                for group in sorted(set(self.options.groups))
+                org["id"] + "/" + group for group in sorted(set(self.options.groups))
             ],
             "desired": self.state.get("desired"),
             "actions": self.actions,
@@ -273,9 +272,8 @@ def plan_subscription(
             [item for item in plan.state["policies"] if item.get("id") == options.name + "-policy"],
             "managed subscription access policy",
         )
-        expected_groups = sorted(
-            group if plain_groups else org_id + "/" + group for group in set(options.groups)
-        )
+        # CPA qualifies policy subjects even when token/API group names are bare.
+        expected_groups = sorted(org_id + "/" + group for group in set(options.groups))
         expected_models = {
             (ref["name"], ref.get("namespace", "")) for ref in existing["spec"]["modelRefs"]
         }

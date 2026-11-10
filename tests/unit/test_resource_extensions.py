@@ -80,8 +80,6 @@ def updates(monkeypatch, tmp_path):
         "calls": [],
         "conflict": False,
         "drop": False,
-        "members": [],
-        "member_status": 200,
     }
 
     def handle(request):
@@ -96,13 +94,6 @@ def updates(monkeypatch, tmp_path):
                     "size": 1,
                     "total": 1,
                 },
-            )
-        if request.url.path.endswith("Tenants/ListMembers"):
-            if state["member_status"] != 200:
-                return httpx.Response(state["member_status"], json={"code": "not_found"})
-            batch = state["members"][payload["offset"] : payload["offset"] + payload["limit"]]
-            return httpx.Response(
-                200, json={"items": batch, "size": len(batch), "total": len(state["members"])}
             )
         if request.url.path.endswith("/Update"):
             assert payload["lock"] is True and payload["object"]["metadata"]["version"] == 1
@@ -342,45 +333,20 @@ def test_model_placement_rejects_hub_and_unbounded_selectors():
     check_model_placement(provider, placement)
 
 
-@pytest.mark.parametrize("count", [0, 205])
-def test_organization_member_pages_are_complete_and_filtered(updates, capsys, count):
-    updates["members"] = [
-        {"id": str(i), "username": f"user-{i}", "credentials": "NEVER"} for i in range(count)
-    ]
-    assert (
-        main(
-            [
-                "list",
-                "organization-members",
-                "qe-company",
-                "--provider-url",
-                "https://provider.example.test",
-                "-o",
-                "json",
-            ]
-        )
-        == 0
-    )
-    result = capsys.readouterr().out
-    assert len(json.loads(result)) == count and "NEVER" not in result
+def test_provider_rejects_directory_membership_calls_before_network():
+    from ai_grid_e2e.provider import Provider
+
+    http = Mock(base_url="https://provider.test")
+    provider = Provider(http, "provider-token")
+    with pytest.raises(KeycloakError, match="Unsupported provider operation"):
+        provider.call("Tenants", "ListMembers", {"id": "acme-corp"})
+    http.post.assert_not_called()
 
 
-def test_membership_contract_unavailable_has_no_privileged_fallback(updates, capsys):
-    updates["member_status"] = 404
-    assert (
-        main(
-            [
-                "list",
-                "organization-members",
-                "qe-company",
-                "--provider-url",
-                "https://provider.example.test",
-            ]
-        )
-        == 1
-    )
-    assert "deployed console/backend" in capsys.readouterr().err
-    assert len(updates["calls"]) == 2
+@pytest.mark.parametrize("verb", ["get", "list"])
+def test_provider_member_commands_are_removed(verb):
+    with pytest.raises(SystemExit):
+        parser().parse_args([verb, "organization-members", "acme-corp"])
 
 
 def test_query_with_endpoint_uses_only_api_key_and_excludes_payloads_from_audit(

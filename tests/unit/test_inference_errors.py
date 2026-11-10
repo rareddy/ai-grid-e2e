@@ -6,8 +6,52 @@ import ssl
 import httpx
 import pytest
 
+from ai_grid_e2e.errors import HttpStatusError
 from ai_grid_e2e.inference import chat
 from ai_grid_e2e.keycloak.transport import KeycloakError
+
+
+@pytest.mark.parametrize(
+    "body,headers,expected",
+    [
+        ("Too Many Requests", {}, "server did not identify which limit"),
+        ("", {}, "server did not identify which limit"),
+        ("Token rate limit exceeded\n", {}, "server reports a token rate limit"),
+        (
+            {"error": {"message": "Token limit exceeded."}},
+            {},
+            "server reports a token rate limit",
+        ),
+        (
+            {"error": {"code": "token_rate_limit_exceeded", "message": "private details"}},
+            {"retry-after": "30"},
+            "token rate limit",
+        ),
+        ("private response containing private-key", {"retry-after": "private-key"}, "rate limit"),
+    ],
+)
+def test_rate_limit_error_is_helpful_redacted_and_not_retried(body, headers, expected):
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        if isinstance(body, dict):
+            return httpx.Response(429, json=body, headers=headers)
+        return httpx.Response(429, text=body, headers=headers)
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as http:
+        with pytest.raises(HttpStatusError) as error:
+            list(chat(http, "https://grid.test/v1/chat/completions", "private-key", {}))
+    message = str(error.value)
+    assert expected in message
+    assert "HTTP 429" in message
+    assert "not retried" in message
+    assert "private" not in message
+    assert error.value.status_code == 429
+    assert len(calls) == 1
+    if headers.get("retry-after") == "30":
+        assert "Retry after 30 seconds" in message
+        assert error.value.product_code == "token_rate_limit_exceeded"
 
 
 @pytest.mark.parametrize(

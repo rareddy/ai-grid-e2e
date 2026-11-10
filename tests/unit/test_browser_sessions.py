@@ -231,6 +231,49 @@ def test_requests_cannot_leave_selected_api(owner, url):
     owner.context.request.fetch.assert_not_called()
 
 
+def test_browser_model_discovery_uses_same_read_only_endpoint_as_ui(owner):
+    owner.context.request.fetch.return_value.status = 200
+    owner.context.request.fetch.return_value.json.return_value = {"data": []}
+    url = ORIGIN + "/maas-portal/gen-ai/api/v1/aaa/models?sources=maas"
+    assert owner.fetch({"url": url, "method": "GET"})["status"] == 200
+    assert owner.context.request.fetch.call_args.args[0] == url
+
+
+@pytest.mark.parametrize(
+    "suffix,method",
+    [
+        ("?sources=maas", "POST"),
+        ("?sources=maas", "DELETE"),
+        ("?sources=namespace", "GET"),
+        ("?sources=maas,namespace", "GET"),
+        ("?sources=maas&namespace=other", "GET"),
+        ("", "GET"),
+    ],
+)
+def test_genai_extension_does_not_allow_other_sources_or_writes(owner, suffix, method):
+    with pytest.raises(KeycloakError, match="outside"):
+        owner.fetch(
+            {"url": ORIGIN + "/maas-portal/gen-ai/api/v1/aaa/models" + suffix, "method": method}
+        )
+    owner.context.request.fetch.assert_not_called()
+
+
+def test_older_worker_reports_reload_without_closing_identity(monkeypatch):
+    client = BrowserSession(Mock())
+    monkeypatch.setattr(
+        client,
+        "call",
+        Mock(
+            side_effect=KeycloakError(
+                "Browser request is outside the selected session's tenant API."
+            )
+        ),
+    )
+    with pytest.raises(KeycloakError, match="worker predates.*Run ag logout"):
+        client.fetch(ORIGIN + "/maas-portal/gen-ai/api/v1/aaa/models?sources=maas", method="GET")
+    client.connection.close.assert_not_called()
+
+
 def test_response_and_wire_never_represent_invalid_json_as_success():
     with pytest.raises(ValueError):
         BrowserResponse(200, None, False).json()
@@ -261,7 +304,7 @@ def test_private_metadata_and_directory_permissions_are_enforced(tmp_path):
         read_private(linked)
 
 
-def test_client_connection_is_released_without_stopping_worker(config, monkeypatch):
+def test_client_connection_is_released_without_stopping_worker(config, monkeypatch, capsys):
     sock = Mock()
     monkeypatch.setattr(browser_sessions, "open_worker", lambda *args, **kwargs: sock)
     proxy = Mock()
@@ -271,11 +314,14 @@ def test_client_connection_is_released_without_stopping_worker(config, monkeypat
         assert client is proxy
     proxy.close.assert_called_once()
     assert proxy.call.call_args.args[0] == "acquire"
+    assert not capsys.readouterr().err
 
 
 def test_stopped_session_cannot_start_without_interaction(config):
-    with pytest.raises(KeycloakError, match="No live browser session"):
+    with pytest.raises(KeycloakError, match="No live browser session") as exc:
         open_worker(SessionSpec.from_config(config), start=False)
+    assert "tenant.identities.acme-alice" in str(exc.value)
+    assert "ag login --session acme-alice --interactive" in str(exc.value)
 
 
 def test_real_worker_protocol_status_and_shutdown_across_processes(config):

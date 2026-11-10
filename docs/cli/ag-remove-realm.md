@@ -8,9 +8,15 @@ Delete a company realm after checking its dependencies.
 
 Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Uses Keycloak administration. Requires ownership inventory or explicit --allow-unmanaged and exact realm confirmation. Protects shared realms including saas/main, refuses active organization/IdP dependencies, and preserves organizations and their IdPs. Inspect the full deletion plan before applying. Typed deletion prompts require --interactive; otherwise provide the exact --confirm-* flag, even with a terminal attached.
 
+After confirmed realm absence, removes its unchanged owned local broker-secret
+export and receipt. Use the same --state-dir/AG_STATE_DIR used during creation.
+Changed or replaced files are refused, including with --allow-unmanaged. Failed
+remote deletion preserves the export; interrupted local cleanup can be retried.
+Kubernetes broker Secrets uploaded separately remain administrator-managed.
+
 ```text
-ag remove realm [-h] [--apply | --dry-run] [--confirm-realm NAME] [--allow-unmanaged]
-                       [-f FILENAME]
+ag remove realm [-h] [--apply | --dry-run] [--state-dir STATE_DIR] [--confirm-realm NAME]
+                       [--allow-unmanaged] [-f FILENAME]
                        [name] [shared configuration options]
 ag remove -f FILE [operation flags] [shared configuration options]
 ```
@@ -52,6 +58,7 @@ The file example previews the operation. Replace `--dry-run` with `--apply` to e
 | `-h, --help` | flag | `—` | show this help message and exit |
 | `--apply` | flag | `false` | Execute the previewed changes |
 | `--dry-run` | flag | `false` | Preview only, even interactively |
+| `--state-dir` | path | `—` | Private local realm broker-export receipt directory |
 | `--confirm-realm` | NAME | `—` | Explicit deletion confirmation for CI; must exactly match the realm name |
 | `--allow-unmanaged` | flag | `false` | Delete a reviewed untracked realm; preserves organizations/IdPs |
 | `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |

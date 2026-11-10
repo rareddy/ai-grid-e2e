@@ -90,6 +90,11 @@ Array fields are `groups`, `roles`, `domains`, `models`, `targetClusters`,
 `baseRefs`, `requests` and `limits`. Resource quantities use strings such as
 `memory=8Gi` in `requests`/`limits`. `replicas`, `tokenLimit` and `priority` are
 integers. `unlimited`, `permanentPassword` and `verifyTestEmail` are booleans.
+New users always receive permanent passwords; omit `permanentPassword` or set it
+to `true`. A value of `false` is rejected.
+
+User emails are verified by default. `verifyTestEmail` is retained as a compatibility
+property; omitting it or setting it to false does not disable email verification.
 Other fields are strings. Empty User `groups: []` explicitly selects no groups.
 Existing operation validation/defaults remain in force.
 

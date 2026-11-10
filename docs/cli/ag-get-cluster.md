@@ -8,8 +8,14 @@ Read a cluster in the selected scope.
 
 Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Cluster IDs are ManagedCluster identifiers, not local context names. Exact names must match uniquely; use an ID to disambiguate.
 
+The optional --type filter has the same semantics as ag list clusters: ingress and
+inference each include combined clusters; combined selects combined clusters only.
+A type mismatch returns an empty list. Omitting the filter preserves the full
+exact-read behavior. A matching label does not prove readiness or Grid enablement.
+
 ```text
-ag get cluster [-h] [--as {provider}] [-f FILENAME] [name] [shared configuration options]
+ag get cluster [-h] [--as {provider}] [--type {ingress,inference,combined}] [-f FILENAME]
+                      [name] [shared configuration options]
 ag get -f FILE [operation flags] [shared configuration options]
 ```
 
@@ -48,6 +54,7 @@ To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omittin
 | --- | --- | --- | --- |
 | `-h, --help` | flag | `—` | show this help message and exit |
 | `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
+| `--type` | string | `—` | Filter by cluster type; combined selects clusters serving both roles Choices: `ingress`, `inference`, `combined`. |
 | `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
 
 Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag get cluster --help` for all accepted flags.

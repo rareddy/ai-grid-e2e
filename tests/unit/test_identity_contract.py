@@ -28,6 +28,74 @@ def connected(kc):
     apply_group(kc, GroupOptions("qe-example", "research"))
 
 
+def test_native_user_and_group_picker_work_without_shared_realm(flat):
+    from ai_grid_e2e.keycloak.users import discover_user_groups, remove_user
+
+    server, kc = flat
+    connected(kc)
+    for path in list(server.data):
+        if path.startswith(SHARED):
+            del server.data[path]
+    server.requests.clear()
+    options = UserOptions(
+        "qe-example",
+        "qe-bob",
+        groups=("research",),
+        roles=("admins",),
+        organization_alias="acme-corp",
+    )
+    assert discover_user_groups(kc, options) == ("research",)
+    preview = plan_user(kc, options).summary()
+    assert "organization_id" not in preview
+    result = apply_user(kc, options, password="private-pass")
+    assert result["maas_groups"] == ["research"]
+    assert result["maas_roles"] == ["admins"]
+    assert apply_user(kc, options)["actions"] == []
+    remove_user(kc, options)
+    assert not any(path.startswith(SHARED) for _, path in server.requests)
+
+
+@pytest.mark.parametrize("groups", [[], ["--group", "research"]])
+def test_native_user_text_preview_without_organization(flat, monkeypatch, tmp_path, capsys, groups):
+    from ai_grid_e2e.cli import main
+    from tests.support.fakes import BASE
+
+    server, _ = flat
+    connected(flat[1])
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
+    client_class = httpx.Client
+    monkeypatch.setattr(
+        "ai_grid_e2e.connections.httpx.Client",
+        lambda **kwargs: client_class(**kwargs, transport=httpx.MockTransport(server.handle)),
+    )
+    server.requests.clear()
+    server.writes.clear()
+    assert (
+        main(
+            [
+                "create",
+                "user",
+                "qe-bob",
+                "--realm",
+                "qe-example",
+                "--url",
+                BASE,
+                "--role",
+                "admins",
+                *groups,
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    output = capsys.readouterr().out
+    assert "MaaS roles: admins" in output
+    assert "MaaS organization:" not in output
+    assert not server.writes
+    assert not any(path.startswith(SHARED) for _, path in server.requests)
+
+
 def test_empty_core_onboarding_creates_broker_owned_org_binding(flat):
     server, kc = flat
     options = RealmOptions("qe-example", connect_to_grid=True)
@@ -153,7 +221,7 @@ def test_flat_contract_conflicts_stop_before_writes(flat, change):
     with pytest.raises(KeycloakError):
         apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
     assert not server.writes
-    if change != "id-token":
+    if change in ("legacy-upstream", "composite-role", "foreign-role-client"):
         with pytest.raises(KeycloakError):
             apply_user(
                 kc,
@@ -161,6 +229,13 @@ def test_flat_contract_conflicts_stop_before_writes(flat, change):
                 password="private-pass",
             )
         assert not server.writes
+    else:
+        server.requests.clear()
+        result = apply_user(
+            kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
+        )
+        assert result["maas_groups"] == ["research"]
+        assert not any(path.startswith(SHARED) for _, path in server.requests)
 
 
 def test_flat_rejects_legacy_user_attributes_and_undefined_groups(flat):
@@ -182,7 +257,7 @@ def test_flat_rejects_legacy_user_attributes_and_undefined_groups(flat):
     assert not server.writes
 
 
-def test_flat_subscription_groups_match_native_token_groups(flat):
+def test_flat_token_groups_keep_organization_qualified_policy_subjects(flat):
     from ai_grid_e2e.provider import Provider
     from ai_grid_e2e.subscriptions import SubscriptionOptions, apply_subscription
     from tests.support.fakes import PROVIDER_URL, ProviderServer
@@ -190,7 +265,6 @@ def test_flat_subscription_groups_match_native_token_groups(flat):
     _, kc = flat
     connected(kc)
     backend = ProviderServer()
-    backend.plain_groups = True
     with httpx.Client(base_url=PROVIDER_URL, transport=httpx.MockTransport(backend.handle)) as http:
         result = apply_subscription(
             Provider(http, "private-provider-token"),
@@ -205,8 +279,10 @@ def test_flat_subscription_groups_match_native_token_groups(flat):
         )
     assert result["identity_contract"] == "flat"
     assert result["maas_groups"] == ["research"]
-    assert result["policy_groups"] == ["research"]
-    assert backend.policies["qe-standard-policy"]["subjectGroups"] == ["research"]
+    assert result["policy_groups"] == ["actual-generated-org-id/research"]
+    assert backend.policies["qe-standard-policy"]["subjectGroups"] == [
+        "actual-generated-org-id/research"
+    ]
 
 
 def test_flat_binding_cannot_be_combined_with_legacy_shared_contract(flat):
@@ -239,15 +315,32 @@ def test_native_group_mapper_with_full_paths_is_rejected(flat):
     assert not server.writes
 
 
-def test_shared_identity_fields_cannot_be_user_editable(flat):
+@pytest.mark.parametrize("policy", [None, "DISABLED", "ENABLED", "ADMIN_VIEW"])
+def test_native_user_does_not_require_shared_profile_policy(flat, policy):
+    from ai_grid_e2e.keycloak.realm import verify_shared_profile
+
     server, kc = flat
     connected(kc)
-    server.data[SHARED + "/users/profile"] = {"unmanagedAttributePolicy": "ENABLED"}
+    server.data[SHARED + "/users/profile"] = (
+        {} if policy is None else {"unmanagedAttributePolicy": policy}
+    )
     server.writes.clear()
-    with pytest.raises(KeycloakError, match="admin-only"):
-        apply_user(
-            kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
-        )
+    server.requests.clear()
+    result = apply_user(
+        kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
+    )
+    assert result["maas_groups"] == ["research"]
+    assert not any(path.startswith(SHARED) for _, path in server.requests)
+    server.writes.clear()
+    # Explicit platform-contract validation remains separate from local provisioning.
+    with pytest.raises(KeycloakError, match="admin-only") as exc:
+        verify_shared_profile(kc, "saas")
+    assert "saas" in str(exc.value)
+    assert "maas_org_id" in str(exc.value)
+    assert "Contact platform engineering" in str(exc.value)
+    assert "company administrators should not change the shared realm" in str(exc.value)
+    assert "unmanagedAttributePolicy" in str(exc.value)
+    assert "docs/users.md#shared-realm-prerequisite" in str(exc.value)
     assert not server.writes
 
 

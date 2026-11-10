@@ -110,10 +110,10 @@ def usage_api(monkeypatch, tmp_path):
     return state
 
 
-def command(*flags):
+def command(*flags, verb="get"):
     return main(
         [
-            "get",
+            verb,
             "usage",
             "--provider-url",
             "https://provider.test",
@@ -128,9 +128,14 @@ def command(*flags):
     )
 
 
-def test_provider_summary_full_window_and_missing_denial_tokens(usage_api, capsys, tmp_path):
-    assert command("--summary") == 0
+@pytest.mark.parametrize("flags", [[], ["--summary"]])
+@pytest.mark.parametrize("verb", ["get", "list"])
+def test_provider_summary_full_window_and_missing_denial_tokens(
+    usage_api, capsys, tmp_path, flags, verb
+):
+    assert command(*flags, verb=verb) == 0
     result = json.loads(capsys.readouterr().out)
+    assert result["view"] == "summary"
     hit, denied = result["rows"]
     assert hit == {
         "model": "smollm",
@@ -214,7 +219,6 @@ def test_filter_escaping_and_group_by(usage_api):
     value = 'smol"} | drop user_id #'
     assert (
         command(
-            "--summary",
             "--model",
             value,
             "--user-id",
@@ -301,7 +305,7 @@ def test_missing_or_invalid_datasource_fails(usage_api, sources):
         ["--summary", "--limit", "2"],
         ["--limit", "0"],
         ["--limit", "1001"],
-        ["--group-by", "model"],
+        ["--limit", "2", "--group-by", "model"],
         ["--summary", "--group-by", "model", "--group-by", "model"],
         ["--model", "\n"],
     ],

@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from ai_grid_e2e.cli import main, parser
+from ai_grid_e2e.errors import HttpStatusError, TransportError
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.models import (
     ModelOptions,
@@ -35,6 +36,8 @@ class Catalog:
         self.concurrent_edit = False
         self.referenced = False
         self.retain_deleted = False
+        self.create_failure = None
+        self.readback_failure = False
         self.eligible = ["inference-a", "inference-b"]
 
     def handle(self, request):
@@ -46,10 +49,20 @@ class Catalog:
         if procedure == "ListPlacementClusters":
             return httpx.Response(200, json={"clusters": self.eligible})
         if procedure == "Get":
+            if self.readback_failure and any(p == "Create" for p, _ in self.requests):
+                return httpx.Response(503, json={"code": "unavailable"})
             if payload["id"] not in self.objects:
                 return httpx.Response(404, json={"code": "not_found"})
             return httpx.Response(200, json={"object": self.objects[payload["id"]]})
         if procedure == "Create":
+            if self.create_failure == "transport":
+                raise httpx.ReadTimeout("private transport details")
+            if isinstance(self.create_failure, int):
+                return httpx.Response(
+                    self.create_failure,
+                    json={"code": "unavailable", "message": "private backend details"},
+                    headers={"x-request-id": "request-123"},
+                )
             obj = copy.deepcopy(payload["object"])
             if obj["id"] in self.objects:
                 return httpx.Response(409, json={"code": "already_exists"})
@@ -61,6 +74,8 @@ class Catalog:
             obj["metadata"]["version"] = 1
             obj["status"] = {"phase": "MODEL_PHASE_PENDING", "reason": "SavedToGit"}
             self.objects[obj["id"]] = obj
+            if self.create_failure == "saved503":
+                return httpx.Response(503, json={"code": "unavailable"})
             return httpx.Response(200, json={"object": obj})
         if procedure == "Delete":
             if self.referenced:
@@ -105,6 +120,10 @@ def test_preview_and_saved_readback_are_distinct_from_readiness(catalog):
         provider, options(requests=("cpu=1", "memory=2Gi"), limits=("memory=4Gi",))
     )
     assert result["status"] == "saved"
+    assert result["catalog_verified"] is True
+    assert result["deployment_verified"] is False
+    assert "next_steps" not in result
+    assert "submitted" in result["message"]
     obj = backend.objects["qe-run-model"]
     assert obj["metadata"]["annotations"]["ag-owner"].startswith("ag-model:")
     assert obj["spec"]["main"]["requests"] == {"cpu": "1", "memory": "2Gi"}
@@ -121,6 +140,53 @@ def test_existing_model_is_never_overwritten_or_claimed(catalog):
         apply_model(provider, options())
     assert not any(procedure == "Create" for procedure, _ in backend.requests)
     assert backend.objects["qe-run-model"] == {"id": "qe-run-model"}
+
+
+@pytest.mark.parametrize("failure", [503, "transport", "saved503"])
+def test_create_failure_reports_unconfirmed_submission_without_retry(catalog, failure):
+    backend, provider = catalog
+    backend.create_failure = failure
+    with pytest.raises((HttpStatusError, TransportError)) as caught:
+        apply_model(provider, options())
+    assert "Submission is unconfirmed" in str(caught.value)
+    assert "ag " not in str(caught.value)
+    assert "before retrying" in str(caught.value)
+    assert "private" not in str(caught.value)
+    if failure == 503:
+        assert caught.value.as_dict()["status_code"] == 503
+        assert caught.value.as_dict()["product_code"] == "unavailable"
+    assert [p for p, _ in backend.requests].count("Create") == 1
+    assert [p for p, _ in backend.requests].count("Get") == 1
+    assert ("qe-run-model" in backend.objects) == (failure == "saved503")
+
+
+def test_explicit_create_rejection_retains_original_error(catalog):
+    backend, provider = catalog
+    backend.create_failure = 400
+    with pytest.raises(HttpStatusError) as caught:
+        apply_model(provider, options())
+    assert caught.value.status_code == 400
+    assert "Submission is unconfirmed" not in str(caught.value)
+    assert [p for p, _ in backend.requests].count("Create") == 1
+
+
+def test_readback_failure_reports_accepted_write_without_retry(catalog):
+    backend, provider = catalog
+    backend.readback_failure = True
+    with pytest.raises(HttpStatusError, match="accepted creation.*catalog verification failed"):
+        apply_model(provider, options())
+    assert "qe-run-model" in backend.objects
+    assert [p for p, _ in backend.requests].count("Create") == 1
+
+
+def test_plain_submission_reports_verification_boundary(catalog, capsys):
+    from ai_grid_e2e.cli_support import show
+
+    show(apply_model(catalog[1], options()), "plain")
+    output = capsys.readouterr().out
+    assert "submitted" in output
+    assert "readiness and inference have not been verified" in output
+    assert "ag get" not in output  # Guidance belongs to CLI dispatch, not the renderer/library.
 
 
 @pytest.mark.parametrize(
@@ -230,6 +296,22 @@ def test_interactive_plain_dynamic_clusters_and_dry_run(catalog, monkeypatch, tm
     assert "1." not in captured.err
     assert json.loads(captured.out)["desired"]["spec"]["baseRefs"] == ["cpu-preset"]
     assert not catalog[0].objects
+
+
+def test_image_cannot_be_mistaken_for_an_installed_preset(catalog):
+    backend, provider = catalog
+    with pytest.raises(KeycloakError, match="--image"):
+        plan_model(provider, options(base_refs=("registry.redhat.io/rhaii/vllm-cpu-rhel9:latest",)))
+    assert not backend.requests
+
+
+def test_placement_change_reports_current_eligible_clusters(catalog):
+    backend, provider = catalog
+    backend.eligible = ["inference-b"]
+    with pytest.raises(KeycloakError) as error:
+        plan_model(provider, options(clusters=("inference-a",)))
+    assert "Current eligible clusters: inference-b" in str(error.value)
+    assert not backend.objects
 
 
 def test_bad_uri_secrets_are_not_logged(catalog, monkeypatch, tmp_path, capsys):

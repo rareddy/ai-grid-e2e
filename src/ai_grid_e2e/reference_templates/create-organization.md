@@ -24,3 +24,9 @@ manifest_options:
 ---
 
 Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. NAME must be a lowercase DNS name. An organization can be created without an IdP. For connected onboarding, provide an existing realm/issuer and preconfigured confidential broker client plus a CPA-readable Secret containing client-secret. --idp-config-file accepts CPA IdentityProvider JSON with Secret references, not inline secrets. The provider manages its IdP/organization association. This command does not create the upstream realm, client or Secret. Private UUID ownership receipts are stored in --state-dir.
+
+The broker Secret must exist in the namespace selected by CPA's
+AI_GRID_IDP_SECRET_NAMESPACE setting, with key client-secret. The current
+development deployment uses ai-grid-idp-secrets. A missing referenced Secret can
+produce HTTP 404 from Tenants/Create. Inspect organization inventory and verify
+these prerequisites before retrying; failed creation may leave partial state.

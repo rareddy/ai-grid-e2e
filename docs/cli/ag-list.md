@@ -6,11 +6,11 @@
 
 List resources visible to the selected identity.
 
-list is an alias of get. Resource singular/plural aliases remain accepted. organization-members requires an organization name/ID.
+list is an alias of get. Resource singular/plural aliases remain accepted.
 
 ```text
 ag list [-h]
-               {usage,models,model,subscriptions,subscription,organizations,organization,sessions,api-keys,api-key,clusters,cluster,organization-members,realms,realm,users,user,groups,group} ...
+               {usage,models,model,subscriptions,subscription,organizations,organization,sessions,api-keys,api-key,clusters,cluster,realms,realm,users,user,groups,group} ...
 ```
 
 ## Examples
@@ -37,7 +37,6 @@ ag list organizations
 - [ag list sessions](ag-list-sessions.md) — Read sessions in the selected scope.
 - [ag list api-keys](ag-list-api-keys.md) — Read api-keys in the selected scope.
 - [ag list clusters](ag-list-clusters.md) — Read clusters in the selected scope.
-- [ag list organization-members](ag-list-organization-members.md) — Read organization-members in the selected scope.
 - [ag list realms](ag-list-realms.md) — Read realms in the selected scope.
 - [ag list users](ag-list-users.md) — Read users in the selected scope.
 - [ag list groups](ag-list-groups.md) — Read groups in the selected scope.

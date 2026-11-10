@@ -141,6 +141,18 @@ def check_mapper(
     type_key = "identityProviderMapper" if importer else "protocolMapper"
     claim_key = "claim" if importer else "claim.name"
     cfg = desired["config"]
+
+    def setting(key: str, value: Any) -> Any:
+        # Keycloak drops the empty prefix when persisting client-role mappers.
+        if (
+            not importer
+            and desired[type_key] == "oidc-usermodel-client-role-mapper"
+            and key == "usermodel.clientRoleMapping.rolePrefix"
+            and value is None
+        ):
+            return ""
+        return normalized(value)
+
     attribute = cfg.get("attribute") or cfg.get("user.attribute")
     found = one(
         [
@@ -166,7 +178,7 @@ def check_mapper(
     if found and (
         found.get(type_key) != desired[type_key]
         or any(
-            normalized(found.get("config", {}).get(key)) != normalized(value)
+            setting(key, found.get("config", {}).get(key)) != setting(key, value)
             for key, value in cfg.items()
         )
     ):
@@ -298,10 +310,22 @@ def verify_shared_profile(kc: Keycloak, shared_realm: str) -> None:
                 or attr.get("permissions", {}).get("edit") != ["admin"]
                 or attr.get("permissions", {}).get("view") != ["admin"]
             ):
-                raise AgError("Shared identity attributes must be administrator-controlled.")
+                raise AgError(
+                    "Shared identity attributes must be administrator-controlled. "
+                    f"Platform prerequisite blocked in shared realm {shared_realm!r}: "
+                    f"{name!r} requires multivalued={str(multi).lower()}, "
+                    "view/edit permissions=[admin]. Contact platform engineering; "
+                    "company administrators should not change the shared realm. "
+                    "See docs/users.md#shared-realm-prerequisite."
+                )
         elif profile.get("unmanagedAttributePolicy") != "ADMIN_EDIT":
             raise AgError(
-                "Shared identity attributes need admin-only declarations or ADMIN_EDIT policy."
+                "Shared identity attributes need admin-only declarations or ADMIN_EDIT policy. "
+                f"Platform prerequisite blocked in shared realm {shared_realm!r}: "
+                f"{name!r} is undeclared and unmanagedAttributePolicy is not ADMIN_EDIT. "
+                "Contact platform engineering to reconcile the shared identity profile; "
+                "company administrators should not change the shared realm. "
+                "See docs/users.md#shared-realm-prerequisite."
             )
 
 

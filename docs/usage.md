@@ -6,18 +6,18 @@ extra nor an inference API key. Provider URL/context, token reference and CA set
 come from [shared configuration](cli/configuration.md).
 
 ```bash
-# Last hour's usage-log records, most recent first.
+# Last hour's summary by model and response type (the default).
 uv run ag get usage
 uv run ag get usage --since 1h --model smollm2-135m-instruct -o json
 
-# Limit the individual usage records returned.
+# Select individual usage-log records, most recent first.
 uv run ag get usage --since 1d --limit 20 -o json
 
-# Aggregate recorded requests/tokens by model and response type.
+# Explicit --summary is also supported.
 uv run ag get usage --summary --since 1h -o json
 
 # One organization's recorded usage per user and model.
-uv run ag get usage --summary --organization-id ORGANIZATION_UUID \
+uv run ag get usage --organization-id ORGANIZATION_UUID \
   --since 1h --group-by user --group-by model -o json
 
 # Reproducible absolute window; replace these example dates as needed.
@@ -67,7 +67,7 @@ and whole-second precision. `--end` defaults to the current UTC second. The inte
 is **(start,end]**, shared by summaries and log reads. JSON output includes the
 resolved bounds, filters, project, datasource, grouping, rows and truncation flag.
 
-`--summary` uses server-side LogQL aggregation over the entire requested window,
+The default summary uses server-side LogQL aggregation over the entire requested window,
 independently of log-list limits. Rows contain request counts by `response_type`
 and recorded `tokens_total`, `tokens_prompt`, `tokens_completion` for `hit` events.
 Missing token samples are `null`. Repeat `--group-by` to group by `model`
@@ -75,12 +75,14 @@ Missing token samples are `null`. Repeat `--group-by` to group by `model`
 labels remain empty strings so an attribution gap is visible. Queries share a fixed
 time window but are separate reads: late ingestion can change results between them.
 
-By default the command returns only selected timestamp, identity, model, response and token
-attributes. Raw log lines and unrelated metadata are omitted. `--limit` defaults to
-100, accepts 1–1000 and applies only to this view. The utility requests one extra
+With `--limit N`, the command returns individual records containing only selected
+timestamp, identity, model, response and token attributes. Raw log lines and unrelated
+metadata are omitted. `--limit` is optional; supplying it selects the log view and
+accepts 1–1000 records. The utility requests one extra
 record to detect truncation, returns the requested limit and marks `truncated: true`
 when more records exist. Narrow the window to inspect the rest; there is no pager.
-`--group-by` requires `--summary`. `--view` is not a supported option.
+`--summary` remains supported explicitly. `--group-by` works with the default or
+explicit summary. Neither can be combined with `--limit`. `--view` is not a supported option.
 
 Warnings, unexpected data, oversized responses and failed requests produce errors,
 not an empty successful report. Responses are bounded to 16 MiB. A successful empty

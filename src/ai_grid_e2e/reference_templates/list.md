@@ -9,4 +9,4 @@ examples:
 guides: []
 ---
 
-list is an alias of get. Resource singular/plural aliases remain accepted. organization-members requires an organization name/ID.
+list is an alias of get. Resource singular/plural aliases remain accepted.
