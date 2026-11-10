@@ -8,7 +8,7 @@ flowchart LR
     CLI["ag CLI<br/>flags, -f documents, optional -i"]
     ADAPTER["CLI adapters<br/>selection, prompts, output"]
     RUNNER["Shared mutation runner<br/>preview, confirmation, replay"]
-    TEST["pytest<br/>functional tests and scenarios"]
+    TEST["pytest<br/>offline utility tests"]
     CONFIG["Environment configuration<br/>contexts, endpoints, credential references"]
     ACCESS["Connection factories<br/>provider, tenant, directory"]
 
@@ -17,35 +17,32 @@ flowchart LR
         TENANT["Tenant operations<br/>visible models and subscriptions<br/>API keys"]
         DIRECTORY["Reference IdP operations<br/>realms, users, groups"]
         INFER["Inference<br/>chat and streaming"]
-        UI["Playwright page helpers<br/>portal scenario actions"]
     end
 
     CPA["Cloud provider admin API<br/>provider identity"]
     TA["Tenant API / portal BFF<br/>end-user identity"]
     KC["Keycloak Admin API<br/>separate directory credential"]
     GW["Grid inference gateway<br/>API-key identity"]
-    PORTAL["Tenant portal UI"]
     SUPPORT["Shared support<br/>audit, ownership, protections<br/>HTTP/TLS, private files"]
 
     CLI --> ADAPTER
     ADAPTER --> RUNNER
     ADAPTER --> PROVIDER & TENANT & DIRECTORY & INFER
     RUNNER -->|"apply callbacks"| PROVIDER & TENANT & DIRECTORY
-    TEST --> PROVIDER & TENANT & DIRECTORY & INFER & UI
+    TEST --> PROVIDER & TENANT & DIRECTORY & INFER
     CONFIG -.-> ACCESS
     ACCESS -.-> ADAPTER & TEST
     PROVIDER --> CPA
     TENANT --> TA
     DIRECTORY --> KC
     INFER --> GW
-    UI --> PORTAL
     SUPPORT -.-> ADAPTER & LIB
 ```
 
 Tests call reusable operations directly. CLI adapters add terminal interaction and
 command output; the mutation runner handles lifecycle/patch previews, consent,
-execution and replay. API checks and UI actions remain distinct: portal scenarios
-use Playwright helpers for the actions being tested.
+execution and replay. Functional/API and portal UI scenario suites are not currently
+implemented.
 
 | Responsibility | Main modules under `src/ai_grid_e2e/` |
 | --- | --- |
@@ -59,7 +56,6 @@ use Playwright helpers for the actions being tested.
 | Tenant authentication and session reuse | `browser_login.py`, `browser_sessions.py` |
 | Reference customer IdP | `keycloak/company.py` (realm/broker setup, private export and cleanup), `keycloak/users.py` (lifecycle and patch plan/apply), `keycloak/inventory.py`, realm/group helpers, optional `subscription_groups.py` |
 | Inference transport | `inference.py` |
-| Test composition and assertions | `testing/`, plus fixtures in `tests/conftest.py` |
 | Shared safeguards and evidence | `audit.py`, `policy.py`, `ownership.py`, `connections.py`, `network.py`, `private_files.py` |
 
 Provider operations use CPA, and tenant operations use the tenant API. Keycloak
@@ -103,7 +99,7 @@ flowchart LR
 ```
 
 Browser sessions support tenant authentication; utility resource operations then
-use the authenticated API client. UI scenarios separately operate the portal page.
+use the authenticated API client.
 `ag query` needs only its configured gateway, API key and request body. It does not
 open a tenant session.
 
@@ -114,10 +110,8 @@ passing them to the library. See [subscriptions](subscriptions.md).
 
 ## Execution and local data
 
-Jenkins runs static checks and offline unit tests by default. Its optional live
-stages run the tenant API smoke followed by the tenant UI smoke, using real
-backends and shared fixtures. JUnit results and coverage are retained. See
-[CI setup](../ci/README.md) and [smoke execution](tenant-smoke.md).
+Jenkins runs static checks and offline unit tests. JUnit results and coverage are
+retained. See [CI setup](../ci/README.md).
 
 Local configuration, audit logs, ownership/session metadata and key secrets live
 in the gitignored `.config/`, `.logs/`, `.state/` and `.secrets/` directories.

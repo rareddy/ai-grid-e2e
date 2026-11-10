@@ -8,10 +8,7 @@ The root Jenkinsfile installs dev/UI dependencies, runs lint, format, type and C
 checks, then runs offline utility tests and publishes JUnit results from `reports/`.
 The unit stage measures package coverage and publishes `reports/coverage/coverage.xml`
 without a minimum-coverage gate. Tests have a 600-second infrastructure timeout;
-this is a hang safeguard, not a product acceptance threshold. Live smoke closes its
-fresh browser contexts in fixture teardown; it does not log out unrelated managed
-sessions.
-Optional tenant API/UI smoke stages are disabled by default; see [tenant smoke](#tenant-smoke).
+this is a hang safeguard, not a product acceptance threshold.
 Provide an agent labelled `ai-grid-e2e` with Python 3.11+ and `uv`; repository checkout and
 dependency installation need access to the configured package index. The pipeline uses
 the committed `uv.lock` and fails when checks fail.
@@ -23,9 +20,7 @@ Regenerate and include command pages whenever scripts change; see
 
 Provisioning jobs additionally need `oc`, network access to the selected clusters/Keycloak,
 an environment YAML configuration, and Jenkins credential bindings for a kubeconfig and
-Keycloak service account. Tenant smoke uses only its tenant identity and gateway;
-provider/Keycloak administrator credentials are not smoke prerequisites.
-Provisioning jobs that create subscriptions also need a separate limited Keycloak
+Keycloak service account. Provisioning jobs that create subscriptions also need a separate limited Keycloak
 reader credential; administrator/bootstrap fallback is disabled for that read path.
 Bind secrets through environment/file credentials. Use a unique DNS-safe run ID such as
 `build-123` and resource names beginning
@@ -106,38 +101,3 @@ company users carry plain groups/roles; IdP importers bind organization ID/name 
 the shared realm. Preview records the detected contract. Updating startup imports
 with `--override false` does not migrate an existing legacy realm. Prepare/migrate
 the platform identity configuration separately; see [security compatibility](../docs/security-contract-update.md).
-
-## Tenant smoke
-
-Follow [the smoke run guide](../docs/tenant-smoke.md) to prepare the ordinary tenant
-user, model, subscription and configuration. Enable **RUN_TENANT_SMOKE** and supply:
-
-| Jenkins parameter | Credential type | Contents |
-| --- | --- | --- |
-| `GRID_ENVIRONMENT_CREDENTIAL` | Secret file | Common Grid YAML, with `tenant.identities.qe-smoke-user.password-env: QE_SMOKE_PASSWORD` and trusted gateway/login origin |
-| `SMOKE_INPUTS_CREDENTIAL` | Secret file | Scenario YAML with `environment: ai-grid.yaml`, named identity, verified subject, model, subscription and environment notes |
-| `SMOKE_PASSWORD_CREDENTIAL` | Secret text | That ordinary tenant user's password; exposed only as `QE_SMOKE_PASSWORD` |
-
-Use a dedicated restricted workspace and install Google Chrome in the agent image.
-If shared config selects Chromium instead, preinstall its pinned Playwright binary
-and OS dependencies. Trust the gateway/Keycloak certificates in the agent and browser.
-If configuration references a private CA file, provision it at the corresponding
-path relative to the copied `.config/ai-grid.yaml`.
-
-The pipeline copies the two configuration files into private `.config/` files,
-runs the API test, then runs the UI test only if earlier stages succeeded. Each test
-gets a fresh browser context and its own `qe-smoke-TIMESTAMP-NONCE` key. Teardown
-revokes owned keys and removes their local secrets after confirmed readback.
-Never reuse this setup for uncontrolled customer accounts.
-
-Only JUnit and coverage XML are published by the pipeline. Do not archive `.config/`, `.secrets/`,
-`.state/`, browser profiles or raw browser artifacts. Private run receipts and audit
-remain in the restricted workspace for cleanup recovery; handle retention/access
-through the job's policy. An aborted/killed agent may leave a one-day key; inspect
-the run receipt and reconcile cleanup before discarding its ownership inventory.
-
-Static checks include the UI support module but do not launch browsers. Missing live
-configuration/readiness produces a nonzero setup error, while ordinary runs without
-`--run-live` skip the live cases. Neither a skipped case nor an offline framework
-test establishes a successful live smoke. Serving-spoke attribution and usage remain
-outside this smoke subset.

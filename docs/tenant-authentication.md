@@ -110,9 +110,8 @@ with user_connection(settings, interactive=False) as alice:
     models = alice.models()
 ```
 
-Choose a separate alias/client for Bob's actions. The [tenant smoke fixtures](tenant-smoke.md)
-own fresh contexts and use explicit clients. Prefer the environment-based factory
-above when configured resource protections must be applied automatically.
+Choose a separate alias/client for Bob's actions. Prefer the environment-based
+factory above when configured resource protections must be applied automatically.
 
 For direct API access, supply `--user-token-env ACME_ALICE_SSO_TOKEN` with a valid end-user
 SSO token. Token connections use separate HTTP clients and do not reuse browser cookies.

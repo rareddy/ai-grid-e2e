@@ -144,33 +144,6 @@ def test_key_inventory_rejects_symlink(tmp_path):
         key_receipts(api, tmp_path)
 
 
-def test_cleanup_retains_first_sanitized_http_failure(monkeypatch, tmp_path):
-    import json
-
-    from ai_grid_e2e.errors import HttpStatusError
-    from ai_grid_e2e.testing.resources import OwnedTestKey
-
-    monkeypatch.chdir(tmp_path)
-    api = Mock(origin="https://tenant.test", identity={"sub": "qe-user"})
-    api.keys.return_value = []
-    owned = OwnedTestKey(api, "qe-run", "qe-sub")
-    owned.begin()
-    owned.record_created("qe-id")
-    api.key.side_effect = HttpStatusError(
-        "secret-bearing message", service="tenant", status_code=503, product_code="unavailable"
-    )
-    for _ in range(2):
-        with pytest.raises(AgError, match="cleanup is unconfirmed"):
-            owned.cleanup()
-    receipt = (owned.directory / "run.json").read_text()
-    assert "secret-bearing" not in receipt
-    assert json.loads(receipt)["cleanup_error"] == {
-        "exception_type": "HttpStatusError",
-        "status_code": 503,
-        "product_code": "unavailable",
-    }
-
-
 def test_explicit_proxy_and_bypass_are_shared_with_browser_and_not_persisted(monkeypatch):
     from ai_grid_e2e.browser_sessions import SessionSpec
     from ai_grid_e2e.connections import http_client, tls_context

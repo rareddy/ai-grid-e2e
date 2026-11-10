@@ -36,8 +36,6 @@ timeout_method = "signal"
 markers = [
   "p0: release-gate priority", "p1: important coverage", "p2: backlog coverage",
   "api: API functional coverage", "ui: browser coverage",
-  "smoke: basic tenant credential-to-inference path",
-  "live: requires --run-live and a deployed Grid; creates only test-owned resources",
   "destructive: changes availability or removes resources",
   "shared_window: requires an agreed shared-service fault window",
   "requires_capability(name): needs an explicitly configured environment capability",

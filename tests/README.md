@@ -44,16 +44,8 @@ cross-organization denial, ownership, versioned deletion of the managed catalog 
 confirmation, and sanitized replay. They support `CPA-GIT-11`/`RHAI-19921` prerequisites
 and do not establish `CPA-UI-12`/`RHAI-19922`, GitOps reconciliation, quota, or inference.
 
-Product coverage uses `functional/` and `scenarios/`, grouped by capability as cases
-are implemented. `functional/tenant/test_smoke.py` checks the existing utility/API
-path; `scenarios/tenant/test_smoke.py` checks portal login, model discovery and key
-creation followed by direct inference. Both support T-UI-03/RHAI-17180 (U-T-A1,
-P0/Auto), with the UI case limited to smoke steps 1–5. Usage attribution, serving-spoke
-proof and full-case acceptance remain separate. See [setup and execution](../docs/tenant-smoke.md).
-Shared live fixtures are in `tests/conftest.py`; reusable assertions, page objects and
-run ownership are in `src/ai_grid_e2e/testing/`. Live tests require `--run-live`;
-missing configured prerequisites produce nonzero setup errors marked BLOCKED.
-Preserve the existing plan's case IDs and Jira references in each product test.
+Functional/API and UI scenario suites are not currently implemented. Preserve the
+existing plan's case IDs and Jira references when adding product tests.
 
 Tenant model utility checks support `T-UI-02` (P0/Auto, U-T-A1 and U-T-B1)/`RHAI-19932`.
 They cover direct/portal response contracts, empty/invalid/denied results, readiness

@@ -39,15 +39,9 @@ as the CLI.
 Follow the [end-to-end example](#end-to-end-example) to onboard a company, deploy a
 model, grant a subscription, create a tenant API key, run inference and inspect usage.
 
-To execute automated smoke checks, follow [tenant smoke setup and execution](docs/tenant-smoke.md).
-It runs the functional/API path first, then the portal UI journey for **T-UI-03**
-smoke steps 1–5. Both use real backends, shared utilities and owned-key cleanup.
-
 ```text
 src/ai_grid_e2e/   Python support package
 tests/unit/       Offline support-code checks
-tests/functional/ Tenant API smoke
-tests/scenarios/  Tenant portal UI smoke
 .config/          Local environments and credentials (gitignored)
 .logs/            Private command audit logs (gitignored)
 .state/           Private ownership and browser-session metadata (gitignored)
@@ -82,18 +76,6 @@ When changing commands, regenerate the reference with
 `uv run --frozen --extra dev python -m ai_grid_e2e.cli_reference` and include the
 updated pages. Jenkins rejects stale pages. See [reference maintenance](docs/cli-maintenance.md)
 for updating descriptions, examples and task guides alongside script changes.
-
-After configuring the smoke inputs and tenant password as described in the
-[run guide](docs/tenant-smoke.md), collect and run the tests with:
-
-```bash
-uv run --frozen --extra dev --extra ui pytest tests/functional/tenant tests/scenarios/tenant --collect-only -q
-uv run --frozen --extra dev --extra ui pytest tests/functional/tenant/test_smoke.py --run-live --tb=short --junitxml=reports/tenant-api-smoke.xml
-uv run --frozen --extra dev --extra ui pytest tests/scenarios/tenant/test_smoke.py --run-live --tb=short --junitxml=reports/tenant-ui-smoke.xml
-```
-
-The default browser is installed Google Chrome; Chromium installation is documented
-in the run guide. Ordinary pytest runs skip live checks unless `--run-live` is supplied.
 
 ## Resource files
 
