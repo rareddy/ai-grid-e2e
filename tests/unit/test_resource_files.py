@@ -53,6 +53,29 @@ def test_per_command_json_options_are_removed_and_reads_remain_readonly():
             assert "-f" not in options
 
 
+def test_key_file_overwrite_is_execution_option_outside_manifest(workspace):
+    path = resource_file(
+        workspace, resource("APIKey", "alice-inference", spec={"subscription": "acme-standard"})
+    )
+    root = parser()
+    args = root.parse_args(
+        document_arguments(
+            root,
+            [
+                "create",
+                "-f",
+                path,
+                "--secret-file",
+                ".secrets/alice.key",
+                "--overwrite-secret-file",
+                "--dry-run",
+            ],
+        )
+    )
+    assert args.name == "alice-inference" and args.subscription == "acme-standard"
+    assert args.overwrite_secret_file is True and args.dry_run
+
+
 def test_organization_help_is_provider_only_and_patch_confirm_is_cluster_only():
     for command in commands(parser()):
         options = {s for a in command.parser._actions for s in a.option_strings}

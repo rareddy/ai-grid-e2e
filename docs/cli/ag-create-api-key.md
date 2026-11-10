@@ -6,12 +6,20 @@
 
 Create a key for one eligible subscription as the signed-in tenant user.
 
-Uses the selected tenant identity, never a provider administrator. Reuses a verified named browser session or signs in using configured credentials. Browser authentication requires the ui extra and installed browser; see the authentication guides. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. --subscription is the exact accessible subscription_id_header, not an assumed provider display name. The subscription determines models and token limits. The one-time secret is saved privately; --secret-file must be a new file. Keep the user/environment-scoped ownership receipt for revocation.
+Uses the selected tenant identity, never a provider administrator. Reuses a verified named browser session or signs in using configured credentials. Browser authentication requires the ui extra and installed browser; see the authentication guides. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. --subscription is the exact accessible subscription_id_header, not an assumed provider display name. The subscription determines models and token limits. The one-time secret is saved privately; --secret-file must be a new file unless --overwrite-secret-file is supplied. Keep the user/environment-scoped ownership receipt for revocation.
+
+`--overwrite-secret-file` permits atomic replacement of your existing private
+regular file, including the default output path. Creation failures preserve the old
+file; replacement failures retain the new secret in a private `.pending` file named
+in the error. Symlinks, directories and public files are refused. The option does
+not rotate an existing active owned key, recover its secret or revoke the prior
+file's remote key. Without the option, existing output stops minting.
 
 ```text
 ag create api-key [-h] [--apply | --dry-run] [--state-dir STATE_DIR]
                          [--subscription SUBSCRIPTION] [--expires-in EXPIRES_IN]
-                         [--description DESCRIPTION] [--secret-file SECRET_FILE] [-f FILENAME]
+                         [--description DESCRIPTION] [--secret-file SECRET_FILE]
+                         [--overwrite-secret-file] [-f FILENAME]
                          [name] [shared configuration options]
 ag create -f FILE [operation flags] [shared configuration options]
 ```
@@ -21,6 +29,7 @@ ag create -f FILE [operation flags] [shared configuration options]
 ```bash
 ag create api-key alice-inference --session acme-alice -i
 ag create api-key alice-inference --subscription acme-standard --secret-file .secrets/alice-inference.key --apply
+ag create api-key alice-inference --session acme-alice --subscription acme-standard --secret-file .secrets/alice-inference.key --overwrite-secret-file --apply
 ```
 
 ## Resource file
@@ -60,7 +69,8 @@ The file example previews the operation. Replace `--dry-run` with `--apply` to e
 | `--subscription` | string | `—` | Exact accessible subscription_id_header |
 | `--expires-in` | string | `30d` | Positive duration, e.g. 8h or 30d |
 | `--description` | string | `` | Resource description. |
-| `--secret-file` | path | `—` | New mode-0600 file; never overwritten |
+| `--secret-file` | path | `—` | Private key output; a new mode-0600 file by default |
+| `--overwrite-secret-file` | flag | `false` | Replace an existing private output file when minting a new key |
 | `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
 
 At most one of `--apply`, `--dry-run`.

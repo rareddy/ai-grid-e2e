@@ -6,6 +6,7 @@ These checks cover support code, not live portal/inference acceptance.
 import builtins
 import json
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -249,7 +250,7 @@ def test_invalid_subscription_or_duration_never_mints(monkeypatch, tmp_path, ten
     assert not tenant[1]["keys"]
 
 
-def test_secret_file_collision_stops_before_mint(monkeypatch, tmp_path, tenant):
+def test_secret_file_collision_stops_before_mint(monkeypatch, tmp_path, tenant, capsys):
     directory = tmp_path / "private"
     directory.mkdir(mode=0o700)
     output = directory / "existing.key"
@@ -272,6 +273,170 @@ def test_secret_file_collision_stops_before_mint(monkeypatch, tmp_path, tenant):
     )
     assert not tenant[1]["keys"]
     assert output.read_text() == "previous secret"
+    error = capsys.readouterr().err
+    assert "already exists" in error and str(output) in error
+    assert "new --secret-file" in error
+    assert "previous secret" not in error
+
+
+@pytest.mark.parametrize("apply", [False, True])
+def test_explicit_secret_overwrite_is_previewed_and_audited(
+    monkeypatch, tmp_path, tenant, capsys, apply
+):
+    output = tmp_path / ".secrets/qe-key.key"
+    output.parent.mkdir(mode=0o700)
+    output.write_text("previous secret")
+    output.chmod(0o600)
+    monkeypatch.setenv("AG_AUDIT_DIR", str(tmp_path / ".logs"))
+    audit = Audit()
+    context = active.set(audit)
+    try:
+        assert (
+            invoke(
+                monkeypatch,
+                tmp_path,
+                tenant,
+                "create",
+                "api-key",
+                "qe-key",
+                "--subscription",
+                SUB,
+                "--overwrite-secret-file",
+                "-o",
+                "json",
+                *(["--apply"] if apply else []),
+            )
+            == 0
+        )
+    finally:
+        active.reset(context)
+        audit.close()
+    result = json.loads(capsys.readouterr().out)
+    assert output.read_text() == (KEY_SECRET + "\n" if apply else "previous secret")
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert len(tenant[1]["keys"]) == (1 if apply else 0)
+    if not apply:
+        assert result["overwrite_secret_file"] is True
+        assert result["secret_file"] == str(output)
+    assert not list(output.parent.glob("*.pending"))
+    events = [
+        json.loads(line)
+        for path in (tmp_path / ".logs").glob("*.log")
+        for line in path.read_text().splitlines()
+    ]
+    replay = [e for e in events if e["event"] == "execution"][-1]["replay_argv"]
+    assert "--overwrite-secret-file" in replay
+    assert KEY_SECRET not in json.dumps(events) and "previous secret" not in json.dumps(events)
+
+
+def test_overwrite_does_not_rotate_or_rewrite_existing_active_key(monkeypatch, tmp_path, tenant):
+    arguments = ("create", "api-key", "qe-key", "--subscription", SUB, "--apply")
+    assert invoke(monkeypatch, tmp_path, tenant, *arguments) == 0
+    output = tmp_path / ".secrets/qe-key.key"
+    before = output.stat()
+    assert invoke(monkeypatch, tmp_path, tenant, *arguments, "--overwrite-secret-file") == 0
+    assert output.stat().st_ino == before.st_ino
+    assert output.read_text() == KEY_SECRET + "\n"
+    assert len([c for c in tenant[1]["calls"] if c[:2] == ("POST", "/api-keys")]) == 1
+
+
+@pytest.mark.parametrize("failure", ["request", "malformed"])
+def test_failed_key_creation_preserves_previous_secret(tmp_path, tenant, monkeypatch, failure):
+    api, _ = tenant
+    inventory = key_receipts(api, tmp_path / "state")
+    output = tmp_path / "private/key"
+    output.parent.mkdir(mode=0o700)
+    output.write_text("previous secret")
+    output.chmod(0o600)
+    if failure == "request":
+        monkeypatch.setattr(api, "request", Mock(side_effect=KeycloakError("Request rejected")))
+    else:
+        monkeypatch.setattr(api, "request", Mock(return_value={"id": "key-id", "key": ""}))
+    with pytest.raises(KeycloakError):
+        mint(
+            api,
+            inventory,
+            {"name": "qe-key", "subscription": SUB},
+            output,
+            overwrite_secret_file=True,
+        )
+    assert output.read_text() == "previous secret"
+    assert not list(output.parent.glob("*.pending"))
+
+
+@pytest.mark.parametrize("change", ["replace-failure", "concurrent-change"])
+def test_replacement_failure_retains_new_secret_and_receipt(tmp_path, tenant, monkeypatch, change):
+    api, state = tenant
+    inventory = key_receipts(api, tmp_path / "state")
+    output = tmp_path / "private/key"
+    output.parent.mkdir(mode=0o700)
+    output.write_text("previous secret")
+    output.chmod(0o600)
+    if change == "replace-failure":
+        # Receipt writes also use os.replace, so fail only the final secret replacement.
+        from ai_grid_e2e import api_keys
+
+        replace = api_keys.os.replace
+
+        def fail_secret(source, target):
+            if Path(target) == output:
+                raise OSError("Cannot replace secret")
+            return replace(source, target)
+
+        monkeypatch.setattr(api_keys.os, "replace", fail_secret)
+    else:
+        request = api.request
+
+        def changed_output(*args, **kwargs):
+            response = request(*args, **kwargs)
+            output.write_text("changed by another operation")
+            return response
+
+        monkeypatch.setattr(api, "request", changed_output)
+    with pytest.raises(KeycloakError) as error:
+        mint(
+            api,
+            inventory,
+            {"name": "qe-key", "subscription": SUB},
+            output,
+            overwrite_secret_file=True,
+        )
+    assert output.read_text() == (
+        "previous secret" if change == "replace-failure" else "changed by another operation"
+    )
+    pending = list(output.parent.glob("*.pending"))
+    assert len(pending) == 1
+    assert pending[0].read_text() == KEY_SECRET + "\n"
+    assert pending[0].stat().st_mode & 0o777 == 0o600
+    assert str(pending[0]) in str(error.value) and KEY_SECRET not in str(error.value)
+    assert state["keys"] and inventory.owned(KEY)
+
+
+@pytest.mark.parametrize("target", ["symlink", "directory", "public-file"])
+def test_overwrite_rejects_unsafe_targets_before_mint(tmp_path, tenant, target):
+    api, state = tenant
+    output = tmp_path / "private/key"
+    output.parent.mkdir(mode=0o700)
+    if target == "symlink":
+        original = tmp_path / "original"
+        original.write_text("untouched")
+        output.symlink_to(original)
+    elif target == "directory":
+        output.mkdir(mode=0o700)
+    else:
+        output.write_text("untouched")
+        output.chmod(0o644)
+    with pytest.raises(KeycloakError, match="private regular file"):
+        mint(
+            api,
+            key_receipts(api, tmp_path / "state"),
+            {"name": "qe-key"},
+            output,
+            overwrite_secret_file=True,
+        )
+    assert not any(c[:2] == ("POST", "/api-keys") for c in state["calls"])
+    if target == "symlink":
+        assert original.read_text() == "untouched"
 
 
 def test_secret_and_inventory_survive_failed_readback(tmp_path, tenant, monkeypatch):

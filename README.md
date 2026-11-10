@@ -340,7 +340,8 @@ For unattended creation, replace `--interactive` with
 
 The key inherits that subscription's model access and limits. Its secret is saved
 once in `.secrets/alice-inference.key` with private permissions; it is not printed and
-an existing file is never overwritten.
+existing files are preserved by default. Add `--overwrite-secret-file` to replace a
+private output file when minting a new key; see [secret output](docs/api-keys.md).
 
 ### 9. Run inference — tenant API-key identity
 

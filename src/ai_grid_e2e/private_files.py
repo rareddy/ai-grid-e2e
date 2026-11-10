@@ -82,6 +82,11 @@ def private_file(path: Path) -> int:
         if path.parent.stat().st_mode & 0o077:
             raise AgError("Key output directory needs mode 0700 or stricter.")
         return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        raise AgError(
+            f"Private output already exists: {path}. "
+            "Choose a new --secret-file; the existing file was not changed."
+        ) from None
     except OSError:
         raise AgError(
             "Cannot reserve private key output; use a new file in a private directory."

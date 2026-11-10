@@ -44,7 +44,12 @@ def api_key_arguments(command: argparse.ArgumentParser, *, creating: bool) -> No
         )
         command.add_argument("--description", default="")
         command.add_argument(
-            "--secret-file", type=Path, help="New mode-0600 file; never overwritten"
+            "--secret-file", type=Path, help="Private key output; a new mode-0600 file by default"
+        )
+        command.add_argument(
+            "--overwrite-secret-file",
+            action="store_true",
+            help="Replace an existing private output file when minting a new key",
         )
     else:
         command.add_argument("--confirm-api-key", help="Exact key ID to confirm revocation for CI")
@@ -128,6 +133,9 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: ReceiptStore) -
     }
     if creating:
         summary["subscription"] = args.subscription
+        if not key:
+            summary["secret_file"] = str(args.secret_file or secrets_root() / (args.name + ".key"))
+            summary["overwrite_secret_file"] = args.overwrite_secret_file
     resolved = [args.verb, "api-key", args.name, "--tenant-url", api.origin]
     resolved += tenant_replay_arguments(args)
     resolved += ["--state-dir", str(args.state_dir)]
@@ -142,11 +150,15 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: ReceiptStore) -
         ]
         if args.secret_file:
             resolved += ["--secret-file", str(args.secret_file)]
+        if args.overwrite_secret_file:
+            resolved += ["--overwrite-secret-file"]
 
     def apply_changes() -> dict[str, Any]:
         if creating and not key:
             output = args.secret_file or secrets_root() / (args.name + ".key")
-            result = mint(api, inventory, body, output)
+            result = mint(
+                api, inventory, body, output, overwrite_secret_file=args.overwrite_secret_file
+            )
         elif creating:
             if key is None:
                 raise ContractError("Existing API-key metadata is missing.")

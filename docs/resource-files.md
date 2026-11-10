@@ -104,7 +104,8 @@ Model deployment requires `uri` and `targetClusters`. Subscription creation need
 is required. Add `--groups-from-keycloak` outside the document to validate names
 against the linked Keycloak realm. API-key creation requires `subscription`. Passwords use an
 environment-variable reference; the API-key output path is the `--secret-file`
-flag. Organization broker clients/Secrets must already exist; `spec.realm` uses
+flag; `--overwrite-secret-file` is also an execution flag outside the document.
+Organization broker clients/Secrets must already exist; `spec.realm` uses
 `keycloak.url` from configuration. `spec.issuer` is an alternative for an existing
 OIDC provider. See each command's guide for prerequisites.
 

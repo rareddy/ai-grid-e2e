@@ -51,7 +51,28 @@ running tenant API. The key is bound to one subscription and its current entitle
 
 The one-time secret goes to `.secrets/alice-inference.key`, mode `0600`. Its directory uses
 `0700`. Use `--secret-file PATH` for a different new file in a private directory.
-Existing files are never overwritten. Secrets are never printed or logged.
+Existing files are preserved by default. Secrets are never printed or logged.
+To replace an existing private file when creating a new key, explicitly add
+`--overwrite-secret-file`:
+
+```bash
+uv run --extra ui ag create api-key alice-inference --session acme-alice \
+  --subscription acme-standard --expires-in 1d \
+  --secret-file .secrets/alice-inference.key --overwrite-secret-file --apply
+```
+
+This also applies to the default secret path when `--secret-file` is omitted.
+The existing target must be your private regular file; symlinks, directories and
+files readable by other users are refused. The new secret is written and flushed
+to a mode-0600 temporary file before atomic replacement. A failed creation request
+preserves the old file. If saving succeeds but replacement fails or the target changed during
+creation, the error identifies the private `.pending` file holding the new secret;
+preserve it and inspect current keys before retrying. Replacement does not revoke
+the previous file's remote API key.
+
+A matching active owned key is still reused without minting or rewriting files:
+the overwrite option cannot recover its original secret or rotate that key.
+Without the option, an existing output stops creation before a new key is minted.
 
 ## Unattended use
 
