@@ -39,11 +39,12 @@ def get_realm(kc: Keycloak, name: str) -> dict[str, Any]:
     realms = list_realms(kc)
     matches = [item for item in realms if item.get("realm") == name]
     if not matches:
-        raise realm_not_found(name, [str(item.get("realm")) for item in realms])
+        raise realm_not_found(name, realms)
     return _exact(matches)
 
 
-def realm_not_found(name: str, known: list[str]) -> AgError:
+def realm_not_found(name: str, realms: list[dict[str, Any]]) -> AgError:
+    known = [str(item.get("realm")) for item in realms]
     similar = get_close_matches(name, known, n=3, cutoff=0.6)
     hint = f" Similar realms: {', '.join(similar)}." if similar else ""
     return AgError(f"Keycloak realm {name!r} was not found.{hint}")
@@ -54,10 +55,10 @@ def require_realm(kc: Keycloak, name: str) -> None:
     if kc.api(realm_path(name), optional=True) is not None:
         return
     try:
-        known = [str(item.get("realm")) for item in list_realms(kc)]
+        realms = list_realms(kc)
     except AgError:
-        known = []  # The credential may read one realm but not list them all.
-    raise realm_not_found(name, known)
+        realms = []  # The credential may read one realm but not list them all.
+    raise realm_not_found(name, realms)
 
 
 def list_users(kc: Keycloak, realm: str) -> list[dict[str, Any]]:

@@ -512,3 +512,47 @@ def test_cleanup_blocks_added_roles_with_assignments(flat):
     with pytest.raises(KeycloakError, match="role has assignments"):
         remove_realm(kc, "qe-example", realm_only=False)
     assert not server.writes
+
+
+def test_flat_broker_accepts_backend_username_and_profile_mappers(flat):
+    """ai-grid-provider-backend PR #86 (7e848ea) adds two broker mappers per tenant IdP.
+
+    A generated local username (`${UUID}`, LOCAL, IMPORT) and the upstream
+    `preferred_username` copied into `maas_preferred_username`. Neither carries
+    organization identity, so company-side checks and group discovery must accept them.
+    """
+    from ai_grid_e2e.keycloak.subscription_groups import discover_subscription_groups
+
+    server, kc = flat
+    connected(kc)
+    importers = server.data[SHARED + "/identity-provider/instances/qe-example/mappers"]
+    importers += [
+        {
+            "name": "AI Grid local username",
+            "identityProviderAlias": "qe-example",
+            "identityProviderMapper": "oidc-username-idp-mapper",
+            "config": {"template": "${UUID}", "target": "LOCAL", "syncMode": "IMPORT"},
+        },
+        {
+            "name": "AI Grid preferred username",
+            "identityProviderAlias": "qe-example",
+            "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+            "config": {
+                "claim": "preferred_username",
+                "user.attribute": "maas_preferred_username",
+                "syncMode": "FORCE",
+            },
+        },
+    ]
+    server.writes.clear()
+    result = discover_subscription_groups(
+        kc, {"id": "actual-generated-org-id", "name": "qe-example"}
+    )
+    assert result["identity_contract"] == "flat"
+    assert result["realm"] == "qe-example"
+    assert "research" in result["groups"]
+    created = apply_user(
+        kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
+    )
+    assert created["maas_groups"] == ["research"]
+    assert not any(write[1].startswith(SHARED) for write in server.writes)

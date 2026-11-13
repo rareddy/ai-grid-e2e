@@ -88,6 +88,8 @@ def provider_resource_command(args: argparse.Namespace) -> None:
             "version": current["metadata"]["version"],
             "patch_sha256": digest,
         }
+        if plan.warnings:
+            summary["warnings"] = list(plan.warnings)
 
         def emit(value: dict[str, Any], output: str) -> None:
             render(value, output)

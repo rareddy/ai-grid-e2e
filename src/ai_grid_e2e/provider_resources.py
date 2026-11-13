@@ -83,6 +83,7 @@ class PatchPlan:
     updated: dict[str, Any]
     mask: str
     disruptive: bool
+    warnings: tuple[str, ...] = ()
 
 
 def plan_patch(provider: Provider, service: str, name: str, patch: Any) -> PatchPlan:
@@ -98,7 +99,11 @@ def plan_patch(provider: Provider, service: str, name: str, patch: Any) -> Patch
             kind.name_rule(new_name)
         check_protected(kind, new_name)
     disruptive = bool(kind.guard and kind.guard(provider, current, updated, patch))
-    return PatchPlan(service, current, updated, mask, disruptive)
+    if kind.normalize:
+        kind.normalize(current, updated, patch)
+    paths = mask.split(",")
+    warnings = tuple(note for path, note in kind.impact.items() if path in paths)
+    return PatchPlan(service, current, updated, mask, disruptive, warnings)
 
 
 def patch_resource(

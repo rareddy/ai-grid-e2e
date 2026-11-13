@@ -4,7 +4,8 @@ import re
 from typing import Any
 from urllib.parse import unquote
 
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, HttpStatusError
+from ai_grid_e2e.keycloak.inventory import require_realm
 from ai_grid_e2e.keycloak.realm import FLAT_ORG_CLAIM, realm_path
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
 from ai_grid_e2e.keycloak.users import UserOptions, company_directory_groups, validate_broker
@@ -21,12 +22,19 @@ def discover_subscription_groups(
     result: dict[str, Any] = {"organization": organization}
     org = organization
     root = realm_path(shared_realm)
-    links = kc.api(root + "/organizations/" + enc(org["id"]) + "/identity-providers")
+    try:
+        links = kc.api(root + "/organizations/" + enc(org["id"]) + "/identity-providers")
+        identities = kc.api(root + "/identity-provider/instances")
+    except HttpStatusError as error:
+        if error.status_code == 404:
+            # A missing organization/endpoint is not necessarily a missing realm.
+            require_realm(kc, shared_realm)
+        raise
     aliases = {link["alias"] for link in links}
     candidates: set[str] = set()
     candidate_aliases: dict[str, list[str]] = {}
     prefix = kc.base + "/realms/"
-    for identity in kc.api(root + "/identity-provider/instances"):
+    for identity in identities:
         issuer = identity.get("config", {}).get("issuer", "")
         if (
             identity.get("alias") not in aliases
@@ -46,6 +54,8 @@ def discover_subscription_groups(
             candidates.add(source)
             candidate_aliases.setdefault(source, []).append(identity["alias"])
     if len(candidates) != 1:
+        if realm:
+            require_realm(kc, realm)
         raise AgError(
             "Organization needs one linked local company realm; select a realm to disambiguate."
         )

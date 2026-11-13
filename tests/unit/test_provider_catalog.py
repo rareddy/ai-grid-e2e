@@ -11,6 +11,7 @@ import pytest
 
 from ai_grid_e2e import connections
 from ai_grid_e2e import provider_access as provider_cli
+from ai_grid_e2e.catalog_cli import enum_label, print_catalog
 from ai_grid_e2e.cli import main, parser
 
 MODEL = {
@@ -297,3 +298,24 @@ def test_organization_display_name_replay_uses_stable_uuid(catalog, tmp_path):
     command = next(e["replay_argv"] for e in events if e["event"] == "execution")
     args = parser().parse_args(command[1:])
     assert args.name == "org-a" and args.access == "provider"
+
+
+def test_model_list_shows_state_maas_and_message(capsys):
+    model = {
+        "id": "qe-m1",
+        "spec": {"model": {"uri": "hf://org/model"}},
+        "status": {
+            "phase": "PHASE_READY",
+            "state": "MODEL_STATE_READY",
+            "maas": "MODEL_MAAS_STATE_UNAVAILABLE",
+            "message": "serving",
+            "maasMessage": "no placed cluster serves qe-m1",
+        },
+    }
+    print_catalog([model, {"id": "qe-m2", "spec": {}, "status": {}}], "Models", "text")
+    header, first, second = capsys.readouterr().out.splitlines()
+    assert header.split() == ["MODEL", "PHASE", "STATE", "MAAS", "ARTIFACT", "MESSAGE"]
+    assert first.split()[:5] == ["qe-m1", "PHASE_READY", "READY", "UNAVAILABLE", "hf://org/model"]
+    assert first.endswith("no placed cluster serves qe-m1")
+    assert second.split() == ["qe-m2", "unknown", "-", "-", "-", "-"]
+    assert enum_label("MODEL_STATE_UNSPECIFIED", "MODEL_STATE_") == "-"

@@ -174,5 +174,25 @@ API keys, or prove inference access. New users may need first-login profile comp
 and shared-realm email verification. Perform a fresh broker/portal login and inspect
 the final claims and subscription access before reporting a customer journey passed.
 
+### Shared broker behavior at first sign-in
+
+With the coordinated identity change (`ai-grid-cluster-gitops` PR #294 with
+`ai-grid-provider-backend` PR #86), the platform-owned `saas` broker treats the
+company user as follows. These are platform settings; this command doesn't change them.
+
+- **Local username:** the broker gives each newly imported user a generated
+  username (`${UUID}`, set once at import). The company username is copied into
+  `maas_preferred_username` and emitted as the optional `preferred_username` claim.
+  The broker's `iss` and `sub` identify the platform user, so look up the brokered
+  account through its identity-provider link, not by company username or email.
+- **Profile:** the `saas` user profile requires email, first name and last name.
+  Create users meant for automated browser login with `--email`, `--first-name`
+  and `--last-name`. Otherwise the first sign-in shows Keycloak's review-profile
+  form, which the automated login adapter doesn't complete.
+- **Existing accounts:** the first broker login flow requires a unique local account.
+  Sign-in stops if a `saas` account already matches the user's email or username,
+  for example one left from an earlier run. Remove or link that account before
+  retrying.
+
 Offline utility tests support prerequisites for planned `CPA-GIT-13` / `RHAI-19925`
 (`P0`, `Partial`, cloud provider admin); they are not execution results for that case.

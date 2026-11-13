@@ -41,7 +41,9 @@ provider:
 ```
 
 A combined hub (one that also runs MaaS) exposes both `usage-logs-all` and MaaS's
-`usage-logs-multi-tenancy`, so a choice is required there. Names and project values are validated; datasource URLs,
+`usage-logs-multi-tenancy`, so a choice is required there. Python callers get the
+same order from `Usage.discover(provider, datasource, environment=environment)`:
+the explicit name, then `provider.usage-datasource`, then the only datasource. Names and project values are validated; datasource URLs,
 secrets and responses are never printed or copied into local configuration.
 
 All usage queries go through
@@ -61,12 +63,27 @@ regular expressions or arbitrary queries.
 | --- | --- |
 | `--model` | `model` |
 | `--organization-id` | `organization_id`; use the CPA organization UUID |
-| `--user-id` | `user_id`; availability depends on capture configuration |
+| `--user-id` | `user_id`; availability depends on capture configuration. See [user identity in records](#user-identity-in-records) |
 | `--subscription` | `subscription` as emitted in the logs |
 | `--usage-cluster` | `cluster_name` as emitted in the logs |
 
 `--cluster` selects the provider hosting cluster from environment configuration;
 it is separate from the usage-record filter `--usage-cluster`.
+
+### User identity in records
+
+With the coordinated identity change (`ai-grid-cluster-gitops` PR #294 with
+`ai-grid-provider-backend` PR #86), the MaaS collectors record `user_id` as the
+URL-safe Base64 encoding of the JSON array `[identity_issuer, subject]`. The pair is
+the broker's `iss` and `sub`, which identify the platform user. `organization_id`
+and `user_id` are promoted Loki stream labels. Records written before the updated
+collectors were deployed keep their earlier labels and values.
+
+`--user-id` and `--group-by user` therefore use that opaque encoded value. A
+company username, email address, `preferred_username` or the broker's generated
+local username (a `${UUID}` storage handle) does not match it. Copy the value from
+a record (`--limit N`) or a `--group-by user` summary. The utility neither decodes
+nor constructs it: the exact JSON serialization is owned by the collector.
 
 The default window is the last hour. `--since` accepts a positive integer followed
 by `s`, `m`, `h`, `d` or `w`; the utility bounds every query to at most seven days.

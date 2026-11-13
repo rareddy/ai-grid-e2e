@@ -115,13 +115,25 @@ resource identity, organization binding and status cannot be patched through the
 fields. Seeded/shared organizations are protected.
 
 An organization's `spec.identityProvider` patch merges into the stored IdP, so
-`{"config":{"issuer":...}}` keeps the other OIDC settings. CPA changes it in place:
-the organization, its UUID and its members stay. The merged IdP is validated like
-`ag create organization --idp-config-file` (Secret references only, required OIDC
-fields, HTTPS endpoints). CPA refuses removing the IdP (`null`), an issuer change
-after anyone has signed in through the IdP, a missing broker Secret or one without
-`client-secret`, and an issuer its discovery document does not name. The broker
-Secret must already exist in CPA's `AI_GRID_IDP_SECRET_NAMESPACE`.
+`{"config":{"issuer":...}}` keeps the other OIDC settings exactly as CPA returned
+them. Keys the patch supplies must be API IdP fields (Secret references only); the
+merged IdP must still have the required OIDC fields and HTTPS endpoints. Added IdPs
+receive CPA defaults. Explicit null resets of `title`, `enabled`, `defaultScopes`
+and `validateSignature` restore their defaults; patched strings are trimmed as CPA
+stores them. Untouched stored fields are preserved. `enabled` must remain true;
+`validateSignature` must be boolean. Empty IdP patch objects are refused.
+Removing the IdP (`null`) is refused. The preview carries a `warnings` entry because
+the change affects every member's sign-in.
+
+CPA contract reference: GitOps `main` plus [PR #294](https://github.com/ai-grid-cloud/ai-grid-cluster-gitops/pull/294)
+and backend `cd03b7f` plus [PR #86](https://github.com/ai-grid-cloud/ai-grid-provider-backend/pull/86)
+(`7e848ea`). The coordinated GitOps checkout at `595a1e2` pins that backend image;
+this is source verification, not deployed-image or live-write validation.
+Per `tenant_type.proto` and `identity_provider.go`, CPA changes the IdP in place, keeping the organization, its
+UUID and members; it refuses removal, an issuer change after anyone has signed in
+through the IdP, a missing broker Secret or one without `client-secret`, and an
+issuer its discovery document does not name. The broker Secret must already exist
+in CPA's `AI_GRID_IDP_SECRET_NAMESPACE`.
 
 Every update reads the current version, sends an explicit field mask with
 optimistic locking, and reads back the modified fields. A conflict fails without

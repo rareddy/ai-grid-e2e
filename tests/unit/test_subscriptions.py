@@ -690,3 +690,34 @@ def test_opt_in_discovery_failure_does_not_fall_back_to_manual(
     )
     assert "linked local company realm" in capsys.readouterr().err
     assert not catalog[2].writes
+
+
+@pytest.mark.parametrize("realm", [{"realm": "qe.example"}, {"shared_realm": "saas.x"}])
+def test_group_discovery_names_a_mistyped_realm(catalog, realm):
+    server, kc, _, provider = catalog
+    organization = organization_context(provider, "qe-example")["organization"]
+    name = next(iter(realm.values()))
+    with pytest.raises(KeycloakError, match=f"Keycloak realm '{name}' was not found"):
+        if "realm" in realm:
+            discover_subscription_groups(kc, organization, realm=name)
+        else:
+            discover_subscription_groups(kc, organization, name)
+    assert not server.writes
+
+
+def test_group_discovery_does_not_require_shared_realm_root(catalog, monkeypatch):
+    server, kc, _, provider = catalog
+    original = kc.api
+    reads = []
+
+    def limited_reader(path, *args, **kwargs):
+        reads.append(path)
+        assert path != SHARED, "Limited reader cannot GET the shared realm root"
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(kc, "api", limited_reader)
+    organization = organization_context(provider, "qe-example")["organization"]
+    result = discover_subscription_groups(kc, organization, realm="qe-example")
+    assert result["realm"] == "qe-example"
+    assert reads.count("/admin/realms/qe-example") == 1
+    assert not server.writes

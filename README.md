@@ -99,9 +99,10 @@ absolute paths; otherwise the configured environment is not found.
 eval "$(uvx --from argcomplete register-python-argcomplete ag ai-grid)"
 ```
 
-The same line works in bash and zsh. Completion works for any `ag` on `PATH` (uv tool or an activated `.venv`); `uv run ag` is not
-completed. Values such as model or organization names are not completed, because
-looking them up needs credentials.
+Checked in bash; argcomplete's script also registers itself for zsh, which has not
+been tried here. Completion works for any `ag` on `PATH` (uv tool or an activated
+`.venv`); `uv run ag` is not completed. Values such as model or organization names
+are not completed, because looking them up needs credentials.
 
 When changing commands, regenerate the reference with
 `uv run --frozen --extra dev python -m ai_grid_e2e.cli_reference` and include the

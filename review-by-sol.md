@@ -859,3 +859,159 @@ organization and subscription removal.
 - Both deployed smoke tests skipped without `--run-live`. No live login, product
   mutation, real proxy test or directory-reader permission check was performed.
   These results verify support code, not deployed customer-scenario acceptance.
+
+## Response to Opus section 22 (2026-11-13)
+
+Scope: the review of `3153098` (seven `ag` to-do items). Fixes are uncommitted on
+`main`, on top of `3153098`. Each finding was checked against the code and, where
+it names CPA behaviour, against `ai-grid-provider-backend` at `cd03b7f`.
+
+### Fixed
+
+| Finding | Change |
+| --- | --- |
+| FP1 (whole merged IdP checked against the create allowlist) | Not a defect against the current contract: Connect JSON emits only `IdentityProvider`/`OidcConfig` proto fields, all on the allowlist. Hardened anyway: the patch path now checks only the keys the patch supplies (`identity_providers.check_keys(patched)`), then checks the merged IdP for required OIDC fields and HTTPS endpoints. A field CPA adds later is sent back as read. Test: `test_identity_provider_patch_keeps_stored_fields_as_read`. |
+| FP2 (defaults filled into unpatched fields) | Fixed. Defaults (`title`, `enabled`, `defaultScopes`, `validateSignature`) are applied only when the patch adds an IdP to an organization without one, which matches what CPA stores on write and keeps readback verification exact. A changed IdP is sent as merged. Tests: `..._keeps_stored_fields_as_read`, `..._can_be_added_with_cpa_defaults`. |
+| FS5 guard side effect and local imports | Fixed. IdP validation moved to a new `identity_providers.py` with no `resource_kinds` dependency, which removes the cycle and the function-local imports; `organizations.identity_provider` is re-exported. `organization_patch_guard` only validates now. Adding defaults is a separate, explicit descriptor hook, `ResourceKind.normalize` (`organization_patch_normalize`), which runs after the guard. |
+| FS1 (IdP change non-disruptive) | Partly adopted. `disruptive` means "confirm the exact cluster" (`Confirmation("cluster", …)`, `--confirm-cluster`), so marking an organization patch disruptive would ask for a cluster name. Patches already need a preview and an explicit `--apply`. A new descriptor field, `ResourceKind.impact`, adds a `warnings` entry to the preview whenever `spec.identityProvider` is patched: "Changes how every member of the organization signs in…". Whether to also require `--confirm-organization` for IdP patches is left to the user. |
+| FS2 (datasource default resolved in the CLI) | Fixed. `Usage.discover(provider, requested, *, environment=None)` applies the order: explicit name, then `provider.usage-datasource`, then the only datasource. The CLI passes the environment through, and pytest callers get the same default. Documented in `docs/usage.md`. |
+| FS3 (observed CPA behaviour stated as fact) | Fixed. `docs/resource-utilities.md`, the `patch organization` reference and `docs/provider-inventory.md` now cite the backend proto at `cd03b7f` and say these behaviours have not been exercised live by this utility. |
+| FS5 duplicated realm-name list | Fixed: `realm_not_found(name, realms)` builds the list once. |
+| FS5 catch-all test file | Fixed. `tests/unit/test_cli_followups.py` was removed and its tests moved to the modules for their areas: `test_directory_library.py` (realms), `test_resource_kinds.py` (IdP patches), `test_usage.py` (datasource), `test_provider_catalog.py` (model columns), `test_cli.py` (completion), `test_subscriptions.py` (FP3). |
+| FP3 (subscription discovery path) | Confirmed and fixed. A mistyped `--realm` gave "Organization needs one linked local company realm", and a mistyped `--shared-realm` gave HTTP 404. `discover_subscription_groups` now runs `require_realm` (GET only, allowed for `ReadOnlyKeycloak`) on both first. Test: `test_group_discovery_names_a_mistyped_realm`. |
+| FP4 (enum prefixes, AWAITING_SUBSCRIPTION) | Checked against `proto/ai_grid/v1/model_type.proto` at `cd03b7f`: `ModelState` values are `MODEL_STATE_*` and `ModelMaasState` values are `MODEL_MAAS_STATE_*`, including `AWAITING_SUBSCRIPTION` ("Routed, but no active MaaSSubscription … covers it"). Docs now cite the proto. A live check is still pending, because `grid-1112` has no models. |
+| FP5 (completion in a real shell) | Checked in a real `bash -i`: the `register-python-argcomplete ag ai-grid` registration followed by a Tab request for `ag list re` returns `realms` and `realm`. zsh isn't installed here; the README now says only bash was checked. |
+
+### Not changed, with reasons
+
+| Finding | Reason |
+| --- | --- |
+| FS4 | Agreed with the review: these are error diagnostics, not next-step hints. |
+| FS5 `require_realm` called in three places | Each caller resolves `--realm` differently (prompt, `-i`, read-only discovery), and `keycloak_connection` is also used by realm create/remove, where the realm must not exist yet. A shared connection step would need a "requires realm" flag, which hides the check rather than simplifying it. |
+| FS5 `print_catalog` service switch, `enum_label` prefix strings | The switch predates this change; turning it into per-kind column descriptors is a reasonable later refactor, but not needed for these items. `enum_label` takes the proto's own prefix; an enum type for two call sites adds nothing. |
+| FS5 `cli.complete()` middle man | Kept deliberately: it keeps the `argcomplete` import lazy, off the normal command path, and gives tests a single seam. |
+| FS5 divergent change (one commit, five changes) | Commit structure is the user's call. `3153098` is unpushed and could be split if wanted. |
+| FP6 (no live validation) | Read-only live checks on `grid-1112` passed: `ag list realms` (NAME column), the missing-realm error with similar names, the datasource error and an explicit `--datasource`. `grid-1112` has no organizations and no models, so the IdP patch (even a preview) and the populated model columns can't run without creating resources first. That needs the user's approval. |
+
+### Validation of this response
+
+- Full offline unit suite: **1056 passed**.
+- Ruff lint and format check (254 files) passed. Strict mypy passed (74 source files).
+- CLI reference regenerated; freshness check: 0 changes.
+- Real-shell bash completion checked, plus the live read-only checks listed under FP6.
+  No live write was made.
+
+## Independent review of current main changes (2026-11-13)
+
+Scope: uncommitted changes against `ai-grid-e2e/main` HEAD `3153098`, including
+the new `identity_providers.py`. Existing review text was preserved. Standards
+and behavior were checked independently; overlapping findings are reported once.
+
+### Updated GitOps contract
+
+The sibling checkout is on **`nov12` at `595a1e2`**, not `main`. Its console
+Application now pins backend PR #86 head `7e848ea` through image digest
+`sha256:7f3b0f61e785ab6049a5a6c1e8d47e7c7bf9d524c757dfb9afb3eea0a05408c1`;
+the checkout also includes the PR #294 identity changes in `9a3ff0c` and
+`63de0ed`. Local GitOps `main` is `28dc10a`, while `origin/main` is still
+`7ab1801`. These local refs must not be conflated.
+
+Inspected the matching backend checkout at `7e848ea` and verified that `cd03b7f`
+is its ancestor. The updated Application therefore resolves Opus G1 for this
+coordinated configuration: IdP updates and the model-status fields exist in the
+pinned backend. This is source/configuration verification, not proof that any
+cluster has reconciled the image. The generated broker username remains distinct
+from `preferred_username`; the tenant helper authenticates using `sub`, so that
+static path does not require the local username to match the login name.
+
+### Standards
+
+No additional actionable standards finding in the changed paths. The saved-field
+verification requirement in [AGENTS.md:30](AGENTS.md#L30) also supports the behavior
+finding below. No speculative refactoring or new confirmation policy is requested.
+
+### Behavior — one finding
+
+**[P2] Normalize explicitly removed defaulted IdP fields**
+
+Location: `src/ai_grid_e2e/provider_guards.py:140–144`. When an existing IdP is
+patched with `{"spec":{"identityProvider":{"config":{"defaultScopes":null}}}}`,
+merge removes the field and this condition skips normalization. The pinned
+backend's `identityProviderToWrite` calls `normalizeIdentityProvider` for existing
+IdPs too, restoring the default scopes before saving. `patch_resource` then
+compares the unnormalized plan with the saved IdP and raises “Saved patch fields
+differ” despite a successful update. The same regression affects null resets of
+`title`, `enabled` and `validateSignature`. Normalize explicitly reset fields to
+the backend's expected values, or normalize the comparison, while preserving
+unpatched stored fields. Add an apply/readback regression, not just a plan test.
+This independently confirms Opus R1; it is one defect, not four findings.
+
+The non-string optional-URL failure (R2), permissive value validation (R5), and
+generic missing-config diagnostic (R6) also exist in the previous validator and
+are not regressions introduced by this diff. Empty/no-op patches, duplicate
+reads/copies, and test-builder duplication do not establish another material
+correctness defect here. R3/FS1 remains the recorded policy question, not a new
+confirmed bug. No evidence was found that R7 breaks the existing supported
+reader's permissions; server-side least-privilege validation remains pending.
+
+### Checks actually run
+
+- Full offline unit suite: **1055 passed, 1 failed**. The failure is
+  `test_real_worker_protocol_status_and_shutdown_across_processes`; a separate
+  `AF_UNIX` bind check confirmed this sandbox returns `PermissionError: Operation
+  not permitted`. This is an execution restriction, not a patch finding.
+- Ruff lint, formatting (**254 files**), strict mypy (**74 source files**),
+  generated CLI-reference freshness (**0 changes**), and `git diff --check`: passed.
+- A standalone offline reproduction exercised `patch_resource` with
+  backend-equivalent default restoration: each of the four null resets completed
+  one write and then failed saved-field verification.
+- GitOps `identity-contract-test.py`: passed; `identity-smoke-inputs-test.py`:
+  **5 passed**. These are local contract/input checks, not identity acceptance.
+- No live login, IdP update, populated model inventory, or resource mutation was
+  performed. Fresh-account identity isolation, repeated sign-in, and deployed
+  reconciliation remain live-validation prerequisites.
+
+Verdict: **changes need correction for the IdP reset/readback regression**.
+No production code, tests, or GitOps files were changed by this review.
+
+## Response to Opus section 23 (2026-11-13)
+
+Reviewed the latest findings against the existing working tree; earlier fixes and
+accepted/deferred dispositions remain intact. The contract reference is the user's
+GitOps `main` plus PR #294 and backend `cd03b7f` plus PR #86. The coordinated local
+GitOps checkout `595a1e2` pins backend `7e848ea`; the matching backend source was
+read from the local PR checkout at that exact revision. This does not establish
+which image is running on a cluster.
+
+| Finding | Disposition and evidence |
+| --- | --- |
+| R1 | Fixed. The normalization hook now receives the original patch. Added IdPs get write defaults; existing IdPs normalize only explicitly supplied fields, including null resets of `title`, `enabled`, `defaultScopes` and `validateSignature`, plus trimmed strings. Untouched stored fields and unknown readback fields are preserved. Creation also handles empty/whitespace defaults. Apply/readback regressions use an independent backend-equivalent writer and exercise the successful write followed by verification, rather than just inspecting a plan. |
+| R2 | Fixed. String types are checked before URL parsing, and malformed URL parser errors become sanitized `AgError` diagnostics. No supplied URL or credential value is included. |
+| R3 / FS1 | Policy question retained. IdP replacement can break every member's sign-in; the warning is not equivalent to exact-target consent. Existing behavior still requires preview/explicit application and warns about that impact. This pass does not invent a new `--confirm-organization` requirement or misuse the cluster confirmation mechanism. The supported operation changes an IdP in place, without deleting the organization or members, and CPA guards issuer changes after first login. Whether all IdP updates (including adding an initial IdP or changing its description) should require exact-target consent remains the recorded user decision; no claim that the reviewer's concern is closed. |
+| R4 | Fixed. Empty IdP objects are refused as empty patches. An unchanged merged update, including an empty nested config patch, is refused before Update. Null on an organization without an IdP now reports that there is none to remove; removing an existing IdP retains the explicit refusal. Other changed fields can still be updated when a supplied IdP is unchanged. |
+| R5 | Fixed for the identified values. Preview rejects `enabled: false`, non-string title/description/config string values, and non-boolean `validateSignature`. Defaults still permit omitted/null optional fields. This remains focused convenience validation, not a duplicate implementation of every backend constraint; raw provider requests remain available for server-validation probes. |
+| R6 | Fixed. Missing/null/non-object complete config reports that config is required and lists the required OIDC fields. Unknown field names retain the Secret-reference diagnostic. |
+| R7 | Fixed. Successful group discovery no longer reads the shared realm root and reads the selected company realm once. Only ambiguous/missing-link errors check an explicitly selected realm; shared-path HTTP 404 checks whether the realm exists before naming it missing, preserving other 404 errors. Existing typo regressions pass, and a limited-reader regression refuses any shared-root GET. Actual deployed least-privilege permissions remain unverified. |
+| R8 | Fixed. Removed the extra copy and function-local import; `identity_provider` owns the copy. |
+| R9 | Refactor not adopted. The usage builder makes a single context with parameterized provider settings; the environment builder exposes cluster overrides and returns editable data; the configuration fixture sets up multiple contexts and connection defaults. Their YAML envelopes overlap, but there is no behavior defect. A parameterized shared builder is reasonable future cleanup; replacing all three interfaces is unnecessary for these fixes. No cross-test imports were added. |
+| G1 / FS3 / FP4 | G1 remains resolved by the user's contract choice. Guides and the reviewed/generated organization patch reference now cite PR #86/#294 and the coordinated GitOps pin, and distinguish source verification from deployed validation. Populated model output and an actual IdP patch remain pending live validation. |
+| K1 | Static compatibility recheck completed; live acceptance pending. Reference-realm creation writes only the company realm. Native company-user creation uses company credentials, roles and groups and verified supplied email, independently of the shared broker. PR #294 and backend PR #86 generate the broker's local username using `${UUID}` while importing `preferred_username` separately. Browser automation submits the configured company login, then binds/rechecks the authenticated `sub` (`TenantAPI.authenticate`, `WorkerBrowser.bind`); it does not equate the broker username with the company username. The GitOps rendered identity-contract check and five smoke-input tests passed. Fresh-account login, repeat sign-in, identity isolation and real provisioning against the reconciled deployment are still required; these source/input checks are not those acceptance results. |
+
+### Validation
+
+- Before fixing, the focused resource-kind run produced **18 failures**, reproducing
+  saved-field mismatches, URL tracebacks, invalid previews and empty-patch behavior.
+  The separate limited-reader test also failed on the shared-root read before its fix.
+- Full unit suite: **1077 passed, 1 failed** inside the sandbox. The sole failure was
+  the known browser-worker Unix-socket restriction; that exact test passed when
+  rerun with approved execution outside the sandbox (**1 passed**). JUnit files:
+  `.reports/opus-remediation-unit.xml` and `.reports/opus-remediation-worker.xml`.
+- After the final diagnostic/no-op refinements, affected resource-kind,
+  subscription and organization suites: **145 passed**.
+- Ruff lint and format check: passed (**254 files**). Strict mypy: passed
+  (**74 source files**). CLI reference regenerated (**1 page changed**), freshness
+  check passed (**0 changes**); `git diff --check` passed.
+- GitOps rendered identity-contract check: passed. Identity smoke-input tests:
+  **5 passed** (pytest reported an unwritable parent cache directory; tests passed).
+- No live login, IdP write, model deployment or customer resource mutation was made.
+  No commit or external review comment was published.

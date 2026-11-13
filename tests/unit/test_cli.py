@@ -213,3 +213,27 @@ def test_remove_interactive_only_collects_missing_name() -> None:
 def test_organization_rejects_direct_keycloak_administration_options(flag):
     with pytest.raises(SystemExit):
         parser().parse_args(["create", "organization", "qe-example", flag])
+
+
+def test_completion_runs_before_audit_and_uses_the_full_parser(monkeypatch, tmp_path):
+    monkeypatch.setenv("_ARGCOMPLETE", "1")
+    seen = []
+
+    def autocomplete(parser):
+        seen.append(parser)
+        raise SystemExit(0)
+
+    monkeypatch.setattr("argcomplete.autocomplete", autocomplete)
+    with pytest.raises(SystemExit):
+        main()
+    assert seen and seen[0].prog == "ag"
+    assert not (tmp_path / ".logs").exists()
+
+
+def test_explicit_argv_ignores_completion_environment(monkeypatch):
+    monkeypatch.setenv("_ARGCOMPLETE", "1")
+    monkeypatch.setattr(
+        "argcomplete.autocomplete", lambda _: pytest.fail("completion must not run")
+    )
+    with pytest.raises(SystemExit):
+        main(["--help"])

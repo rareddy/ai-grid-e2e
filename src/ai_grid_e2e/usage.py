@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.provider import Provider
 
@@ -118,7 +119,17 @@ class Usage:
         )
 
     @classmethod
-    def discover(cls, provider: Provider, requested: str | None = None) -> "Usage":
+    def discover(
+        cls,
+        provider: Provider,
+        requested: str | None = None,
+        *,
+        environment: Environment | None = None,
+    ) -> "Usage":
+        """Select the datasource: ``requested``, else the environment's
+        ``provider.usage-datasource``, else the only Loki datasource exposed."""
+        if not requested and environment is not None:
+            requested = environment.provider.get("usage_datasource")
         config = provider.monitoring_get("/api/v1/config")
         try:
             monitoring = config["data"]["monitoring"]

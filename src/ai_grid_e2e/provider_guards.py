@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from ai_grid_e2e import identity_providers
 from ai_grid_e2e.errors import AgError, ContractError
 from ai_grid_e2e.models import placement_clusters
 from ai_grid_e2e.policy import is_protected
@@ -115,20 +116,42 @@ def cluster_patch_guard(
 def organization_patch_guard(
     provider: Any, current: dict[str, Any], updated: dict[str, Any], patch: dict[str, Any]
 ) -> bool:
-    """Validate an added or changed IdP; CPA refuses removal, so refuse it before the call.
+    """Validate an IdP patch without changing it; never disruptive (see the IdP impact note).
 
-    CPA (backend cd03b7f) changes an organization's IdP in place, keeping the organization,
-    its ID and members. An issuer change is refused once anyone has signed in through it.
+    Only keys the patch supplies are checked against the API's IdP fields, so fields
+    read back from CPA are preserved as stored. The merged IdP must still be complete.
+    CPA refuses removing an IdP, so it is refused here before the call.
     """
     if "identityProvider" not in patch.get("spec", {}):
         return False
-    value = updated.get("spec", {}).get("identityProvider")
-    if not value:
+    patched = patch["spec"]["identityProvider"]
+    if patched is None:
+        if not current.get("spec", {}).get("identityProvider"):
+            raise AgError("Organization has no identity provider to remove.")
         raise AgError("An organization's identity provider cannot be removed; change it instead.")
-    from copy import deepcopy
-
-    from ai_grid_e2e.organizations import identity_provider
-
-    name = updated.get("metadata", {}).get("name") or current.get("metadata", {}).get("name")
-    updated["spec"]["identityProvider"] = identity_provider(deepcopy(value), str(name))
+    identity_providers.check_keys(patched)
+    if not patched:
+        raise AgError("Provide a nonempty identity provider patch.")
+    identity_providers.validate(updated["spec"]["identityProvider"])
+    if updated == current:
+        raise AgError("The identity provider patch has nothing to change.")
     return False
+
+
+def organization_patch_normalize(
+    current: dict[str, Any], updated: dict[str, Any], patch: dict[str, Any]
+) -> None:
+    """Normalize added IdPs or supplied fields to CPA's saved representation."""
+    if "identityProvider" not in patch.get("spec", {}):
+        return
+    value = updated.get("spec", {}).get("identityProvider")
+    if value:
+        name = updated.get("metadata", {}).get("name") or current["metadata"].get("name")
+        supplied = (
+            patch["spec"]["identityProvider"]
+            if current.get("spec", {}).get("identityProvider")
+            else None
+        )
+        updated["spec"]["identityProvider"] = identity_providers.normalize_write(
+            value, str(name), supplied
+        )

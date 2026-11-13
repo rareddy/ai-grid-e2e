@@ -82,11 +82,9 @@ def usage_command(args: argparse.Namespace) -> None:
     groups = args.group_by or ["model"]
     if len(set(groups)) != len(groups):
         raise AgError("Select distinct usage grouping fields.")
-    resolved_args = resolve_provider_target(args)
-    environment = resolved_args.state.environment
-    configured = environment.provider.get("usage_datasource") if environment else None
+    environment = resolve_provider_target(args).state.environment
     with provider_connection(args) as provider:
-        usage = Usage.discover(provider, args.datasource or configured)
+        usage = Usage.discover(provider, args.datasource, environment=environment)
         resolved = [
             "get",
             "usage",

@@ -95,7 +95,15 @@ uv run ag create organization acme-corp --context ai-grid-hub \
 ```
 
 Only Secret references are accepted, never secret values. HTTPS is required for
-OIDC endpoints. CPA supplies the organization/IdP association and its claim
+OIDC endpoints. `jwksUrl` is required while `validateSignature` is true (the
+default), matching CPA's validation. CPA requests `defaultScopes` (default
+`openid profile email`) from the company IdP, so its broker client must allow the
+`profile` and `email` scopes; `ag create realm` links both on `saas-broker`. With
+`ai-grid-cluster-gitops` PR #294 and `ai-grid-provider-backend` PR #86, the IdP's
+`preferred_username` is copied as an optional display label; the broker's `iss`
+and `sub`, not a username or email, identify the platform user
+([shared broker behavior](users.md#shared-broker-behavior-at-first-sign-in)).
+CPA supplies the organization/IdP association and its claim
 bindings; the utility does not reproduce them. Existing LDAP federation stays
 in its company realm. The old `--idp-alias`, `--app-client`, `--trust-email` and
 Keycloak administrator flags are no longer organization options: CPA controls

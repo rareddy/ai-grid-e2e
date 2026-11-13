@@ -16,9 +16,11 @@ from ai_grid_e2e.provider_guards import (
     cluster_patch_guard,
     model_patch_guard,
     organization_patch_guard,
+    organization_patch_normalize,
 )
 
 PatchGuard = Callable[[Any, dict[str, Any], dict[str, Any], dict[str, Any]], bool]
+PatchNormalizer = Callable[[dict[str, Any], dict[str, Any], dict[str, Any]], None]
 
 
 def validate_organization_name(name: Any) -> None:
@@ -64,11 +66,15 @@ class ResourceKind:
     """Validates a resulting ``metadata.name``."""
     guard: PatchGuard | None = None
     """Provider-backed patch check; returns whether the update is disruptive."""
+    normalize: PatchNormalizer | None = None
+    """Adjusts the merged update after the guard passes (current, updated, patch)."""
+    impact: Mapping[str, str] = field(default_factory=dict)
+    """Patched field path -> impact warning shown in the preview."""
 
     def __post_init__(self) -> None:
         # These are shared policy descriptors: freezing the dataclass alone leaves
         # caller-supplied dictionaries (and their collections) mutable.
-        for name in ("spec", "empty_lists"):
+        for name in ("spec", "empty_lists", "impact"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
         object.__setattr__(
             self, "requires", MappingProxyType({k: tuple(v) for k, v in self.requires.items()})
@@ -139,6 +145,13 @@ KINDS = (
         protection="organization",
         name_rule=validate_organization_name,
         guard=organization_patch_guard,
+        normalize=organization_patch_normalize,
+        impact={
+            "spec.identityProvider": (
+                "Changes how every member of the organization signs in; a wrong value "
+                "can stop sign-in until corrected."
+            )
+        },
     ),
     ResourceKind(
         "Subscription",

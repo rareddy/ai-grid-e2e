@@ -6,7 +6,7 @@
 | Date | 2026-11-08 |
 | Scope | All of `src/`, `tests/`, `docs/`, `README.md`, `AGENTS.md`, `Jenkinsfile`, `pyproject.toml`, `examples/` (working tree; nearly everything is uncommitted) |
 | Method | Read the source and docs, ran the full static/test pipeline, and probed the CLI (`--help`, option rejection) to confirm the UX findings. No live environment was used. |
-| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1; [section 20](#20-ar4-and-ar5-implemented-by-opus-notes-for-verification-2026-11-09) records Opus's own AR4/AR5 implementation for independent verification; [section 21](#21-tenth-pass-sols-independent-verification-of-section-20-2026-11-09) reviews Sol's verification and fixes. The response log reflects all of them. |
+| Follow-on | Sections 1–8 are the original review; line numbers refer to the tree before the response. [Section 9](#9-follow-on-reviewer-response-to-review-by-solmd-2026-11-08) gives verdicts on `review-by-sol.md`; [section 10](#10-second-follow-on-sols-response-to-9-2026-11-08) verifies its follow-up and adds P1; [section 11](#11-third-pass-python-code-quality-after-the-access-layer-refactor-2026-11-09) is a Python code-quality pass (Q1–Q10); [section 12](#12-fourth-pass-sols-complete-reassessment-2026-11-09) verifies Sol's complete reassessment and adds R1–R3; [section 13](#13-fifth-pass-the-baseline-commit-and-sols-12-response-2026-11-09) verifies the baseline commit; [section 14](#14-sixth-pass-two-axis-code-review-of-the-full-baseline-2026-11-09) is a two-axis (standards and spec) review of the full baseline; [section 15](#15-seventh-pass-architecture-deepening-opportunities-2026-11-09) lists architecture deepening opportunities (AR1–AR6); [section 16](#16-multi-user-view-user-decisions-2026-11-09) records the user's multi-user decisions; [section 17](#17-eighth-pass-sols-implementation-and-architecture-responses-2026-11-09) verifies Sol's implementation of AR1–AR3 and the §14 findings; [section 18](#18-keycloak-boundary-clarified-impact-on-the-review-2026-11-09) applies the clarified Keycloak reference-IdP boundary; [section 19](#19-ninth-pass-sols-recheck-of-sections-1718-2026-11-09) verifies AR6, I1 and V1; [section 20](#20-ar4-and-ar5-implemented-by-opus-notes-for-verification-2026-11-09) records Opus's own AR4/AR5 implementation for independent verification; [section 21](#21-tenth-pass-sols-independent-verification-of-section-20-2026-11-09) reviews Sol's verification and fixes; [section 22](#22-eleventh-pass-two-axis-review-of-3153098-ag-cli-to-do-items-2026-11-13) is a two-axis review of commit `3153098` (ag CLI to-do items); [section 23](#23-twelfth-pass-sols-response-to-22-checked-against-gitops-main-2026-11-13) checks Sol's response against the contract pinned by `ai-grid-cluster-gitops` `main`; [section 24](#24-thirteenth-pass-sols-23-fixes-and-adoption-of-gitops-pr-294--backend-pr-86-2026-11-13) verifies Sol's §23 fixes, corrects G1 and adopts gitops PR #294 / backend PR #86. The response log reflects all of them. |
 | Review frame | The current phase builds the **utility framework**. It has three consumers, all first-class: (1) people doing **manual testing** through the `ag` CLI, which is meant to feel like `kubectl`; (2) unattended **Jenkins/CI** runs; and (3) the **later functional/scenario tests**, which will call the same Python helpers. Product tests are intentionally out of scope for now, so their absence is not a finding. Findings are judged against all three consumers. **Added 2026-11-09:** the framework supports a **multi-user view**: a run covers many personas, **each test runs as a single persona**, and the persona comes from the configuration file; see §16. |
 
 **How to use this document.** Each finding has an ID, evidence (`path:line`), impact
@@ -2315,6 +2315,408 @@ verification pass.
 
 ---
 
+## 22. Eleventh pass: two-axis review of `3153098` (ag CLI to-do items) (2026-11-13)
+
+| | |
+| --- | --- |
+| Scope | `git diff HEAD~1...HEAD`: commit `3153098` "ag: tab completion, realm errors, usage datasource default, model status, org IdP patch" (32 files, +465/−33) |
+| Spec | The seven deferred `ag` CLI to-do items: (1) tab completion; (2) run without `uv run`; (3) missing-realm error by name with similar realms; (4) realm NAME column; (5) `provider.usage-datasource` default (flag wins); (6) provider model status columns; (7) `ag patch organization` accepts `spec.identityProvider` (merge, validated, removal refused) |
+| Standards | `AGENTS.md`, `docs/cli-maintenance.md`, `docs/audit.md`, `docs/command-identities.md`, `docs/resource-files.md`, `docs/cli/configuration.md`, plus the Fowler smell baseline (heuristic only) |
+| Checks run | `python -m ai_grid_e2e.cli_reference --check`: pass, 0 changes. No live environment was used. |
+
+The two axes are reported separately on purpose.
+
+### 22.1 Standards
+
+**Hard violations:** none found. The IdP patch goes through CPA only, and the realm
+existence check falls under the approved Keycloak exception. The usage replay pins the
+resolved `--datasource`, so replay doesn't depend on configuration (`docs/audit.md`).
+The guides and generated reference were updated with the code.
+
+**FS1. IdP/issuer patch classified as non-disruptive — Medium (judgement call)**
+
+- **Evidence:** `provider_guards.organization_patch_guard` returns `False` (not
+  disruptive) for a `spec.identityProvider` change. `cluster_patch_guard` flags
+  disruptive changes.
+- **Impact:** an IdP or issuer change can affect sign-in for every user in the
+  organization, but gets no extra confirmation.
+- **Recommendation:** decide whether IdP changes are disruptive; if so, return `True`.
+
+**FS2. `provider.usage-datasource` default resolved in the CLI layer — Low**
+
+- **Evidence:** `usage_cli.py` reads `environment.provider.get("usage_datasource")`,
+  not `configuration.py` or `Usage.discover`.
+- **Impact:** `AGENTS.md` puts environment loading in `configuration.py`. Pytest code
+  that calls `Usage.discover` directly won't get the configured default.
+- **Recommendation:** resolve the default in the library or configuration layer.
+
+**FS3. Observed CPA behaviour documented as fact — Low**
+
+- **Evidence:** the docs state CPA behaviour seen at backend `cd03b7f` (issuer change
+  refused after sign-in, removal refused) without qualification.
+- **Impact:** `AGENTS.md` asks to keep observed behaviour separate from behaviour that
+  still needs live validation, and to check deployed versions.
+- **Recommendation:** label it as observed at that revision.
+
+**FS4. Hint-like error text — Note**
+
+"Similar realms: …" and "Select --datasource (or set provider.usage-datasource)" come
+close to the rule against next-step hints. They're acceptable as error diagnostics; no
+change recommended.
+
+**FS5. Possible code smells — Low (heuristic)**
+
+- **Mysterious name:** `organization_patch_guard` also rewrites its input
+  (`updated["spec"]["identityProvider"] = identity_provider(deepcopy(value), …)`),
+  which the other guards don't. Its function-local imports (`deepcopy`,
+  `organizations`) suggest a circular import (organizations → resource_kinds →
+  provider_guards).
+- **Duplicated code:** `[str(item.get("realm")) for item in realms]` appears in both
+  `get_realm` and `require_realm`. `require_realm(kc, args.realm)` is called
+  separately from three places; it could live in one shared Keycloak connection step.
+- **Repeated switches / primitive obsession:** the `if service == "Models" … elif
+  "Tenants"` chain in `print_catalog` keeps growing. `enum_label(value, prefix)`
+  passes enum prefixes around as plain strings.
+- **Divergent change:** one commit makes five unrelated changes.
+  `tests/unit/test_cli_followups.py` is a catch-all, and its name doesn't say what it
+  covers.
+- **Middle man (minor):** `cli.complete()` only wraps
+  `argcomplete.autocomplete(parser())`.
+
+### 22.2 Spec
+
+All seven items are implemented. Items 2, 4 and 5 look correct; for item 5, an
+explicit `--datasource` still overrides the configured default, and usage still goes
+through the CPA Perses relay.
+
+**FP1. IdP patch re-validates the whole merged IdP against the create-time allowlist — Medium**
+
+- **Spec:** item 7, "accepts `spec.identityProvider` (JSON-merge, validated, removal
+  refused)".
+- **Evidence:** `organization_patch_guard` (`provider_guards.py:115`) passes the
+  merged IdP to `identity_provider()`, which rejects any key outside its create-time
+  allowlist.
+- **Impact:** if CPA's stored IdP from Get has extra fields the server adds (alias,
+  providerId or similar), every IdP patch fails with "Invalid CPA IdP fields". The
+  tests only use a stored IdP whose fields are all on the allowlist.
+- **Recommendation:** validate only the patched keys, or allow fields read back from
+  CPA. Check against a live Get response.
+
+**FP2. IdP patch fills defaults into fields the user didn't patch — Medium**
+
+- **Spec:** item 7; `AGENTS.md` "Preserve unrelated fields".
+- **Evidence:** `identity_provider()` silently adds defaults (`title`, `enabled`,
+  `defaultScopes`, `validateSignature`) to a stored IdP that lacks them.
+- **Impact:** a patch can change fields the user never touched.
+- **Recommendation:** don't apply creation defaults on the patch path.
+
+**FP3. Missing-realm error not used on the subscription path — Low (unconfirmed)**
+
+- **Spec:** item 3, "report 'Keycloak realm X was not found' with similar realms".
+- **Evidence:** covered for `ag get realm`, the directory path (`directory_cli.py:64`)
+  and user/group create/remove (`realm_cli.py:360,413`). Not covered for
+  `ag create subscription --groups-from-keycloak` in `subscription_cli.py`.
+- **Impact:** that path may still show a raw HTTP 404.
+
+**FP4. Model status enum prefixes and docs claim not checked — Low**
+
+- **Spec:** item 6, "provider Connect JSON is camelCase, e.g. `maasMessage`".
+- **Evidence:** the code reads `status.maasMessage`, then `status.message`. The
+  prefixes `MODEL_STATE_` and `MODEL_MAAS_STATE_` were assumed, not checked against the
+  backend proto. The docs state "A model without a subscription reports
+  AWAITING_SUBSCRIPTION", which was never checked live.
+- **Recommendation:** confirm against the proto or a live `ag list models --as provider`.
+
+**FP5. Tab completion not tried in a real shell — Low**
+
+- **Spec:** item 1.
+- **Evidence:** `main()` calls `complete()` only when argv is None and `_ARGCOMPLETE`
+  is set. Neither that hook nor the README's `register-python-argcomplete ag ai-grid`
+  line (claimed for bash and zsh) has been checked in a real shell.
+
+**FP6. No live validation for any item — Note**
+
+Only offline unit tests (`tests/unit/test_cli_followups.py`) exist. The IdP patch has
+not been applied live.
+
+**Additions beyond the spec (minor, defensible; no change recommended):**
+
+- The `MESSAGE` column falls back to `status.message`.
+- `docs/users.md` gains a note that `--realm` takes a realm name, not an email domain.
+- The datasource error messages now list the available datasources.
+- Every user and group command now makes an extra Keycloak realm GET (`require_realm`).
+
+### 22.3 Summary
+
+- **Standards:** no hard violations; 4 judgement calls (FS1–FS4) and 5 possible smells
+  (FS5). The worst is FS1, the IdP patch classified as non-disruptive.
+- **Spec:** 2 likely defects (FP1, FP2), 3 unverified or partial items (FP3–FP5),
+  no live validation (FP6), 4 minor additions. The worst is FP1, which could reject
+  every real IdP patch if CPA's stored IdP has extra fields.
+
+---
+
+## 23. Twelfth pass: Sol's response to §22, checked against gitops `main` (2026-11-13)
+
+| | |
+| --- | --- |
+| Scope | Uncommitted working tree on top of `3153098` (24 files plus new `src/ai_grid_e2e/identity_providers.py`): Sol's fixes and the "Response to Opus section 22" in `review-by-sol.md` |
+| Contract reference | **New rule from the user:** this is active development, so product contracts come from `ai-grid-cluster-gitops` **`origin/main`** and the dependency revisions it pins, not from backend `main` or older local checkouts. At review time gitops `main` is `7ab1801` (2026-11-02). `apps/console/application.yaml` pins console/chart `c93b16c` and backend image `sha-1141af0` (`ai-grid-provider-backend` `1141af0`, 2026-10-29). |
+| Method | Re-checked each §22 finding and the nine findings from an intermediate review pass. Offline reproductions with small Python snippets for R1, R2, R4 and R6. Read `ai-grid-provider-backend` protos at `1141af0` and `cd03b7f`. The unit suite was not re-run by this pass; nothing was run live. |
+
+### 23.1 Contract finding: the code targets a backend gitops `main` does not deploy
+
+**G1. IdP patch and model-status columns rely on backend `cd03b7f`; gitops `main` deploys `1141af0` — High**
+
+- **Evidence:** Sol's fixes and the docs cite `ai-grid-provider-backend` `cd03b7f`
+  (2026-11-12, backend `main`). It is not an ancestor of `1141af0`, the revision gitops
+  `main` deploys. At `1141af0`:
+  - `proto/ai_grid/v1/tenant_type.proto` has **no `identity_provider` field**. It exists
+    only as a proposal in `proto/ai_grid/draft/v1` ("implemented in the fake"), which
+    the CLI does not call (`provider.py:75` uses `/ai_grid.v1.{service}/…`). The in-place
+    add/change path arrived later (`25d81c0` "add or correct an organization's identity
+    provider in place"), as did the "cannot be removed" and "enabled must be true" rules.
+  - `ModelStatus` has only `url`, `phase`, `reason`, `message`, `placement` and
+    `rollout`. There is no `state`, `maas_state` or `maas_message`, and no
+    `MODEL_STATE_*`/`MODEL_MAAS_STATE_*` enums or `AWAITING_SUBSCRIPTION`.
+- **Impact:**
+  - **Item 7:** against the gitops-deployed CPA, `ag patch organization` with
+    `spec.identityProvider` targets a field that `ai_grid.v1` doesn't have. The update
+    can't do what the preview promises (the outcome — rejection, silent drop or readback
+    mismatch — is unverified). The `organization_patch_normalize` add path and the
+    removal/`enabled` rules model a contract not yet deployed.
+  - **Item 6:** STATE and MAAS are always empty. MESSAGE works only through the
+    `status.message` fallback.
+  - Sol's FP4 and FS3 responses ("checked against `cd03b7f`") verified the wrong
+    reference; FP1's "not a defect against the current contract" rests on it too.
+  - The intermediate pass's claim that "local backends refuse add/change" used other
+    old checkouts; it is superseded by this finding.
+- **Recommendation:** decide whether the CLI targets gitops `main` (then gate or remove
+  IdP patching and the STATE/MAAS columns, or report them unsupported when the field is
+  absent), or wait until gitops `main` bumps the backend pin past `25d81c0` and
+  `cd03b7f`. Docs should cite the gitops commit and the pinned backend revision.
+
+### 23.2 Status of §22 findings and the intermediate pass
+
+| Finding | Verdict |
+| --- | --- |
+| FS1 IdP change non-disruptive | **Open (user decision).** Only a preview warning (`ResourceKind.impact`) was added; see R3. |
+| FS2 datasource default in CLI | **Fixed.** `Usage.discover(..., environment=)` applies flag → config → only datasource. |
+| FS3 observed behaviour stated as fact | **Reopened.** Docs now qualify the claims but cite `cd03b7f`, not the gitops-deployed `1141af0` (G1). |
+| FS4 hint-like errors | Agreed; no change. |
+| FS5 smells | **Mostly fixed:** guard side effect and import cycle removed (`identity_providers.py`), realm-name list built once, catch-all test file split (all tests moved, none lost). Kept with reasons: three `require_realm` callers, `print_catalog` switch, `complete()` seam — accepted. |
+| FP1 create-time allowlist | **Fixed** (only patched keys are checked); its premise depends on G1. |
+| FP2 defaults in unpatched fields | **Fixed for unpatched fields**, but introduced R1. |
+| FP3 subscription realm 404 | **Fixed**, but introduced R7. |
+| FP4 enum prefixes | **Reopened (G1):** checked against `cd03b7f`; the fields don't exist at `1141af0`. |
+| FP5 completion | **Fixed for bash** (real `bash -i` check); zsh not checked, README says so. |
+| FP6 live validation | **Partly done:** read-only checks on `grid-1112` (realm NAME column, missing-realm error, datasource handling). IdP patch and model columns not run live. |
+
+### 23.3 Defects in the new code
+
+**R1. Nulling a CPA-defaulted IdP field fails readback after a successful save — Medium**
+(`provider_guards.py:128`; reproduced offline)
+
+A changed IdP is sent as merged. `{"config":{"defaultScopes":null}}` (likewise `title`,
+`enabled`, `validateSignature`) sends the IdP without the field; CPA stores its default;
+`verify_patch` compares `None` with the stored value and raises "Saved patch fields
+differ" after the change was saved. CPA also trims strings, so `""`/whitespace values fail
+readback the same way; on the add path `with_create_defaults` uses `setdefault`, so
+`title: ""` passes through. *Fix:* apply CPA's normalization (defaults for nulled fields,
+trimming) to the merged IdP before sending, or compare after normalization.
+
+**R2. Non-string URL values crash with a traceback — Medium**
+(`identity_providers.py:60`; reproduced offline)
+
+Optional `userInfoUrl`/`logoutUrl` aren't type-checked: `"userInfoUrl": 123` reaches
+`urlsplit(123)` → `AttributeError: 'int' object has no attribute 'decode'`. *Fix:* require
+strings before parsing and raise `AgError`.
+
+**R3. Organization sign-in changes apply without exact-target confirmation — Medium (FS1, user decision)**
+(`resource_cli.py:94`)
+
+`disruptive` is hard-wired to `Confirmation("cluster", …)`/`--confirm-cluster`, so the fix
+added a non-blocking preview warning. An unattended `--apply` can replace the IdP with no
+exact-target check. `AGENTS.md`: "Destructive actions require a reviewed plan, explicit
+application and exact-target confirmation." *Fix if confirmation is wanted:* take the
+confirmation target from the resource kind (e.g. `--confirm-organization`) and let the
+organization guard return `True`.
+
+**R4. Empty IdP patch misreported — Low** (`provider_guards.py:129`; reproduced offline)
+
+On an organization without an IdP, `{}` or `null` gives "cannot be removed; change it
+instead". On one with an IdP, `{}` sends an unchanged Update, shows the sign-in warning and
+bumps the version. *Fix:* treat an empty/no-op IdP patch as "nothing to change" or an
+incomplete IdP.
+
+**R5. Local validation accepts values CPA rejects — Low** (`identity_providers.py:51`)
+
+`validate()` checks only required strings and URLs: `enabled: false`, non-string
+`title`/`description` and non-boolean `validateSignature` pass the preview. (The
+`enabled must be true` rule is itself a `cd03b7f` rule; see G1.)
+
+**R6. `{"config": null}` gives an unrelated error — Low** (`identity_providers.py:53`; reproduced offline)
+
+The error is "provide Secret references, never secret values" (or "cannot be removed" for
+a config-only IdP). *Fix:* say that `config` is required and name the missing fields.
+
+**R7. Group discovery makes extra Keycloak reads and needs more permission — Low**
+(`keycloak/subscription_groups.py:23`)
+
+Every `--groups-from-keycloak` run now GETs the shared realm, and the selected realm
+twice (`require_realm`, then line 57). A narrowly scoped directory reader now also needs to
+GET the platform-owned `saas` realm root. *Fix:* call `require_realm` only on the error
+path (`len(candidates) != 1`) and map a 404 on the shared-realm IdP call to the
+missing-realm message.
+
+**R8. Redundant `deepcopy` in `OrganizationOptions.desired` — Low** (`organizations.py:44`)
+
+`identity_provider` already deep-copies; drop the function-local import and copy.
+
+**R9. Third copy of the environment-YAML test builder — Low** (`tests/unit/test_usage.py:411`)
+
+Duplicates `test_environment.py:write_environment` and the `test_configuration.py`
+`environment_file` fixture. *Fix:* one parameterized builder in `tests/unit/conftest.py`.
+
+### 23.4 Other observations
+
+- Sol's response says the fixes are uncommitted "on `main`"; the working tree is indeed on
+  `main` now, while the earlier Grid test work was on `test-branch`. Worth confirming that
+  is intended before committing.
+- Sol reports 1056 unit tests passing, ruff/mypy clean and a fresh CLI reference; this pass
+  did not re-run them.
+
+### 23.5 Net position
+
+- **Blocking:** G1. Decide the target contract first; it determines whether R1, R4–R6 and
+  the item-6 columns matter at all against the deployed backend.
+- **Then:** R1 and R2 (if the IdP patch stays), and the R3/FS1 confirmation decision.
+- **Low:** R4–R9.
+- **Fixed:** FS2, FP1, FP2, FP3, FP5 (bash), most of FS5.
+
+### 23.6 Update: contract reference clarified by the user (2026-11-13)
+
+The user is keeping the working-tree changes and confirmed the contract reference is
+**gitops `main` plus the open PRs on top of it**, because they are coming in:
+
+- `ai-grid-cluster-gitops` `main` + [PR #294](https://github.com/ai-grid-cloud/ai-grid-cluster-gitops/pull/294)
+  ("fix(keycloak): isolate tenant user identities", head `041d20c`). It changes the
+  Keycloak `saas` realm, the example company IdP realms, the sync script and the
+  identity smoke tests. It does **not** change the console/backend pin in
+  `apps/console/application.yaml`.
+- `ai-grid-provider-backend` [PR #86](https://github.com/ai-grid-cloud/ai-grid-provider-backend/pull/86)
+  ("Harden user id implementation", head `7e848ea`), based on backend `main` `cd03b7f`.
+  It contains `1141af0`, `25d81c0` and `cd03b7f`. It adds `TenantMember.preferred_username`
+  and broker-login/identity-isolation changes; `internal/servers/identity_provider.go`
+  (IdP normalization and the `enabled must be true` rule) is unchanged from `cd03b7f`.
+
+**Effect on this section:**
+
+| Finding | Revised verdict |
+| --- | --- |
+| G1 | **Resolved by the user's decision.** Against `cd03b7f` + PR #86, `ai_grid.v1` has `Tenant.identity_provider`, the in-place add/change path, `ModelStatus.state`/`maas_state`/`maas_message` and `MODEL_MAAS_STATE_AWAITING_SUBSCRIPTION`. Item 6 and item 7 target the right contract. Residual note: gitops `main`'s console pin still names backend `1141af0`, so an environment built from gitops `main` alone (without the newer backend image) lacks these fields; confirm the backend image on the target cluster before a live run. |
+| FS3 | **Fixed, with a citation tweak:** citing `cd03b7f` is right; docs should also name PR #86/#294 as the reference while they're open. |
+| FP4 | **Fixed** against the clarified reference (`MODEL_STATE_*`, `MODEL_MAAS_STATE_*`, `AWAITING_SUBSCRIPTION` all present); live check still pending (no models on `grid-1112`). |
+| FP1 | Premise holds against the clarified reference; stays **Fixed**. |
+| R1, R4, R5 | **Unchanged.** They depend on `normalizeIdentityProvider` at `cd03b7f`, which PR #86 doesn't change. |
+| R2, R3, R6–R9 | Unchanged; independent of the backend revision. |
+
+**Follow-up (not reviewed here):** gitops PR #294 changes the `saas` realm and the example
+company IdP realms (identity isolation, broker first login, generated local usernames).
+Realm and user provisioning (`ag create realm`, `ag create user`) and the tenant
+login helpers should be re-checked against it.
+
+**Revised net position:** G1 closed. Next: R1 and R2, then the R3/FS1 confirmation
+decision; R4–R9 are Low. Then re-check the Keycloak utilities against gitops PR #294.
+
+---
+
+## 24. Thirteenth pass: Sol's §23 fixes and adoption of gitops PR #294 / backend PR #86 (2026-11-13)
+
+| | |
+| --- | --- |
+| Scope | Working tree on `main` on top of `3153098`: Sol's "Response to Opus section 23" plus this pass's adoption changes |
+| Contract reference | `ai-grid-cluster-gitops` **upstream** `main` `aefbaa3` (2026-11-13) + [PR #294](https://github.com/ai-grid-cloud/ai-grid-cluster-gitops/pull/294) head `041d20c`; `ai-grid-provider-backend` `main` `cd03b7f` + [PR #86](https://github.com/ai-grid-cloud/ai-grid-provider-backend/pull/86) head `7e848ea`. Both PRs open. |
+| Checks run | `ruff check` and `ruff format --check` (254 files), strict `mypy` (74 files), `cli_reference --check` (0 changes), `git diff --check`: pass. `pytest tests/unit`: **1080 passed**. Nothing live. |
+
+### 24.1 Correction to §23.1 (G1)
+
+§23.1 read `origin/main` of the sibling checkout. That remote is the user's **fork**
+(`rareddy/ai-grid-cluster-gitops`, `7ab1801`, 2026-11-02); the upstream remote is
+`upstream`. Upstream `main` (`aefbaa3`) already pins console `5d490c8` and backend
+`sha-cd03b7f`. G1 was therefore a stale-fork artefact, not a contract gap: upstream
+`main` alone already carries `Tenant.identity_provider` and the model status fields.
+The user's coordinated `nov12` branch (`595a1e2`) pins backend PR #86 `7e848ea`.
+
+### 24.2 Sol's §23 fixes, verified
+
+| Finding | Verdict |
+| --- | --- |
+| R1 | **Fixed.** Only supplied fields are normalized; null resets and trimmed strings survive apply/readback. The test fake (`NormalizingCatalog`) matches backend `normalizeIdentityProvider` (title → org name, `enabled`/`validateSignature` → true, empty `defaultScopes` → `openid profile email`, Unicode/BOM trim). |
+| R2 | **Fixed.** Type checks run before URL parsing; parser errors are sanitized. |
+| R3 / FS1 | **Open — user decision.** Preview warning only; no exact-target confirmation. |
+| R4 | **Fixed.** Empty and unchanged IdP patches are refused before Update. |
+| R5 | **Fixed.** `enabled: false`, non-string strings and non-boolean `validateSignature` are refused at preview. |
+| R6 | **Fixed.** Missing config names the required fields. |
+| R7 | **Fixed.** Successful discovery reads neither the shared realm root nor the company realm twice. |
+| R8 | **Fixed.** |
+| R9 | **Not adopted, accepted.** Builders have different interfaces; no defect. |
+| K1 | **Done (static)**; see §24.3. Live sign-in still pending. |
+
+### 24.3 PR #294 / #86 contract against `ag`
+
+| Contract change | `ag` status |
+| --- | --- |
+| Company `saas-broker` client links `profile` and `email` default client scopes (example realms) | **Already adopted:** `ag create realm` creates them and refuses an existing broker without them (`keycloak/company.py`). |
+| MaaS policy subjects are organization-qualified groups (`<org_id>/<group>`) | **Already adopted:** subscriptions send bare token groups; CPA writes qualified subjects (`test_flat_token_groups_keep_organization_qualified_policy_subjects`). |
+| Backend adds broker mappers "AI Grid local username" (`oidc-username-idp-mapper`, `${UUID}`, LOCAL, IMPORT) and "AI Grid preferred username" (`preferred_username` → `maas_preferred_username`) | **Compatible; regression added.** `validate_broker` matches mappers by name/claim/attribute, so the new ones don't conflict. New test `test_flat_broker_accepts_backend_username_and_profile_mappers` runs group discovery and user creation with all six mappers. |
+| Backend `normalizeIdentityProvider`: `jwksUrl` required only while `validateSignature` is true | **Changed this pass.** `identity_providers.validate` required `jwksUrl` unconditionally; now it follows CPA. Test `test_jwks_url_is_required_only_while_signatures_are_validated`. |
+| Broker username becomes a generated UUID; `iss`+`sub` identify the user; first broker login requires a unique local account; `saas` profile requires email/first/last name | **Documented** in `docs/users.md` ("Shared broker behavior at first sign-in"): supply `--email`, `--first-name`, `--last-name` for automated-login users; stale `saas` accounts block sign-in. The tenant helper already binds `sub`, not the username. No code change. |
+| Usage `user_id` = URL-safe Base64 of JSON `[identity_issuer, subject]`; `organization_id`/`user_id` promoted stream labels | **Documented** in `docs/usage.md` ("User identity in records"). `--user-id` stays an exact opaque value; the utility doesn't encode/decode it because the JSON serialization is collector-owned. |
+| `TenantMember.preferred_username` | No impact: `ag` doesn't read CPA member lists. |
+| `saas` realm user-profile component format, sync jobs, token inspector, smoke scripts | Platform-owned; no `ag` impact. |
+
+### 24.4 Remaining
+
+- **R3/FS1:** user decision on exact-target confirmation for IdP patches.
+- **Live validation:** fresh-account broker sign-in, repeat sign-in, the IdP patch and
+  populated model status columns need a cluster running the PR #86 backend.
+- **Possible convenience (not done):** decode `user_id` into issuer/subject in usage
+  output once the collector's encoding is published as a contract.
+
+### 24.5 R3/FS1 decided: identity-provider safety stays in the backend (2026-11-13)
+
+**User decision:** IdP changes need protection, but it belongs in CPA, not in the
+`ag` client. No `--confirm-organization` is added; preview plus `--apply` and the
+existing preview warning remain.
+
+What CPA already enforces (backend `cd03b7f`, unchanged in PR #86 and in backend
+`main` `fd10550`):
+
+- **Issuer change after sign-in:** refused with `FailedPrecondition` once any member has
+  signed in through the IdP (`refuseIssuerChangeWithLinkedUsers`), the change that
+  could let another issuer's user sign in as an existing member.
+- **Removal:** refused; the IdP can only be changed in place.
+- **Unusable config:** the new config's signing keys are loaded from `jwksUrl` before
+  saving (`checkSigningKeys`); on failure the previous IdP and its mappers are restored.
+- **Concurrent edits:** optimistic version check and the update `lock` flag.
+- **Secret and issuer:** the named Secret must exist and hold the client secret; the
+  issuer must match the one its discovery document names.
+
+Not covered, and **not bugs**:
+
+- **Issuer change before anyone signed in:** intentional. The backend comment says a
+  wrong issuer lets nobody sign in, so it has no linked users and must stay
+  correctable; this is the "correct in place" path from backend PR #85.
+- **Valid but wrong client ID or client secret value:** only a real sign-in (an
+  authorization-code exchange with a user) can prove the client credentials, so the
+  backend can't detect it at save time. Live sign-in validation covers it.
+
+No open backend PR or issue adds more IdP-update safeguards (checked 2026-11-13; only
+PR #86 is open).
+
+---
+
 ## Response log (fix or rebuttal)
 
 Fill in a row when acting on a finding. Use **Status**: `Open` · `Accepted` ·
@@ -2404,3 +2806,26 @@ context the reviewer was missing. Updated 2026-11-09 after `review-by-sol.md`; s
 | I1 | Low | Fixed (uncommitted) | Sol | `cli_support` free of Keycloak imports; layering test enforces it (§19.1) |
 | V6 | Low | Fixed (uncommitted) | Sol | Frozen `UserPatchState` with typed fields |
 | L1 | Low | Open — two-step | | Replace `apply_legacy_realm` provisioning in current tests first, then delete legacy receipts/fixtures (§21.3) |
+| FS1 | Medium | Closed — user decision: backend-owned (§24.5) | user | IdP/issuer patch classified non-disruptive; needs a decision (§22.1) |
+| FS2 | Low | Fixed (uncommitted) | Sol | Usage datasource default resolved in CLI, not library/configuration (§22.1) |
+| FS3 | Low | Fixed (uncommitted); also cite PR #86/#294 while open | Sol | Observed CPA behaviour (`cd03b7f`) documented as fact (§22.1) |
+| FS4 | — | Note | | Hint-like error text acceptable as diagnostics (§22.1) |
+| FS5 | Low | Mostly fixed (uncommitted); remainder accepted | Sol | Heuristic smells: guard side effect, duplicated realm lookup, enum-prefix strings, catch-all test file (§22.1) |
+| FP1 | Medium | Fixed (uncommitted); premise depends on G1 | Sol | IdP patch re-validates merged IdP against create-time allowlist; check live Get shape (§22.2) |
+| FP2 | Medium | Fixed (uncommitted); see R1 | Sol | IdP patch fills creation defaults into unpatched fields (§22.2) |
+| FP3 | Low | Fixed (uncommitted); see R7 | Sol | Subscription `--groups-from-keycloak` path may still show raw 404 (§22.2) |
+| FP4 | Low | Fixed (uncommitted) against §23.6 reference; live check pending | Sol | Model status enum prefixes and AWAITING_SUBSCRIPTION claim unverified (§22.2) |
+| FP5 | Low | Fixed for bash (uncommitted); zsh unchecked | Sol | Tab completion not tried in bash/zsh (§22.2) |
+| FP6 | — | Partly done (read-only on grid-1112); IdP patch and model columns pending | Sol | No live run for any to-do item; IdP patch not applied live (§22.2) |
+| G1 | High | Withdrawn — read the stale fork `main`; upstream `main` already pins backend `cd03b7f` (§24.1) | | Reference: upstream gitops `main` + PR #294, backend `cd03b7f` + PR #86 |
+| R1 | Medium | Fixed (uncommitted) | Sol | Explicit reset/trim normalization; apply/readback regressions. See review-by-sol.md, response to §23. |
+| R2 | Medium | Fixed (uncommitted) | Sol | Types checked before parsing; malformed URLs produce sanitized AgError. |
+| R3 | Medium | Closed — user decision: backend-owned (§24.5) | user | Existing preview/apply and warning retained; exact-organization consent remains a policy choice. See Sol response to §23. |
+| R4 | Low | Fixed (uncommitted) | Sol | Empty/unchanged patches refused; absent-IdP null diagnostic clarified. |
+| R5 | Low | Fixed for identified values (uncommitted); `jwksUrl` rule aligned with CPA in §24.3 | Sol / Opus | enabled=true, string fields and boolean validateSignature checked. Backend remains authoritative. |
+| R6 | Low | Fixed (uncommitted) | Sol | Required config diagnostic names required OIDC fields. |
+| R7 | Low | Fixed in code (uncommitted); live permissions pending | Sol | Realm checks on error paths; limited-reader regression passes without shared-root GET. |
+| R8 | Low | Fixed (uncommitted) | Sol | Removed extra copy/local import; validator owns copy. |
+| R9 | Low | Deferred with explanation | Sol | Builders have different interfaces/context needs; shared-envelope refactor optional. See response to §23. |
+| K1 | — | Static recheck complete; live validation pending | Sol | Company provisioning stays separate; tenant sessions bind sub rather than username. GitOps contract/input checks pass; fresh-account and repeat sign-in acceptance pending. |
+| PR294 | — | Adopted (uncommitted); live sign-in pending | Opus | Gitops PR #294 / backend PR #86: mapper regression, `jwksUrl` rule, broker and usage-identity docs (§24.3) |

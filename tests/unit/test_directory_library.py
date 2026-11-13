@@ -19,6 +19,7 @@ from ai_grid_e2e.keycloak.inventory import (
     list_groups,
     list_realms,
     list_users,
+    require_realm,
 )
 from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.transport import Keycloak
@@ -337,3 +338,45 @@ def test_cli_directory_reads_match_library(
         == 0
     )
     assert json.loads(capsys.readouterr().out) == expected
+
+
+def test_missing_realm_names_similar_realms_without_writes(directory):
+    server, kc, _, _ = directory
+    require_realm(kc, "qe-example")
+    for check in (require_realm, get_realm):
+        with pytest.raises(AgError, match="realm 'qe.example' was not found.*qe-example"):
+            check(kc, "qe.example")
+    with pytest.raises(AgError, match="realm 'unrelated' was not found\\.$"):
+        require_realm(kc, "unrelated")
+    assert not server.writes
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["list", "users", "--realm", "qe.example"],
+        ["create", "user", "carol", "--realm", "qe.example"],
+        ["create", "group", "ops", "--realm", "qe.example"],
+    ],
+)
+def test_cli_reports_missing_realm_instead_of_http_404(
+    directory, monkeypatch, tmp_path, capsys, command
+):
+    server, _, _, _ = directory
+    install_cli(directory, monkeypatch, tmp_path)
+    assert main([*command, "--url", BASE]) == 1
+    error = capsys.readouterr().err
+    assert "Keycloak realm 'qe.example' was not found. Similar realms: qe-example." in error
+    assert "HTTP 404" not in error
+    assert not server.writes
+
+
+def test_realm_table_shows_name_column_and_omits_unprojected_fields(
+    directory, monkeypatch, tmp_path, capsys
+):
+    install_cli(directory, monkeypatch, tmp_path)
+    assert main(["list", "realms", "--url", BASE]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == ["NAME", "ID", "ENABLED", "DISPLAY", "NAME"]
+    assert lines[1].split() == ["qe-example", "realm-id", "True", "-"]
+    assert "never-render" not in "\n".join(lines)

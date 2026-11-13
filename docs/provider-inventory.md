@@ -25,11 +25,19 @@ catalog phase, `STATE` (serving on every placed cluster, from `status.state`),
 artifact URI and `MESSAGE` (`status.maasMessage`, else `status.message`, saying why a
 model is unavailable or failed). Enum prefixes are dropped (`MODEL_STATE_READY`
 shows as `READY`); `-o json` keeps the full status, including per-cluster
-`clusters[]` and per-ingress `ingress[]` entries. A model without a subscription
-reports `AWAITING_SUBSCRIPTION`. Subscription output shows ID, organization ID,
+`clusters[]` and per-ingress `ingress[]` entries. Per the backend's
+`model_type.proto` at `cd03b7f` (enums `ModelState`, `ModelMaasState`; not yet seen
+live by this utility), a model routed by MaaS but covered by no subscription reports
+`AWAITING_SUBSCRIPTION`. Subscription output shows ID, organization ID,
 groups, models and returned token limits. Missing limits are labelled `not returned`;
 `unlimited` requires an explicit backend value. Catalog phase does not establish
 live model readiness or inference availability.
+
+The contract reference includes GitOps `main` plus
+[PR #294](https://github.com/ai-grid-cloud/ai-grid-cluster-gitops/pull/294) and backend
+[PR #86](https://github.com/ai-grid-cloud/ai-grid-provider-backend/pull/86) (`7e848ea`,
+including `cd03b7f`). The coordinated GitOps checkout `595a1e2` pins this backend;
+confirm the deployed image before relying on these newer status fields.
 
 Organizations are provider-only and default to provider scope. Their API resource
 is `Tenants`; lookups accept an exact organization name or UUID. Organization

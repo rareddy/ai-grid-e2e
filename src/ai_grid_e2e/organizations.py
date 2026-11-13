@@ -3,64 +3,14 @@
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from ai_grid_e2e.errors import AgError, HttpStatusError
+from ai_grid_e2e.identity_providers import identity_provider as identity_provider
 from ai_grid_e2e.ownership import ReceiptStore, require_owned
 from ai_grid_e2e.patching import verify_patch
 from ai_grid_e2e.policy import is_protected
 from ai_grid_e2e.provider import Provider
 from ai_grid_e2e.resource_kinds import validate_organization_name
-
-
-def identity_provider(value: dict[str, Any], title: str) -> dict[str, Any]:
-    allowed = {
-        "clientId",
-        "clientSecretSecretName",
-        "issuer",
-        "authorizationUrl",
-        "tokenUrl",
-        "defaultScopes",
-        "userInfoUrl",
-        "jwksUrl",
-        "logoutUrl",
-        "validateSignature",
-    }
-    if (
-        not isinstance(value, dict)
-        or set(value) - {"title", "description", "enabled", "config"}
-        or not isinstance(value.get("config"), dict)
-        or set(value["config"]) - allowed
-    ):
-        raise AgError("Invalid CPA IdP fields; provide Secret references, never secret values.")
-    config = value["config"]
-    for field in (
-        "clientId",
-        "clientSecretSecretName",
-        "issuer",
-        "authorizationUrl",
-        "tokenUrl",
-        "jwksUrl",
-    ):
-        if not isinstance(config.get(field), str) or not config[field].strip():
-            raise AgError(f"CPA IdP configuration requires {field}.")
-    for field in ("issuer", "authorizationUrl", "tokenUrl", "jwksUrl", "userInfoUrl", "logoutUrl"):
-        if config.get(field):
-            url = urlsplit(config[field])
-            if (
-                url.scheme != "https"
-                or not url.hostname
-                or url.username
-                or url.password
-                or url.query
-                or url.fragment
-            ):
-                raise AgError("OIDC URLs must use HTTPS without credentials, query or fragment.")
-    value.setdefault("title", title)
-    value.setdefault("enabled", True)
-    config.setdefault("defaultScopes", "openid profile email")
-    config.setdefault("validateSignature", True)
-    return value
 
 
 def organization_receipts(directory: Path, origin: str) -> ReceiptStore:
@@ -91,11 +41,7 @@ class OrganizationOptions:
             "spec": {"domains": list(self.domains)},
         }
         if self.identity:
-            from copy import deepcopy
-
-            result["spec"]["identityProvider"] = identity_provider(
-                deepcopy(self.identity), self.name
-            )
+            result["spec"]["identityProvider"] = identity_provider(self.identity, self.name)
         return result
 
 

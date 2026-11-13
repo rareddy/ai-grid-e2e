@@ -3,17 +3,22 @@ and UA-02 (P1/Auto). Not live accounting, UI, isolation or attribution acceptanc
 """
 
 import json
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import httpx
 import pytest
+import yaml
 
-from ai_grid_e2e import connections
+from ai_grid_e2e import connections, usage_cli
 from ai_grid_e2e.audit import safe_argv
 from ai_grid_e2e.cli import main, parser
+from ai_grid_e2e.environment import Environment
+from ai_grid_e2e.errors import AgError, ConfigError
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.provider import Provider
-from ai_grid_e2e.usage import Window, selector
+from ai_grid_e2e.usage import Usage, Window, selector
 
 START = "2026-11-08T18:00:00Z"
 END = "2026-11-08T19:00:00Z"
@@ -401,3 +406,79 @@ def test_removed_view_option_is_rejected():
     with pytest.raises(SystemExit) as error:
         parser().parse_args(["get", "usage", "--view", "logs"])
     assert error.value.code == 2
+
+
+def environment_file(tmp_path, **provider):
+    path = tmp_path / "environment.yaml"
+    context = {"clusters": ["hub"], "provider": provider}
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "ai-grid.io/v1alpha1",
+                "kind": "Config",
+                "current-context": "local",
+                "clusters": [{"name": "hub", "cluster": {"role": "hub", "kube-context": "hub"}}],
+                "contexts": [{"name": "local", "context": context}],
+            }
+        )
+    )
+    return path
+
+
+class Monitoring:
+    """CPA monitoring config and two exposed Loki datasources."""
+
+    def monitoring_get(self, path, params=None):
+        if path == "/api/v1/config":
+            return {"data": {"monitoring": {"enabled": True, "persesProject": "usage"}}}
+        return [datasource("usage-logs-all"), datasource("usage-logs-multi-tenancy")]
+
+
+def test_usage_datasource_setting_is_validated(tmp_path):
+    path = environment_file(tmp_path, **{"usage-datasource": "usage-logs-all"})
+    assert Environment.load(path).provider["usage_datasource"] == "usage-logs-all"
+    with pytest.raises(ConfigError, match="usage-datasource"):
+        Environment.load(environment_file(tmp_path, **{"usage-datasource": " "}))
+
+
+@pytest.mark.parametrize(
+    ("requested", "expected"),
+    [(None, "usage-logs-all"), ("usage-logs-multi-tenancy", "usage-logs-multi-tenancy")],
+)
+def test_library_discovery_uses_environment_default_unless_named(tmp_path, requested, expected):
+    environment = Environment.load(
+        environment_file(tmp_path, **{"usage-datasource": "usage-logs-all"})
+    )
+    usage = Usage.discover(Monitoring(), requested, environment=environment)
+    assert usage.datasource == expected
+
+
+def test_several_datasources_without_a_choice_name_both_settings():
+    with pytest.raises(AgError, match="--datasource \\(or set provider.usage-datasource\\)"):
+        Usage.discover(Monitoring())
+
+
+def test_cli_passes_flag_and_environment_to_discovery(tmp_path, monkeypatch):
+    path = environment_file(tmp_path, **{"usage-datasource": "usage-logs-all"})
+    environment = Environment.load(path)
+    calls = []
+
+    @contextmanager
+    def connection(_):
+        yield SimpleNamespace(base="https://cpa.test")
+
+    def discover(_provider, datasource, *, environment):
+        calls.append((datasource, environment))
+        raise AgError("stop after discovery")
+
+    monkeypatch.setattr(usage_cli, "provider_connection", connection)
+    monkeypatch.setattr(usage_cli.Usage, "discover", discover)
+    monkeypatch.setattr(
+        usage_cli,
+        "resolve_provider_target",
+        lambda args: SimpleNamespace(state=SimpleNamespace(environment=environment)),
+    )
+    args = parser().parse_args(["get", "usage", "-e", str(path), "--datasource", "other"])
+    with pytest.raises(AgError, match="stop after discovery"):
+        usage_cli.usage_command(args)
+    assert calls == [("other", environment)]
