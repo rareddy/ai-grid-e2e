@@ -40,6 +40,7 @@ contexts:
       # token-env: AI_GRID_PROVIDER_TOKEN
       # certificate-authority: provider-ca.pem
       # login-origin: https://oauth-openshift.apps.hub.example.com
+      # usage-datasource: usage-logs-all   # default for ag get usage --datasource
       # identities:
       #   cpa-admin:
       #     username: grid-admin

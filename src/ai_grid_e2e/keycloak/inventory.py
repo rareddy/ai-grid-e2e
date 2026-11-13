@@ -1,5 +1,6 @@
 """Reusable, projected reference-IdP inventory; no CLI or terminal behavior."""
 
+from difflib import get_close_matches
 from typing import Any
 
 from ai_grid_e2e.errors import AgError
@@ -35,7 +36,28 @@ def list_realms(kc: Keycloak) -> list[dict[str, Any]]:
 
 
 def get_realm(kc: Keycloak, name: str) -> dict[str, Any]:
-    return _exact([item for item in list_realms(kc) if item.get("realm") == name])
+    realms = list_realms(kc)
+    matches = [item for item in realms if item.get("realm") == name]
+    if not matches:
+        raise realm_not_found(name, [str(item.get("realm")) for item in realms])
+    return _exact(matches)
+
+
+def realm_not_found(name: str, known: list[str]) -> AgError:
+    similar = get_close_matches(name, known, n=3, cutoff=0.6)
+    hint = f" Similar realms: {', '.join(similar)}." if similar else ""
+    return AgError(f"Keycloak realm {name!r} was not found.{hint}")
+
+
+def require_realm(kc: Keycloak, name: str) -> None:
+    """Fail clearly when a company realm does not exist, naming similar realms."""
+    if kc.api(realm_path(name), optional=True) is not None:
+        return
+    try:
+        known = [str(item.get("realm")) for item in list_realms(kc)]
+    except AgError:
+        known = []  # The credential may read one realm but not list them all.
+    raise realm_not_found(name, known)
 
 
 def list_users(kc: Keycloak, realm: str) -> list[dict[str, Any]]:

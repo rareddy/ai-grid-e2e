@@ -106,7 +106,8 @@ name contract. Repeat `--domain` for multiple domains.
 Creation previews by default. `-i` prompts for missing connection inputs and apply
 confirmation; `--apply` executes and `--dry-run` prevents writes. Matching existing
 records are reused without adopting ownership. Conflicting settings are refused;
-use `ag patch organization` for supported updates. Create/readback verifies the
+use `ag patch organization` for supported updates, including adding or changing
+an organization's IdP in place ([patch fields](resource-utilities.md)). Create/readback verifies the
 UUID, name, domains and requested IdP configuration, not UI login or reconciliation.
 
 ## Remove

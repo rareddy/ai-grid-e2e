@@ -72,6 +72,8 @@ uv run ag patch subscription acme-standard --patch-file .state/subscription-patc
 uv run ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}'
 uv run ag patch organization acme-corp \
   -p '{"metadata":{"name":"acme-research"},"spec":{"domains":["example.test"]}}'
+uv run ag patch organization acme-corp \
+  -p '{"spec":{"identityProvider":{"config":{"clientSecretSecretName":"acme-corp-broker-v2"}}}}'
 ```
 
 Provider connection options/configuration are shared with
@@ -83,7 +85,7 @@ otherwise automation is the default.
 | --- | --- |
 | `subscription` | `spec.owner` (users/groups), `spec.modelRefs` (models and their token limits), `spec.priority` |
 | `model` | `spec.model` (artifact URI), `spec.replicas`, `spec.baseRefs`, `spec.runtime`, `spec.router`, `spec.main` (image, environment and resources), `spec.scaling`, `spec.placement`, `spec.rollout` |
-| `organization` | `metadata.name` (lowercase DNS name), `spec.domains` |
+| `organization` | `metadata.name` (lowercase DNS name), `spec.domains`, `spec.identityProvider` (add or change in place; removal refused) |
 | `cluster` | `metadata.labels`, `metadata.annotations` |
 
 A subscription model/limit replacement looks like:
@@ -109,8 +111,17 @@ Placement changes require an explicit nonempty `name In` selector and dynamicall
 verified eligible inference targets. Replicas and scaling must be patched separately.
 Nested object patches preserve
 siblings, including the subscription's existing owner users. Ownership receipts,
-resource identity, organization binding, IdP configuration and status cannot be
-patched through these fields. Seeded/shared organizations are protected.
+resource identity, organization binding and status cannot be patched through these
+fields. Seeded/shared organizations are protected.
+
+An organization's `spec.identityProvider` patch merges into the stored IdP, so
+`{"config":{"issuer":...}}` keeps the other OIDC settings. CPA changes it in place:
+the organization, its UUID and its members stay. The merged IdP is validated like
+`ag create organization --idp-config-file` (Secret references only, required OIDC
+fields, HTTPS endpoints). CPA refuses removing the IdP (`null`), an issuer change
+after anyone has signed in through the IdP, a missing broker Secret or one without
+`client-secret`, and an issuer its discovery document does not name. The broker
+Secret must already exist in CPA's `AI_GRID_IDP_SECRET_NAMESPACE`.
 
 Every update reads the current version, sends an explicit field mask with
 optimistic locking, and reads back the modified fields. A conflict fails without

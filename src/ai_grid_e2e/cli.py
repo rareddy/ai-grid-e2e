@@ -248,7 +248,16 @@ def run(argv: list[str]) -> int:
         return 1
 
 
+def complete() -> None:
+    """Shell tab completion (argcomplete); exits before any audit or command work."""
+    import argcomplete
+
+    argcomplete.autocomplete(parser())
+
+
 def main(argv: list[str] | None = None) -> int:
+    if argv is None and "_ARGCOMPLETE" in os.environ:
+        complete()
     raw = list(argv) if argv is not None else sys.argv[1:]
 
     policy_token = protection_policy.set({})

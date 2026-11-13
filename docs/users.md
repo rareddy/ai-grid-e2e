@@ -38,6 +38,10 @@ uv run ag create group ai-grid-admins --realm acme-corp --cluster ai-grid-hub --
 uv run ag create user --realm acme-corp --cluster ai-grid-hub --interactive
 ```
 
+`--realm` takes the realm NAME shown by `ag list realms` (for example `acme-corp`),
+not an email domain. User and group commands check the realm first; a missing one
+fails with `Keycloak realm 'acme.corp' was not found.` and names similar realms.
+
 The picker reads available company groups dynamically, displays a plain list, and asks
 yes/no for each. It has no numbered options, pages or built-in group names. Use repeatable
 `--group NAME` flags to select groups without prompts. Inputs supplied as flags are not

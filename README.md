@@ -70,6 +70,39 @@ CI integration is deferred; tests must still support unattended, headless execut
 `ag` is the CLI name; `ai-grid` remains available as an alias. Run `uv sync --frozen
 --extra dev` after updating this checkout to install the new command.
 
+### Run `ag` without `uv run`
+
+Install `ag` once as an editable uv tool. It lands in `~/.local/bin` (must be on
+`PATH`), and source edits in this checkout take effect without reinstalling:
+
+```bash
+uv tool install --editable '.[ui]'
+ag list clusters
+```
+
+Run `uv tool install --editable --reinstall '.[ui]'` after a dependency change in
+`pyproject.toml`; `uv tool uninstall ai-grid-e2e` removes it. Inside a shell where
+`source .venv/bin/activate` has run, `ag` from the project environment works too.
+
+Configuration, audit logs and private state are relative to the current directory
+(`.config/ai-grid.yaml`, `.logs/`, `.state/`), so run `ag` from this checkout's root.
+Elsewhere, pass `--environment PATH` and set `AG_AUDIT_DIR` and `AG_STATE_DIR` to
+absolute paths; otherwise the configured environment is not found.
+
+### Tab completion
+
+`ag` completes verbs, resources and options through
+[argcomplete](https://kislyuk.github.io/argcomplete/). Register it once per shell
+(add the line to `~/.bashrc` or `~/.zshrc`):
+
+```bash
+eval "$(uvx --from argcomplete register-python-argcomplete ag ai-grid)"
+```
+
+The same line works in bash and zsh. Completion works for any `ag` on `PATH` (uv tool or an activated `.venv`); `uv run ag` is not
+completed. Values such as model or organization names are not completed, because
+looking them up needs credentials.
+
 When changing commands, regenerate the reference with
 `uv run --frozen --extra dev python -m ai_grid_e2e.cli_reference` and include the
 updated pages. Run the freshness check locally before completing the change. See [reference maintenance](docs/cli-maintenance.md)

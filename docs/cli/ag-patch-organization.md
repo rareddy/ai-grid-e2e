@@ -6,7 +6,7 @@
 
 Patch a provider organization using restricted JSON merge semantics.
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Supports metadata.name (lowercase DNS name) and spec.domains. Does not patch IdP configuration or organization identity. Protects seeded/shared organizations. Supply exactly one of --patch/-p or --patch-file. Uses optimistic version locking and saved-field readback, not serving convergence checks. Preview omits values; review the patch file before applying. Both the original and resulting organization names are checked; a rename to a protected or invalid DNS name is refused.
+Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Supports metadata.name (lowercase DNS name), spec.domains and spec.identityProvider. An identityProvider patch merges into the stored IdP and is validated like --idp-config-file (Secret references only, required OIDC fields, HTTPS endpoints); CPA changes it in place and keeps the organization, its UUID and members. Removing the IdP is refused; CPA also refuses an issuer change after anyone has signed in through it. Does not patch organization identity. Protects seeded/shared organizations. Supply exactly one of --patch/-p or --patch-file. Uses optimistic version locking and saved-field readback, not serving convergence checks. Preview omits values; review the patch file before applying. Both the original and resulting organization names are checked; a rename to a protected or invalid DNS name is refused.
 
 ```text
 ag patch organization [-h] [--as {provider}] (--patch PATCH | --patch-file PATCH_FILE)
@@ -19,6 +19,7 @@ ag patch -f FILE [operation flags] [shared configuration options]
 
 ```bash
 ag patch organization acme-corp -p '{"spec":{"domains":["acme.corp"]}}'
+ag patch organization acme-corp -p '{"spec":{"identityProvider":{"config":{"clientSecretSecretName":"acme-corp-broker-v2"}}}}'
 ```
 
 ## Resource file

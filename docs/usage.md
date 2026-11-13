@@ -33,7 +33,15 @@ These are read operations; no `--apply` is required. Automation is the default.
 The utility reads `GET /api/v1/config` to find the enabled monitoring project, then
 lists that project's saved datasources through `/perses/api/api/v1/projects/...`.
 It selects a unique `LokiDatasource`. If several exist, specify `--datasource NAME`
-from the reported list. Names and project values are validated; datasource URLs,
+from the reported list, or set a default in the environment file; the flag wins:
+
+```yaml
+provider:
+  usage-datasource: usage-logs-all   # CPA's all-usage datasource
+```
+
+A combined hub (one that also runs MaaS) exposes both `usage-logs-all` and MaaS's
+`usage-logs-multi-tenancy`, so a choice is required there. Names and project values are validated; datasource URLs,
 secrets and responses are never printed or copied into local configuration.
 
 All usage queries go through

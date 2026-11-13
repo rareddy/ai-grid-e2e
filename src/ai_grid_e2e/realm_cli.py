@@ -35,6 +35,7 @@ from ai_grid_e2e.keycloak.groups import (
     plan_group,
     remove_group,
 )
+from ai_grid_e2e.keycloak.inventory import require_realm
 from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.transport import Keycloak
 from ai_grid_e2e.keycloak.users import (
@@ -356,6 +357,7 @@ def user_command(args: argparse.Namespace) -> None:
         options = UserOptions(args.realm, args.name, shared_realm=args.shared_realm)
         options.validate()
         with keycloak_connection(args) as (kc, warnings):
+            require_realm(kc, args.realm)
             if args.verb == "create":
                 if args.interactive:
                     if not find_user(kc, args.realm, args.name):
@@ -408,6 +410,7 @@ def group_command(args: argparse.Namespace) -> None:
         options = GroupOptions(args.realm, args.name, args.shared_realm)
         options.validate()
         with keycloak_connection(args) as (kc, warnings):
+            require_realm(kc, args.realm)
             execute_options(kc, args, options, warnings)
 
 

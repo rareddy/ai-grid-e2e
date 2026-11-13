@@ -139,6 +139,7 @@ class Environment:
                 "token-env": "token_env",
                 "certificate-authority": "ca_file",
                 "login-origin": "login_origin",
+                "usage-datasource": "usage_datasource",
             }
             provider = {
                 provider_aliases.get(key, key): value
@@ -153,11 +154,17 @@ class Environment:
                 "ca_file",
                 "login_origin",
                 "identities",
+                "usage_datasource",
             }:
                 raise ConfigError(
-                    "Unsupported provider setting; use URL/context, token-env, login-origin "
-                    "and identities references."
+                    "Unsupported provider setting; use URL/context, token-env, login-origin, "
+                    "usage-datasource and identities references."
                 )
+            if "usage_datasource" in provider and (
+                not isinstance(provider["usage_datasource"], str)
+                or not provider["usage_datasource"].strip()
+            ):
+                raise ConfigError("provider.usage-datasource must name a Loki datasource.")
             if "identities" in provider:
                 provider["identities"] = provider_identities(provider["identities"])
             if "login_origin" in provider and (

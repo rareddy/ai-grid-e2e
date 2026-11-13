@@ -29,7 +29,9 @@ def usage_arguments(command: argparse.ArgumentParser) -> None:
     )
     command.add_argument("--end", help="End RFC3339 timestamp; defaults to the current UTC second")
     command.add_argument(
-        "--datasource", help="Exposed Loki datasource name; auto-select only if unique"
+        "--datasource",
+        help="Exposed Loki datasource name; default provider.usage-datasource, "
+        "else the only one exposed",
     )
     for flag in GROUPS:
         option = (
@@ -80,9 +82,11 @@ def usage_command(args: argparse.Namespace) -> None:
     groups = args.group_by or ["model"]
     if len(set(groups)) != len(groups):
         raise AgError("Select distinct usage grouping fields.")
-    resolve_provider_target(args)
+    resolved_args = resolve_provider_target(args)
+    environment = resolved_args.state.environment
+    configured = environment.provider.get("usage_datasource") if environment else None
     with provider_connection(args) as provider:
-        usage = Usage.discover(provider, args.datasource)
+        usage = Usage.discover(provider, args.datasource or configured)
         resolved = [
             "get",
             "usage",

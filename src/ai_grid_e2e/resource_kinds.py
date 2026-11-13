@@ -12,7 +12,11 @@ from types import MappingProxyType
 from typing import Any
 
 from ai_grid_e2e.errors import AgError, ValidationError
-from ai_grid_e2e.provider_guards import cluster_patch_guard, model_patch_guard
+from ai_grid_e2e.provider_guards import (
+    cluster_patch_guard,
+    model_patch_guard,
+    organization_patch_guard,
+)
 
 PatchGuard = Callable[[Any, dict[str, Any], dict[str, Any], dict[str, Any]], bool]
 
@@ -128,9 +132,13 @@ KINDS = (
         },
         service="Tenants",
         named_lookup=True,
-        patchable={"metadata": frozenset({"name"}), "spec": frozenset({"domains"})},
+        patchable={
+            "metadata": frozenset({"name"}),
+            "spec": frozenset({"domains", "identityProvider"}),
+        },
         protection="organization",
         name_rule=validate_organization_name,
+        guard=organization_patch_guard,
     ),
     ResourceKind(
         "Subscription",

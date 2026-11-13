@@ -143,12 +143,13 @@ class Usage:
             raise AgError("No Loki datasource is exposed in the configured provider project.")
         if requested and requested not in names:
             raise AgError(
-                "--datasource must name an exposed Loki datasource in the provider project."
+                f"Datasource {requested!r} (--datasource or provider.usage-datasource) is not "
+                "an exposed Loki datasource in the provider project: " + ", ".join(sorted(names))
             )
         if not requested and len(names) != 1:
             raise AgError(
-                "Select --datasource from the available Loki datasources: "
-                + ", ".join(sorted(names))
+                "Select --datasource (or set provider.usage-datasource) from the available "
+                "Loki datasources: " + ", ".join(sorted(names))
             )
         return cls(provider, project, requested or names[0])
 

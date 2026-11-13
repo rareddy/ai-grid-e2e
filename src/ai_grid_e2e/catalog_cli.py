@@ -81,6 +81,13 @@ def validate_catalog_access(args: argparse.Namespace) -> None:
         )
 
 
+def enum_label(value: object, prefix: str) -> str:
+    """Short protobuf enum label, e.g. MODEL_MAAS_STATE_AVAILABLE -> AVAILABLE."""
+    text = str(value or "")
+    text = text.removeprefix(prefix)
+    return text if text and text != "UNSPECIFIED" else "-"
+
+
 def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> None:
     if output == "json":
         print(json.dumps(items, indent=2))
@@ -89,7 +96,7 @@ def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> Non
         print(f"No {by_service(service).plural} in the provider catalog.")
         return
     rows: list[tuple[str, ...]] = [
-        ("MODEL", "PHASE", "ARTIFACT")
+        ("MODEL", "PHASE", "STATE", "MAAS", "ARTIFACT", "MESSAGE")
         if service == "Models"
         else ("ORGANIZATION", "ID", "DOMAINS", "IDENTITY PROVIDER")
         if service == "Tenants"
@@ -98,11 +105,15 @@ def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> Non
     for item in sorted(items, key=lambda item: item["id"]):
         spec = item.get("spec", {})
         if service == "Models":
+            status = item.get("status", {}) or {}
             rows.append(
                 (
                     item["id"],
-                    str(item.get("status", {}).get("phase") or "unknown"),
+                    str(status.get("phase") or "unknown"),
+                    enum_label(status.get("state"), "MODEL_STATE_"),
+                    enum_label(status.get("maas"), "MODEL_MAAS_STATE_"),
                     str(spec.get("model", {}).get("uri") or "-"),
+                    str(status.get("maasMessage") or status.get("message") or "-"),
                 )
             )
         elif service == "Tenants":

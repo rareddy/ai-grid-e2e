@@ -20,7 +20,13 @@ uv run ag get organization 'Grid Tenant 1' --output json
 
 `list` aliases `get`; singular and plural resource names work with an optional exact
 ID. Omit the ID to read the full platform catalog. Provider model output shows ID,
-catalog phase and artifact URI. Subscription output shows ID, organization ID,
+catalog phase, `STATE` (serving on every placed cluster, from `status.state`),
+`MAAS` (MaaS publication summary across ingress clusters, from `status.maas`),
+artifact URI and `MESSAGE` (`status.maasMessage`, else `status.message`, saying why a
+model is unavailable or failed). Enum prefixes are dropped (`MODEL_STATE_READY`
+shows as `READY`); `-o json` keeps the full status, including per-cluster
+`clusters[]` and per-ingress `ingress[]` entries. A model without a subscription
+reports `AWAITING_SUBSCRIPTION`. Subscription output shows ID, organization ID,
 groups, models and returned token limits. Missing limits are labelled `not returned`;
 `unlimited` requires an explicit backend value. Catalog phase does not establish
 live model readiness or inference availability.

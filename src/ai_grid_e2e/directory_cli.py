@@ -31,12 +31,13 @@ from ai_grid_e2e.keycloak.inventory import (
     list_groups,
     list_realms,
     list_users,
+    require_realm,
 )
 from ai_grid_e2e.keycloak.target import Target
 from ai_grid_e2e.keycloak.transport import Keycloak
 from ai_grid_e2e.keycloak.users import UserOptions, apply_user_patch, plan_user_patch
 from ai_grid_e2e.mutations import run_mutation
-from ai_grid_e2e.rendering import render
+from ai_grid_e2e.rendering import render, table
 
 DIRECTORY_ERROR_FLAGS = {
     "keycloak.url": "--url",
@@ -60,6 +61,8 @@ def directory_command(args: argparse.Namespace) -> None:
                     args = args.with_options(realm=input("Company realm: ").strip())
                 if not args.realm:
                     raise AgError("Provide --realm.")
+            if args.resource != "realm":
+                require_realm(kc, args.realm)
             if args.kind == "directory-patch":
                 if not args.name:
                     raise AgError("Provide the username.")
@@ -108,10 +111,28 @@ def directory_command(args: argparse.Namespace) -> None:
             }
             if args.resource == "realm":
                 items = [get_realm(kc, args.name)] if args.name else list_realms(kc)
+                if args.output != "json":
+                    render_realms(items)
+                    return
             else:
                 listing, exact = readers[args.resource]
                 items = [exact(kc, args.realm, args.name)] if args.name else listing(kc, args.realm)
             render(items, args.output)
+
+
+def render_realms(items: list[dict[str, Any]]) -> None:
+    table(
+        [
+            (
+                str(item.get("realm") or "-"),
+                str(item.get("id") or "-"),
+                str(item.get("enabled", "-")),
+                str(item.get("displayName") or "-"),
+            )
+            for item in sorted(items, key=lambda item: str(item.get("realm")))
+        ],
+        ("NAME", "ID", "ENABLED", "DISPLAY NAME"),
+    )
 
 
 def directory_overrides(args: argparse.Namespace) -> DirectoryOverrides:

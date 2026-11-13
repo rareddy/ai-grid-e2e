@@ -110,3 +110,25 @@ def cluster_patch_guard(
 ) -> bool:
     """Refuse withdrawing deployed capacity; report other capacity changes as disruptive."""
     return cluster_guard(provider, current, updated)
+
+
+def organization_patch_guard(
+    provider: Any, current: dict[str, Any], updated: dict[str, Any], patch: dict[str, Any]
+) -> bool:
+    """Validate an added or changed IdP; CPA refuses removal, so refuse it before the call.
+
+    CPA (backend cd03b7f) changes an organization's IdP in place, keeping the organization,
+    its ID and members. An issuer change is refused once anyone has signed in through it.
+    """
+    if "identityProvider" not in patch.get("spec", {}):
+        return False
+    value = updated.get("spec", {}).get("identityProvider")
+    if not value:
+        raise AgError("An organization's identity provider cannot be removed; change it instead.")
+    from copy import deepcopy
+
+    from ai_grid_e2e.organizations import identity_provider
+
+    name = updated.get("metadata", {}).get("name") or current.get("metadata", {}).get("name")
+    updated["spec"]["identityProvider"] = identity_provider(deepcopy(value), str(name))
+    return False

@@ -29,6 +29,9 @@ contexts:
       route: ai-grid-provider-console
       # Trusted origin for console sign-in automation (hub OpenShift OAuth):
       # login-origin: https://oauth-openshift.apps.hub.example.com
+      # Default Loki datasource for ag get usage (needed when several exist,
+      # e.g. a combined hub also exposes MaaS's usage-logs-multi-tenancy):
+      # usage-datasource: usage-logs-all
       # Named provider-console users; references only. Select with --provider-identity.
       # identities:
       #   cpa-admin:
