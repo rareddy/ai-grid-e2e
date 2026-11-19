@@ -181,6 +181,8 @@ def document_arguments(root: argparse.ArgumentParser, argv: list[str]) -> list[s
             "allow_unmanaged",
             "state_dir",
             "secret_file",
+            "secret_name",
+            "idp_file",
             "overwrite_secret_file",
             "patch",
             "patch_file",

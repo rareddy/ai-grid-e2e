@@ -1,13 +1,22 @@
-"""Company directory setup and private broker-secret exports; no CPA or cluster writes."""
+"""Company directory setup, the CPA hub broker Secret and the organization IdP config file."""
 
-import hashlib
-import os
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ai_grid_e2e.broker_secrets import (
+    BrokerSecret,
+    SecretOwner,
+    SecretPlan,
+    default_secret_name,
+    ensure_secret,
+    plan_secret_create,
+    plan_secret_removal,
+    remove_secret,
+)
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.identity_providers import oidc_identity_provider, realm_issuer
+from ai_grid_e2e.keycloak.groups import GroupOptions, apply_group, plan_group
 from ai_grid_e2e.keycloak.realm import (
     FLAT_ORG_CLAIM,
     RealmOptions,
@@ -23,66 +32,7 @@ from ai_grid_e2e.keycloak.realm import (
 from ai_grid_e2e.keycloak.removal import RemovalPlan, plan_removal, remove_realm
 from ai_grid_e2e.keycloak.roles import BROKER_ROLES, client_roles, verify_role_scope
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
-from ai_grid_e2e.ownership import ReceiptStore
-from ai_grid_e2e.private_files import private_directory, private_file, secrets_root, state_root
-
-
-def prepare_directories(path: Path) -> None:
-    """Create each missing private parent; mkdir(parents=True) only modes the leaf."""
-    missing = []
-    current = path
-    while not current.exists() and not current.is_symlink():
-        missing.append(current)
-        current = current.parent
-    for directory in reversed(missing):
-        private_directory(directory)
-    private_directory(path)
-
-
-def broker_receipts(kc: Keycloak, name: str, directory: Path | None = None) -> ReceiptStore:
-    return ReceiptStore(
-        directory if directory is not None else state_root() / "realms",
-        (kc.base, name),
-        label="realm broker export",
-        fields=("broker_id", "secret_file", "sha256", "device", "inode"),
-        match=("id", "broker_id", "secret_file", "sha256", "device", "inode"),
-    )
-
-
-def export_record(receipts: ReceiptStore) -> dict[str, str] | None:
-    if len(receipts.records) > 1:
-        raise AgError("Multiple realm broker exports; inspect local ownership state.")
-    return dict(next(iter(receipts.records.values()))) if receipts.records else None
-
-
-def read_export(record: dict[str, str]) -> bytes | None:
-    """Read only the same private regular file that this utility created."""
-    path = Path(record["secret_file"])
-    if not path.is_absolute():
-        raise AgError("Invalid broker export path in ownership inventory.")
-    if not path.exists() and not path.is_symlink():
-        return None
-    private_directory(path.parent)
-    try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(descriptor, "rb") as stream:
-            info = os.fstat(stream.fileno())
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or info.st_mode & 0o077
-                or str(info.st_dev) != record["device"]
-                or str(info.st_ino) != record["inode"]
-                or info.st_size > 65536
-            ):
-                raise AgError("Broker export was replaced or is not private; no cleanup performed.")
-            value = stream.read(65537)
-        # An empty, same-inode reservation is recoverable after an interrupted save.
-        if value and hashlib.sha256(value).hexdigest() != record["sha256"]:
-            raise AgError("Broker export contents changed; no cleanup performed.")
-        return value
-    except OSError:
-        raise AgError("Cannot safely read the owned broker export; inspect local files.") from None
+from ai_grid_e2e.private_files import read_private, write_private
 
 
 @dataclass
@@ -149,221 +99,213 @@ def plan_broker(kc: Keycloak, options: RealmOptions, realm: dict[str, Any] | Non
     )
 
 
+@dataclass(frozen=True)
+class IdpFilePlan:
+    """The organization IdP config file: CPA IdentityProvider JSON with no secret value."""
+
+    path: Path
+    document: dict[str, Any] = field(repr=False)
+    action: str | None = None
+    retained: str | None = None
+
+
+def realm_idp_document(kc: Keycloak, realm: str, secret_name: str) -> dict[str, Any]:
+    """What ``ag create organization REALM --idp-config-file`` accepts for this realm."""
+    return oidc_identity_provider(realm_issuer(kc.base, realm), secret_name, title=realm)
+
+
+def saved_document(path: Path) -> dict[str, Any] | None:
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        return read_private(path)
+    except AgError:
+        raise AgError(
+            f"Organization IdP config {path} is not a private JSON file; it was not changed."
+        ) from None
+
+
+def plan_idp_file(path: Path, document: dict[str, Any], *, removing: bool) -> IdpFilePlan:
+    path = path.expanduser().absolute()
+    saved = saved_document(path)
+    if removing:
+        if saved is None:
+            return IdpFilePlan(path, document)
+        if saved != document:
+            return IdpFilePlan(path, document, retained=f"{path}: changed since creation")
+        return IdpFilePlan(path, document, f"Remove organization IdP config {path}")
+    if saved is None:
+        return IdpFilePlan(path, document, f"Write organization IdP config {path}")
+    if saved != document:
+        raise AgError(
+            f"Organization IdP config {path} exists with other content; it was not "
+            "overwritten. Choose another --idp-file or remove it."
+        )
+    return IdpFilePlan(path, document)
+
+
+# Directory groups every company realm starts with; tenant users and subscriptions
+# pick from them. Group names don't grant the organization's admins/users roles.
+DEFAULT_GROUPS = ("admins", "users")
+
+
+def group_actions(kc: Keycloak, options: RealmOptions, groups: tuple[str, ...]) -> list[str]:
+    """Plan only the missing groups; the realm may not exist yet."""
+    exists = kc.api(realm_path(options.name), optional=True) is not None
+    actions: list[str] = []
+    for name in groups:
+        group = GroupOptions(options.name, name, options.shared_realm)
+        if exists:
+            actions += plan_group(kc, group).actions
+        else:
+            group.validate()
+            actions.append("Create group " + options.name + "/" + name)
+    return actions
+
+
 @dataclass
 class CompanyPlan:
     remote: RealmPlan | RemovalPlan
-    record: dict[str, str] | None = field(repr=False)
-    secret_file: Path | None
     broker: BrokerPlan | None = field(default=None, repr=False)
-    export_needed: bool = False
+    secret: SecretPlan | None = field(default=None, repr=False)
+    idp: IdpFilePlan | None = None
+    groups: tuple[str, ...] = ()
+    group_actions: list[str] = field(default_factory=list)
 
     @property
     def actions(self) -> list[str]:
-        local = []
-        if self.broker:
-            local = self.broker.actions + (
-                ["Save private broker client secret"] if self.export_needed else []
-            )
-        elif self.record:
-            local = ["Remove owned local broker-secret export and receipt"]
-        return self.remote.actions + local
+        broker = self.broker.actions if self.broker else []
+        hub = [self.secret.action] if self.secret and self.secret.action else []
+        idp = [self.idp.action] if self.idp and self.idp.action else []
+        return self.remote.actions + broker + self.group_actions + hub + idp
 
     def summary(self) -> dict[str, Any]:
+        remote = self.remote.summary()
+        retained = list(remote.get("retained", []))
+        for part in (self.secret, self.idp):
+            if part and part.retained:
+                retained.append(part.retained)
         return {
-            **self.remote.summary(),
+            **remote,
             "actions": self.actions,
             "broker_client": "saas-broker",
-            "secret_file": str(self.secret_file) if self.secret_file else None,
             **({"broker_redirect_uri": self.broker.callback} if self.broker else {}),
+            **({"groups": list(self.groups)} if self.broker else {}),
+            **(self.secret.summary() if self.secret else {}),
+            **({"idp_config_file": str(self.idp.path)} if self.idp else {}),
+            **({"retained": retained} if retained else {}),
         }
+
+
+def secret_name_for(options_name: str, broker_secret: BrokerSecret | None) -> str:
+    return broker_secret.name if broker_secret else default_secret_name(options_name)
 
 
 def plan_company_realm(
     kc: Keycloak,
     options: RealmOptions,
     *,
-    secret_file: Path | None = None,
-    state_dir: Path | None = None,
+    broker_secret: BrokerSecret | None = None,
+    idp_file: Path | None = None,
+    groups: tuple[str, ...] = DEFAULT_GROUPS,
 ) -> CompanyPlan:
+    """Plan the realm, broker client and directory ``groups`` (default admins and users),
+    plus the hub Secret and IdP file when given."""
+    groups = tuple(dict.fromkeys(groups))
     remote = plan_realm(kc, options)
     realm = remote.state["realm"]
     broker = plan_broker(kc, options, realm)
-    receipts = broker_receipts(kc, options.name, state_dir)
-    record = export_record(receipts)
-    default = (
-        secrets_root() / "realms" / receipts.path.stem[:16] / (options.name + "-broker.secret")
-    )
-    output = (
-        (
-            secret_file
-            if secret_file is not None
-            else Path(record["secret_file"])
-            if record
-            else default
+    secret = (
+        plan_secret_create(
+            broker_secret, SecretOwner(kc.base, options.name, realm.get("id") if realm else None)
         )
-        .expanduser()
-        .absolute()
+        if broker_secret
+        else None
     )
-    present = False
-    if record:
-        if (
-            not realm
-            or realm.get("id") != record["id"]
-            or not broker.client
-            or broker.client["id"] != record["broker_id"]
-        ):
-            raise AgError(
-                "Local broker export belongs to another realm/client; inspect before provisioning."
-            )
-        if str(output) != record["secret_file"]:
-            raise AgError("This realm already has a tracked export; reuse its secret_file path.")
-        present = bool(read_export(record))
-    elif output.exists() or output.is_symlink():
-        raise AgError(
-            "Broker secret output already exists without a receipt; choose a new --secret-file."
-        )
-    return CompanyPlan(remote, record, output, broker, not present)
+    document = realm_idp_document(kc, options.name, secret_name_for(options.name, broker_secret))
+    idp = plan_idp_file(idp_file, document, removing=False) if idp_file else None
+    return CompanyPlan(remote, broker, secret, idp, groups, group_actions(kc, options, groups))
+
+
+def client_secret(kc: Keycloak, client_path: str) -> bytes:
+    response = kc.api(client_path + "/client-secret")
+    value = response.get("value") if isinstance(response, dict) else None
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value.encode()) > 65536
+        or any(c.isspace() for c in value)
+    ):
+        raise AgError("Keycloak did not return a usable broker client secret.")
+    return value.encode()
 
 
 def apply_company_realm(
     kc: Keycloak,
     options: RealmOptions,
     *,
-    secret_file: Path | None = None,
-    state_dir: Path | None = None,
+    broker_secret: BrokerSecret | None = None,
+    idp_file: Path | None = None,
+    groups: tuple[str, ...] = DEFAULT_GROUPS,
 ) -> dict[str, Any]:
-    store = broker_receipts(kc, options.name, state_dir)
-    prepare_directories(store.path.parent)
-    with store.locked() as receipts:
-        plan = plan_company_realm(kc, options, secret_file=secret_file, state_dir=state_dir)
-        assert plan.broker is not None and plan.secret_file is not None
-        descriptor = None
-        if plan.export_needed:
-            prepare_directories(plan.secret_file.parent)
-            if plan.record and read_export(plan.record) == b"":
-                try:
-                    descriptor = os.open(
-                        plan.secret_file, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-                    )
-                    info = os.fstat(descriptor)
-                    if (
-                        str(info.st_ino) != plan.record["inode"]
-                        or str(info.st_dev) != plan.record["device"]
-                        or info.st_size
-                        or not stat.S_ISREG(info.st_mode)
-                        or info.st_uid != os.getuid()
-                        or info.st_mode & 0o077
-                    ):
-                        os.close(descriptor)
-                        raise AgError(
-                            "Broker export changed before recovery; no file was overwritten."
-                        )
-                except OSError:
-                    raise AgError("Cannot reopen the owned broker export reservation.") from None
-            else:
-                descriptor = private_file(plan.secret_file)
-        recorded = False
-        try:
-            apply_realm(kc, options)
-            realm = kc.api(realm_path(options.name))
-            if not isinstance(realm.get("id"), str) or not realm["id"]:
-                raise AgError(
-                    "Keycloak realm readback lacks its server ID; inspect before retrying."
-                )
-            broker = plan_broker(kc, options, realm)
-            root = realm_path(options.name)
-            if broker.client is None:
-                kc.api(
-                    root + "/clients",
-                    "POST",
-                    {
-                        "clientId": "saas-broker",
-                        "enabled": True,
-                        "protocol": "openid-connect",
-                        "publicClient": False,
-                        "bearerOnly": False,
-                        "clientAuthenticatorType": "client-secret",
-                        "standardFlowEnabled": True,
-                        "implicitFlowEnabled": False,
-                        "directAccessGrantsEnabled": False,
-                        "serviceAccountsEnabled": False,
-                        "fullScopeAllowed": True,
-                        "redirectUris": [broker.callback],
-                        "defaultClientScopes": ["profile", "email"],
-                    },
-                )
-                broker = plan_broker(kc, options, realm)
-            if broker.client is None:
-                raise AgError("Broker client creation readback failed; inspect before retrying.")
-            path = root + "/clients/" + enc(broker.client["id"])
-            for role in broker.roles:
-                kc.api(path + "/roles", "POST", {"name": role})
-            for mapper in broker.mappers:
-                kc.api(path + "/protocol-mappers/models", "POST", mapper)
-            verified = plan_broker(kc, options, realm)
-            if verified.actions:
-                raise AgError("Broker configuration readback failed; inspect before retrying.")
-            response = kc.api(path + "/client-secret")
-            secret = response.get("value") if isinstance(response, dict) else None
-            if (
-                not isinstance(secret, str)
-                or not secret
-                or len(secret.encode()) > 65536
-                or any(c.isspace() for c in secret)
-            ):
-                raise AgError("Keycloak did not return a usable broker client secret.")
-            value = secret.encode()
-            if descriptor is not None:
-                info = os.fstat(descriptor)
-                record = {
-                    "id": realm["id"],
-                    "broker_id": broker.client["id"],
-                    "secret_file": str(plan.secret_file),
-                    "sha256": hashlib.sha256(value).hexdigest(),
-                    "device": str(info.st_dev),
-                    "inode": str(info.st_ino),
-                }
-                # Save inode + expected digest before writing. Both an empty reservation
-                # and a completed file remain recoverable if saving is interrupted.
-                receipts.record(record)
-                recorded = True
-                with os.fdopen(descriptor, "wb") as stream:
-                    descriptor = None
-                    stream.write(
-                        value
-                    )  # Exact bytes: Kubernetes --from-file must not add a newline.
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            elif not plan.record or read_export(plan.record) != value:
-                raise AgError(
-                    "Saved broker secret differs from Keycloak; "
-                    "no file was overwritten or secret rotated."
-                )
-            return {
-                "status": "configured",
-                **plan.summary(),
-                "actions": [],
-                "completed_actions": plan.actions,
-            }
-        except OSError:
-            raise AgError(
-                "Cannot save broker secret; inspect realm, export and receipt before retrying."
-            ) from None
-        finally:
-            if descriptor is not None:
-                info = os.fstat(descriptor)
-                os.close(descriptor)
-                if not recorded:
-                    try:
-                        current = plan.secret_file.lstat()
-                        if (current.st_ino, current.st_dev, current.st_size) == (
-                            info.st_ino,
-                            info.st_dev,
-                            0,
-                        ):
-                            plan.secret_file.unlink()
-                    except OSError:
-                        pass  # No secret was written; preserve any replacement file.
+    plan = plan_company_realm(
+        kc, options, broker_secret=broker_secret, idp_file=idp_file, groups=groups
+    )
+    apply_realm(kc, options)
+    realm = kc.api(realm_path(options.name))
+    if not isinstance(realm.get("id"), str) or not realm["id"]:
+        raise AgError("Keycloak realm readback lacks its server ID; inspect before retrying.")
+    broker = plan_broker(kc, options, realm)
+    root = realm_path(options.name)
+    if broker.client is None:
+        kc.api(
+            root + "/clients",
+            "POST",
+            {
+                "clientId": "saas-broker",
+                "enabled": True,
+                "protocol": "openid-connect",
+                "publicClient": False,
+                "bearerOnly": False,
+                "clientAuthenticatorType": "client-secret",
+                "standardFlowEnabled": True,
+                "implicitFlowEnabled": False,
+                "directAccessGrantsEnabled": False,
+                "serviceAccountsEnabled": False,
+                "fullScopeAllowed": True,
+                "redirectUris": [broker.callback],
+                "defaultClientScopes": ["profile", "email"],
+            },
+        )
+        broker = plan_broker(kc, options, realm)
+    if broker.client is None:
+        raise AgError("Broker client creation readback failed; inspect before retrying.")
+    path = root + "/clients/" + enc(broker.client["id"])
+    for role in broker.roles:
+        kc.api(path + "/roles", "POST", {"name": role})
+    for mapper in broker.mappers:
+        kc.api(path + "/protocol-mappers/models", "POST", mapper)
+    if plan_broker(kc, options, realm).actions:
+        raise AgError("Broker configuration readback failed; inspect before retrying.")
+    for name in plan.groups:
+        apply_group(kc, GroupOptions(options.name, name, options.shared_realm))
+    if broker_secret:
+        ensure_secret(
+            broker_secret,
+            SecretOwner(kc.base, options.name, realm["id"]),
+            client_secret(kc, path),
+        )
+    if plan.idp and plan.idp.action:
+        # Re-check just before writing: never overwrite a file that appeared meanwhile.
+        current = plan_idp_file(plan.idp.path, plan.idp.document, removing=False)
+        if current.action:
+            write_private(current.path, current.document)
+    return {
+        "status": "configured",
+        **plan.summary(),
+        "actions": [],
+        "completed_actions": plan.actions,
+    }
 
 
 def plan_company_removal(
@@ -372,18 +314,21 @@ def plan_company_removal(
     shared_realm: str = "saas",
     *,
     allow_unmanaged: bool = False,
-    state_dir: Path | None = None,
+    broker_secret: BrokerSecret | None = None,
+    idp_file: Path | None = None,
 ) -> CompanyPlan:
     remote = plan_removal(kc, name, shared_realm, allow_unmanaged=allow_unmanaged)
-    record = export_record(broker_receipts(kc, name, state_dir))
-    if record:
-        realm = kc.api(realm_path(name), optional=True)
-        if realm is not None and realm.get("id") != record["id"]:
-            raise AgError(
-                "Local broker export belongs to a different realm ID; no cleanup performed."
-            )
-        read_export(record)
-    return CompanyPlan(remote, record, Path(record["secret_file"]) if record else None)
+    realm = kc.api(realm_path(name), optional=True)
+    secret = (
+        plan_secret_removal(
+            broker_secret, SecretOwner(kc.base, name, realm.get("id") if realm else None)
+        )
+        if broker_secret
+        else None
+    )
+    document = realm_idp_document(kc, name, secret_name_for(name, broker_secret))
+    idp = plan_idp_file(idp_file, document, removing=True) if idp_file else None
+    return CompanyPlan(remote, None, secret, idp)
 
 
 def remove_company_realm(
@@ -392,27 +337,33 @@ def remove_company_realm(
     shared_realm: str = "saas",
     *,
     allow_unmanaged: bool = False,
-    state_dir: Path | None = None,
+    broker_secret: BrokerSecret | None = None,
+    idp_file: Path | None = None,
 ) -> dict[str, Any]:
-    store = broker_receipts(kc, name, state_dir)
-    prepare_directories(store.path.parent)
-    with store.locked() as receipts:
-        plan = plan_company_removal(
-            kc, name, shared_realm, allow_unmanaged=allow_unmanaged, state_dir=state_dir
-        )
-        result = remove_realm(kc, name, shared_realm, allow_unmanaged=allow_unmanaged)
-        if plan.record:
-            if read_export(plan.record) is not None:
-                try:
-                    Path(plan.record["secret_file"]).unlink()
-                except OSError:
-                    raise AgError(
-                        "Realm removed; local broker export cleanup failed. "
-                        "Receipt retained; retry removal."
-                    ) from None
-            receipts.discard(plan.record["id"])
-        return {
-            **result,
-            "secret_file": str(plan.secret_file) if plan.secret_file else None,
-            "completed_actions": plan.actions,
-        }
+    plan = plan_company_removal(
+        kc,
+        name,
+        shared_realm,
+        allow_unmanaged=allow_unmanaged,
+        broker_secret=broker_secret,
+        idp_file=idp_file,
+    )
+    realm = kc.api(realm_path(name), optional=True)
+    result = remove_realm(kc, name, shared_realm, allow_unmanaged=allow_unmanaged)
+    if plan.secret:
+        # The realm is gone; the Secret is checked against the reviewed realm ID.
+        remove_secret(plan.secret, SecretOwner(kc.base, name, realm.get("id") if realm else None))
+    if plan.idp and plan.idp.action:
+        if saved_document(plan.idp.path) == plan.idp.document:
+            try:
+                plan.idp.path.unlink()
+            except OSError:
+                raise AgError(
+                    "Realm removed; organization IdP config cleanup failed. Retry removal."
+                ) from None
+    summary = plan.summary()
+    return {
+        **result,
+        **{key: summary[key] for key in ("broker_secret", "idp_config_file") if key in summary},
+        "completed_actions": plan.actions,
+    }

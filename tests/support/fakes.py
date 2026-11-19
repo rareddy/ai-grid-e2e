@@ -1,11 +1,14 @@
 """In-memory Keycloak fixtures; no real service or credentials."""
 
+import base64
 import copy
 import json
 from typing import Any
 
 import httpx
 
+from ai_grid_e2e.broker_secrets import KEY, MANAGED_BY, BrokerSecret
+from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.realm import mapper_specs, profile_update
 from ai_grid_e2e.keycloak.users import USER_MARKER
 from ai_grid_e2e.subscriptions import SUBSCRIPTION_MARKER
@@ -385,3 +388,33 @@ class ProviderServer:
                 self.policies.pop(name + "-policy", None)
                 return httpx.Response(200, json={})
         raise AssertionError("Unexpected provider request")
+
+
+class FakeBrokerSecret(BrokerSecret):
+    """In-memory hub Secret store with oc-equivalent read/create/delete semantics."""
+
+    def __init__(self, name: str, store: dict[tuple[str, str], dict[str, Any]], **kwargs):
+        super().__init__(name, **kwargs)
+        object.__setattr__(self, "store", store)
+
+    def read(self) -> dict[str, Any] | None:
+        secret = self.store.get((self.namespace, self.name))
+        return copy.deepcopy(secret) if secret else None
+
+    def create(self, value: bytes, owner: Any) -> None:
+        if (self.namespace, self.name) in self.store:
+            raise AgError("Cluster command failed (already_exists).")
+        self.store[(self.namespace, self.name)] = {
+            "kind": "Secret",
+            "metadata": {
+                "name": self.name,
+                "namespace": self.namespace,
+                "uid": f"uid-{len(self.store) + 1}",
+                "labels": {MANAGED_BY[0]: MANAGED_BY[1]},
+                "annotations": owner.annotations(),
+            },
+            "data": {KEY: base64.b64encode(value).decode()},
+        }
+
+    def delete(self) -> None:
+        self.store.pop((self.namespace, self.name), None)

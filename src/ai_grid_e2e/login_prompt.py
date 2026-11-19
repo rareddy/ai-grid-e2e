@@ -1,7 +1,6 @@
 """Interactive login details, with configuration defaults and hidden password input."""
 
 import argparse
-import getpass
 import os
 import sys
 from dataclasses import dataclass, field
@@ -9,6 +8,7 @@ from typing import Any
 
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.secret_prompt import read_secret
 
 
 @dataclass
@@ -102,7 +102,7 @@ def interactive_login_details(
     if not args.username or not args.login_origin:
         raise AgError("Username and trusted Keycloak origin are required for password login.")
     if not args.password_env or not os.environ.get(args.password_env):
-        password = getpass.getpass("End-user password (hidden): ")
+        password = read_secret("End-user password: ")
         if not password:
             raise AgError("A password is required for password login.")
         config["password_input"] = PasswordInput(password)

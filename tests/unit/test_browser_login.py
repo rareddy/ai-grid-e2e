@@ -270,9 +270,8 @@ def test_config_rejects_literal_passwords(tmp_path):
 def test_no_interactive_flag_means_no_prompts_for_any_tenant_command(tmp_path, monkeypatch):
     forbidden = Mock(side_effect=AssertionError("Automated commands must not prompt"))
     monkeypatch.setattr("builtins.input", forbidden)
-    from ai_grid_e2e import login_prompt
 
-    monkeypatch.setattr(login_prompt.getpass, "getpass", forbidden)
+    monkeypatch.setattr("getpass.getpass", forbidden)
     for command in (
         ["login"],
         ["get", "models"],
@@ -295,7 +294,6 @@ def test_no_interactive_flag_means_no_prompts_for_any_tenant_command(tmp_path, m
 
 @pytest.mark.parametrize("flag", ["-i", "--interactive"])
 def test_interactive_can_accept_configured_login_defaults(tmp_path, monkeypatch, capsys, flag):
-    from ai_grid_e2e import login_prompt
 
     args = configured_arguments(
         tmp_path,
@@ -312,7 +310,7 @@ def test_interactive_can_accept_configured_login_defaults(tmp_path, monkeypatch,
     confirm = Mock(side_effect=["", "password"])
     monkeypatch.setattr("builtins.input", confirm)
     hidden = Mock(side_effect=AssertionError("Configured password is available"))
-    monkeypatch.setattr(login_prompt.getpass, "getpass", hidden)
+    monkeypatch.setattr("getpass.getpass", hidden)
     args = invocation(args)
     selected = tenant_auth.settings(args)
     assert selected["username"] == "alice@company.test"
@@ -357,13 +355,12 @@ def test_interactive_can_edit_configuration_defaults(tmp_path, monkeypatch):
 def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
     tmp_path, monkeypatch
 ):
-    from ai_grid_e2e import login_prompt
 
     args = arguments(tmp_path, "-i")
     answers = iter(["qe-alice", "", "password", "alice@company.test", LOGIN, "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     hidden = Mock(return_value=SECRET)
-    monkeypatch.setattr(login_prompt.getpass, "getpass", hidden)
+    monkeypatch.setattr("getpass.getpass", hidden)
     args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["session"] == "qe-alice"
@@ -391,7 +388,7 @@ def test_interactive_can_choose_manual_browser_instead_of_configured_password(
     answers = iter(responses)
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     monkeypatch.setattr(
-        "ai_grid_e2e.login_prompt.getpass.getpass",
+        "getpass.getpass",
         Mock(side_effect=AssertionError("Manual browser login must not collect a password")),
     )
     args = invocation(args)
@@ -432,12 +429,12 @@ def test_hidden_interactive_password_never_enters_audit_or_replay(tmp_path, monk
     import json
     from contextlib import contextmanager
 
-    from ai_grid_e2e import login_prompt, session_cli
+    from ai_grid_e2e import session_cli
     from ai_grid_e2e.cli import main
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr(login_prompt.getpass, "getpass", lambda _: SECRET)
+    monkeypatch.setattr("getpass.getpass", lambda _: SECRET)
     answers = iter(["alice", TENANT, "password", "alice@company.test", LOGIN, "", ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
 

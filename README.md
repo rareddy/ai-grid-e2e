@@ -171,29 +171,24 @@ Commands: [create realm](docs/cli/ag-create-realm.md),
 [create group](docs/cli/ag-create-group.md).
 
 ```bash
-uv run ag create realm acme-corp --secret-file .secrets/acme-corp-broker.secret --apply
+uv run ag create realm acme-corp --apply   # also creates groups admins and users
 uv run ag create group ai-grid-users --realm acme-corp --apply
 ```
 
-The group is the entitlement group to select later for both the user and the
+Realm creation creates the directory groups `admins` and `users` by default
+(`--group` replaces them, `--no-groups` skips them); this walkthrough adds
+`ai-grid-users` as its entitlement group, to select later for both the user and the
 subscription. Its name alone does not grant the organization administrator role.
 
-### 3. Upload the broker secret and create the organization — CPA
+### 3. Create the organization — CPA
 
 The realm command prepared `saas-broker`, its `users`/`admins` roles and native
-claim mappers, and saved the client secret privately without a trailing newline.
-Re-running step 2 also prepares a realm created by the older realm-only utility.
-Compatible clients and exports are reused without secret rotation.
-
-Upload the file as a separate administrator setup step. CPA's backend
-`AI_GRID_IDP_SECRET_NAMESPACE` selects the namespace; this deployment uses
-`ai-grid-idp-secrets`. `--client-secret-name` references this existing Secret;
-it does not create it. See [organization prerequisites](docs/organizations.md#create).
-
-```bash
-oc --context=ai-grid-hub -n ai-grid-idp-secrets create secret generic acme-corp-broker \
-  --from-file=client-secret=.secrets/acme-corp-broker.secret
-```
+claim mappers, and wrote the client secret to the CPA hub as the broker Secret
+`acme-corp-broker` (namespace `ai-grid-idp-secrets`, key `client-secret`). It also
+saved the organization IdP config `.config/idp/acme-corp.json`, which references
+that Secret; its result reports both. Re-running step 2 also prepares a realm
+created by the older realm-only utility. Compatible clients and Secrets are reused
+without secret rotation. See [CPA broker Secret](docs/create-realm.md#cpa-broker-secret).
 
 The company callback uses the same realm/organization alias:
 `<keycloak-url>/realms/saas/broker/acme-corp/endpoint`. The following CPA command
@@ -203,12 +198,12 @@ Commands: [create organization](docs/cli/ag-create-organization.md),
 [get organization](docs/cli/ag-get-organization.md).
 
 ```bash
-uv run ag create organization acme-corp --realm acme-corp \
-  --domain acme.corp --client-secret-name acme-corp-broker --apply
+uv run ag create organization acme-corp \
+  --idp-config-file .config/idp/acme-corp.json --domain acme.corp --apply
 uv run ag get organization acme-corp -o json
 ```
 
-`keycloak.url` supplies the company issuer. CPA creates the organization and its
+The IdP file carries the company issuer. CPA creates the organization and its
 shared login connection. Record the returned organization UUID for usage filtering.
 Continue when this connection is ready; the user/group and subscription checks
 need its broker configuration.
@@ -418,10 +413,9 @@ Logout leaves the API key active. When finished with the resources, revoke it wi
 [organization](docs/cli/ag-remove-organization.md) and
 [realm](docs/cli/ag-remove-realm.md). Organization removal checks for subscriptions
 and preserves the company realm, users and groups; directory membership is managed
-separately in the IdP. Realm removal deletes its broker client and the unchanged tracked local
-secret export after dependency checks and confirmed realm deletion. The uploaded
-Kubernetes Secret remains a separate administrator-managed resource; delete it
-only after removing the organization connection that uses it.
+separately in the IdP. Realm removal deletes its broker client, the unchanged tracked local
+secret export and the owned CPA broker Secret after dependency checks and confirmed
+realm deletion. Remove the organization connection that uses the Secret first.
 Deletion commands preview by default and require apply plus exact-target confirmation.
 
 ## Audit and further utilities

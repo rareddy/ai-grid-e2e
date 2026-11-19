@@ -155,10 +155,12 @@ def test_malformed_marker_containers_fail_closed_without_clobbering(location, re
 
 def test_unmanaged_policy_refuses_then_warns_only_when_allowed():
     assert require_owned(True, "model", allow_unmanaged=False) == []
-    with pytest.raises(AgError, match="Model has no utility ownership marker.*--allow-unmanaged"):
+    with pytest.raises(
+        AgError, match="Model was not created by this utility.*ownership marker.*--allow-unmanaged"
+    ):
         require_owned(False, "model", allow_unmanaged=False)
     assert require_owned(False, "model", allow_unmanaged=True) == [
         "Unmanaged model: this utility cannot establish its creator."
     ]
-    with pytest.raises(AgError, match="no utility creation receipt"):
+    with pytest.raises(AgError, match="no creation receipt found"):
         require_owned(False, "organization", allow_unmanaged=False, evidence="creation receipt")

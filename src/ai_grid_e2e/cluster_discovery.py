@@ -1,4 +1,4 @@
-"""Read-only cluster discovery shared by all identity families."""
+"""Cluster discovery shared by all identity families, plus the oc runner for owned writes."""
 
 import json
 import subprocess
@@ -26,17 +26,25 @@ def base_url(value: str) -> str:
     return value.rstrip("/")
 
 
-def oc(arguments: list[str], context: str | None = None, kubeconfig: str | None = None) -> str:
+def oc(
+    arguments: list[str],
+    context: str | None = None,
+    kubeconfig: str | None = None,
+    *,
+    stdin: str | None = None,
+) -> str:
+    """Run oc; ``stdin`` carries documents (and any secret bytes) outside argv and audit."""
     command = ["oc"]
     if context:
         command += ["--context", context]
     if kubeconfig:
         command += ["--kubeconfig", kubeconfig]
-    # Commands contain credential references only; never capture command output.
+    # Commands contain credential references only; never record stdin or command output.
     event("subprocess_start", argv=[*command, *arguments])
     try:
         result = subprocess.run(
             [*command, *arguments],
+            input=stdin,
             capture_output=True,
             text=True,
             timeout=40,
@@ -66,7 +74,7 @@ def oc(arguments: list[str], context: str | None = None, kubeconfig: str | None 
         )
         event("cluster_read_failure", category=category)
         raise TransportError(
-            f"Cluster read failed ({category}); check context login, resource names, and RBAC."
+            f"Cluster command failed ({category}); check context login, resource names, and RBAC."
         )
     return result.stdout.strip()
 

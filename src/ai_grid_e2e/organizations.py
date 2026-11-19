@@ -86,7 +86,8 @@ def plan_organization(
             inventory.owned(existing),
             "organization",
             allow_unmanaged=allow_unmanaged,
-            evidence="creation receipt",
+            evidence=f"creation receipt under {inventory.path.parent} for CPA {provider.base}",
+            target=f"{name} ({existing['id']})",
         )
         version = existing.get("metadata", {}).get("version")
         if type(version) is not int or version < 1:

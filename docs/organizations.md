@@ -30,29 +30,32 @@ uv run ag create organization acme-corp --context ai-grid-hub --domain acme.corp
 # Add --apply after reviewing the preview.
 ```
 
-To connect a company realm, run [realm creation](create-realm.md) to prepare its
-confidential broker client, native roles and claim mappers and save the client
-secret locally. For a manually maintained customer directory, prepare equivalent
-settings using the company-realm/client portions of the
-[Keycloak guide](../../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md).
-The broker client must allow the shared realm's broker callback for the new
-organization name. Provide its secret to CPA through an existing Kubernetes Secret
-where CPA is configured to read IdP secrets, with key `client-secret`. This is an
-external setup prerequisite; the utility neither reads nor writes that Secret.
-
-For the current development deployment:
+To connect a company realm, run [realm creation](create-realm.md). It prepares the
+confidential broker client, native roles and claim mappers, and writes the client
+secret to the CPA hub as the Kubernetes Secret CPA reads (key `client-secret`,
+default name `REALM-broker`, in `provider.idp-secret-namespace`, default
+`ai-grid-idp-secrets`). It also saves the organization IdP config file this command
+accepts. The realm result reports both; there is no separate upload step
+([CPA broker Secret](create-realm.md#cpa-broker-secret),
+[IdP config file](create-realm.md#organization-idp-config-file)).
 
 ```bash
-uv run ag create realm acme-corp --secret-file .secrets/acme-corp-broker.secret --apply
-oc --context=ai-grid-hub -n ai-grid-idp-secrets create secret generic acme-corp-broker \
-  --from-file=client-secret=.secrets/acme-corp-broker.secret
+uv run ag create realm acme-corp --apply
+uv run ag create organization acme-corp --context ai-grid-hub \
+  --idp-config-file .config/idp/acme-corp.json --domain acme.corp
 ```
 
-CPA selects the namespace with its backend `AI_GRID_IDP_SECRET_NAMESPACE` setting.
-The current development deployment uses `ai-grid-idp-secrets`; a Secret in the
-Keycloak namespace is not sufficient. Use the actual `saas-broker` client secret
-from the company realm. `--client-secret-name` references the Kubernetes Secret;
-it does not create it or obtain the client secret from Keycloak.
+The organization name must equal the realm name. Alternatively, derive the same IdP
+from the realm with `--realm`, `--keycloak-url` and `--client-secret-name`:
+
+For a manually maintained customer directory, prepare equivalent settings using the
+company-realm/client portions of the
+[Keycloak guide](../../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md),
+and create the Kubernetes Secret yourself in the namespace CPA's backend
+`AI_GRID_IDP_SECRET_NAMESPACE` selects; a Secret in the Keycloak namespace is not
+sufficient. The broker client must allow the shared realm's broker callback for the
+new organization name. The organization command doesn't create the Secret:
+`--client-secret-name` only references it.
 
 ```bash
 uv run ag create organization acme-corp --context ai-grid-hub \

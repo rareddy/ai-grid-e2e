@@ -4,12 +4,12 @@ import argparse
 import json
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.command_context import Invocation, command_context, invocation
 from ai_grid_e2e.configuration import section_settings
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.identity_providers import oidc_identity_provider, realm_issuer
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.organizations import (
     OrganizationOptions,
@@ -81,7 +81,7 @@ def oidc_provider(args: argparse.Namespace) -> tuple[Invocation, dict[str, Any] 
             if not base:
                 raise AgError("--realm needs --keycloak-url or keycloak.url in configuration.")
             args = args.with_options(keycloak_url=base)
-            issuer = base.rstrip("/") + "/realms/" + quote(args.realm, safe="")
+            issuer = realm_issuer(base, args.realm)
         if not issuer:
             raise AgError("Provide an OIDC --issuer or company --realm.")
         if not args.client_secret_name and args.interactive:
@@ -90,19 +90,9 @@ def oidc_provider(args: argparse.Namespace) -> tuple[Invocation, dict[str, Any] 
             )
         if not args.client_secret_name:
             raise AgError("Provide --client-secret-name; the broker client and Secret must exist.")
-        root = issuer.rstrip("/") + "/protocol/openid-connect"
-        value = {
-            "config": {
-                "clientId": args.broker_client_id,
-                "clientSecretSecretName": args.client_secret_name,
-                "issuer": issuer,
-                "authorizationUrl": root + "/auth",
-                "tokenUrl": root + "/token",
-                "userInfoUrl": root + "/userinfo",
-                "jwksUrl": root + "/certs",
-                "logoutUrl": root + "/logout",
-            }
-        }
+        value = oidc_identity_provider(
+            issuer, args.client_secret_name, client_id=args.broker_client_id
+        )
     else:
         return args, None
     return args, identity_provider(value, args.name)

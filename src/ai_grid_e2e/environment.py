@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -140,6 +141,7 @@ class Environment:
                 "certificate-authority": "ca_file",
                 "login-origin": "login_origin",
                 "usage-datasource": "usage_datasource",
+                "idp-secret-namespace": "idp_secret_namespace",
             }
             provider = {
                 provider_aliases.get(key, key): value
@@ -155,16 +157,26 @@ class Environment:
                 "login_origin",
                 "identities",
                 "usage_datasource",
+                "idp_secret_namespace",
             }:
                 raise ConfigError(
                     "Unsupported provider setting; use URL/context, token-env, login-origin, "
-                    "usage-datasource and identities references."
+                    "usage-datasource, idp-secret-namespace and identities references."
                 )
             if "usage_datasource" in provider and (
                 not isinstance(provider["usage_datasource"], str)
                 or not provider["usage_datasource"].strip()
             ):
                 raise ConfigError("provider.usage-datasource must name a Loki datasource.")
+            if "idp_secret_namespace" in provider and (
+                not isinstance(provider["idp_secret_namespace"], str)
+                or not re.fullmatch(
+                    r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?", provider["idp_secret_namespace"]
+                )
+            ):
+                raise ConfigError(
+                    "provider.idp-secret-namespace must be a Kubernetes namespace name."
+                )
             if "identities" in provider:
                 provider["identities"] = provider_identities(provider["identities"])
             if "login_origin" in provider and (

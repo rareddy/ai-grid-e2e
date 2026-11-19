@@ -41,6 +41,7 @@ contexts:
       # certificate-authority: provider-ca.pem
       # login-origin: https://oauth-openshift.apps.hub.example.com
       # usage-datasource: usage-logs-all   # default for ag get usage --datasource
+      # idp-secret-namespace: ai-grid-idp-secrets  # CPA broker Secrets from ag create realm
       # identities:
       #   cpa-admin:
       #     username: grid-admin
@@ -76,7 +77,10 @@ cluster credentials.
 
 Automation is the default. `-i`/`--interactive` opts into input collection; tenant
 login offers configured identity details as defaults. Mutation commands retain their
-own preview/apply and confirmation requirements.
+own preview/apply and confirmation requirements. When a planned change isn't applied,
+stderr says so: a preview names the flags that apply it (`--apply`, plus
+`--confirm-KIND TARGET` for deletions) or `--interactive`; `--dry-run` and a declined
+prompt report that nothing was changed. JSON stdout stays a single object.
 
 ## Clusters and provider discovery
 
@@ -181,7 +185,7 @@ Realm-administration credentials are selected in this order:
 2. `--client-id` with `AI_GRID_KEYCLOAK_CLIENT_SECRET`/`--client-secret-env`.
 3. `AI_GRID_KEYCLOAK_ADMIN_USER` and `AI_GRID_KEYCLOAK_ADMIN_PASSWORD` (overridable references).
 4. The hosting cluster's bootstrap Secret, default `keycloak-secrets`.
-5. A hidden password prompt for interactive direct-URL access.
+5. A masked password prompt (one `*` per character) for interactive direct-URL access.
 
 Service accounts/password grants default to auth realm `master` and need appropriate
 administrator permissions. Bootstrap credentials may become stale after password
@@ -202,11 +206,12 @@ admin Secret read. The actual account must have only the required read permissio
 
 ## TLS and private files
 
-Realm creation prepares the reference company broker client and saves its secret
-under AG_SECRETS_DIR/realms (default .secrets/realms), or --secret-file. It tracks
-the export under AG_STATE_DIR/realms (default .state/realms), or --state-dir.
-Realm removal uses that receipt to clean the unchanged owned file after confirmed
-remote deletion. See [realm setup](../create-realm.md) for Secret upload and cleanup.
+Realm creation prepares the reference company broker client and writes its secret
+only to the CPA broker Secret on the hub, in `provider.idp-secret-namespace`
+(default `ai-grid-idp-secrets`). It saves the non-secret organization IdP config at
+`idp/REALM.json` beside the environment file, or `--idp-file`. Realm removal cleans
+both, when owned and unchanged, after confirmed remote deletion. See
+[realm setup](../create-realm.md#cpa-broker-secret).
 
 Utility-owned HTTPX clients share verified TLS and disabled redirects. They ignore
 HTTP proxy environment variables (`trust_env=False`); select an explicit proxy below
@@ -258,7 +263,7 @@ store/Jenkins environment bindings for referenced variables. Local private locat
 
 | Location | Purpose |
 | --- | --- |
-| `.config/` | Ignored environment YAML and local CA files |
+| `.config/` | Ignored environment YAML, local CA files and organization IdP config files (`idp/`) |
 | `.logs/` | Sanitized command audit and replay references; see [audit](../audit.md) |
 | `.state/` | Ownership and browser-session metadata |
 | `.secrets/` | Private API-key files (mode 0600) |

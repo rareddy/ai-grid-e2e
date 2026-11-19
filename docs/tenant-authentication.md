@@ -34,7 +34,7 @@ them or edit the gateway, then choose a sign-in method: press Enter for `browser
 for automatic login.
 Accepting saved settings does not skip this choice. Password login can also edit
 the username, trusted Keycloak origin, company IdP alias and password-variable
-reference. Missing passwords use hidden terminal input and remain in memory only;
+reference. Missing passwords use masked terminal input (one `*` per character) and remain in memory only;
 manual browser login does not collect a password in the terminal. With no configured
 details, interactive mode collects them. Selecting `browser` opens manual federation,
 including Google/MFA when configured. The command detects the return to the portal and verifies `/whoami`;

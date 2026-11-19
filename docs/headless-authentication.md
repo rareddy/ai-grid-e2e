@@ -119,7 +119,7 @@ uv run --extra ui ag login --session acme-alice -i
 
 Interactive mode offers configuration defaults for the selected session. Accept them
 or edit the gateway, username, Keycloak origin, broker alias and password-variable
-reference. It collects missing details and uses hidden input when a password is not
+reference. It collects missing details and uses masked input (one `*` per character) when a password is not
 available from the chosen environment variable. The password is never saved to config,
 metadata, audit or replay commands. Choose `browser` for manual Google/MFA federation.
 A different identity still needs a different session alias once an alias is bound.

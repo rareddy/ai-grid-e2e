@@ -1,7 +1,6 @@
 """Realm-local inventory and native user grants using explicit Keycloak credentials."""
 
 import argparse
-import getpass
 import hashlib
 import json
 import sys
@@ -38,6 +37,7 @@ from ai_grid_e2e.keycloak.transport import Keycloak
 from ai_grid_e2e.keycloak.users import UserOptions, apply_user_patch, plan_user_patch
 from ai_grid_e2e.mutations import run_mutation
 from ai_grid_e2e.rendering import render, table
+from ai_grid_e2e.secret_prompt import read_secret
 
 DIRECTORY_ERROR_FLAGS = {
     "keycloak.url": "--url",
@@ -158,7 +158,7 @@ def credentials(args: argparse.Namespace) -> dict[str, Any]:
         if not args.interactive:
             raise
     username = prompt("Keycloak administrator username", "admin")
-    password = getpass.getpass("Keycloak administrator password (hidden): ")
+    password = read_secret("Keycloak administrator password: ")
     if not password:
         raise AgError("Administrator password is required.")
     return {"username": username, "password": password}

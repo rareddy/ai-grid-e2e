@@ -8,7 +8,7 @@ The API stores Secret references only, never secret values.
 
 from copy import deepcopy
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from ai_grid_e2e.errors import AgError
 
@@ -126,3 +126,29 @@ def identity_provider(value: dict[str, Any], title: str) -> dict[str, Any]:
     check_keys(value)
     validate(value)
     return normalize_write(value, title)
+
+
+def realm_issuer(keycloak_url: str, realm: str) -> str:
+    return keycloak_url.rstrip("/") + "/realms/" + quote(realm, safe="")
+
+
+def oidc_identity_provider(
+    issuer: str,
+    secret_name: str,
+    *,
+    client_id: str = "saas-broker",
+    title: str | None = None,
+) -> dict[str, Any]:
+    """A CPA IdP for a Keycloak-style OIDC issuer and its broker Secret name."""
+    root = issuer.rstrip("/") + "/protocol/openid-connect"
+    config = {
+        "clientId": client_id,
+        "clientSecretSecretName": secret_name,
+        "issuer": issuer,
+        "authorizationUrl": root + "/auth",
+        "tokenUrl": root + "/token",
+        "userInfoUrl": root + "/userinfo",
+        "jwksUrl": root + "/certs",
+        "logoutUrl": root + "/logout",
+    }
+    return {"title": title, "config": config} if title is not None else {"config": config}

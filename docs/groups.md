@@ -10,7 +10,10 @@ membership. Native group membership directly supplies the plain MaaS group claim
 alone does not assign users, organization roles, model access, or subscriptions.
 
 Create the [realm](create-realm.md) and its [organization connection](organizations.md)
-before provisioning AI Grid users and grants.
+before provisioning AI Grid users and grants. Realm creation already creates the
+groups `admins` and `users` unless `--group` or `--no-groups` says otherwise
+([default directory groups](create-realm.md#default-directory-groups)); use
+`ag create group` for any others.
 
 The group utility shares the realm/user commands' environment discovery, administrator
 authentication, TLS verification, JSON output, preview/apply flow, and private

@@ -124,10 +124,11 @@ created resource itself: a CPA annotation for models and subscriptions, a Keyclo
 attribute for users and groups. `require_owned` is the single `--allow-unmanaged`
 policy for removals. Realm inventories keep their own record because they also
 distinguish created from reused realms.
-Company realm setup also records its broker-secret export in a target-scoped local
-receipt. It saves exact bytes to a private file and cleans that unchanged file
-after confirmed realm deletion. Kubernetes Secret upload remains an external
-administrator setup step; organization operations use CPA's Secret reference.
+Company realm setup writes the client secret only to the CPA hub as the broker
+Secret (`broker_secrets`), with the hub context's own login; ownership annotations
+on the Secret identify its realm. It also saves the non-secret organization IdP
+config file. Removal deletes both with the realm when unchanged; organization
+operations use CPA's Secret reference.
 
 Receipts require their declared matching fields; incomplete inventories fail
 closed. API-key receipts require ID, name and subscription. Username is checked

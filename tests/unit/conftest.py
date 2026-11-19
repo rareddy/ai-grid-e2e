@@ -3,6 +3,7 @@
 import copy
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -10,10 +11,23 @@ import pytest
 
 from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.transport import Keycloak
-from tests.support.fakes import BASE, SHARED, Server, UserServer
+from tests.support.fakes import BASE, SHARED, FakeBrokerSecret, Server, UserServer
 from tests.support.legacy_realm import apply_legacy_realm as apply_realm
 
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/security-contract.json").read_text())
+
+
+@pytest.fixture(autouse=True)
+def hub_secrets(monkeypatch) -> dict:
+    """CLI realm commands write the CPA broker Secret to this in-memory hub."""
+    store: dict = {}
+
+    @contextmanager
+    def open_hub(environment, name, **kwargs):
+        yield FakeBrokerSecret(name, store, context="hub")
+
+    monkeypatch.setattr("ai_grid_e2e.realm_cli.open_broker_secret", open_hub)
+    return store
 
 
 @pytest.fixture

@@ -122,12 +122,13 @@ select an explicit host. The directory factory returns its client and persistenc
 warnings together; the warnings are part of its result.
 These interfaces do not expand the permitted Keycloak utility boundary.
 
-## Company realm and broker exports from Python
+## Company realm, broker Secret and IdP config from Python
 
 These reusable functions are the realm CLI's implementation:
 
 ```python
 from pathlib import Path
+from ai_grid_e2e.broker_secrets import open_broker_secret, secret_name
 from ai_grid_e2e.keycloak.company import (
     apply_company_realm,
     plan_company_realm,
@@ -138,21 +139,26 @@ from ai_grid_e2e.keycloak.realm import RealmOptions
 
 with open_directory(environment, DirectoryOverrides()) as (directory, warnings):
     options = RealmOptions("acme-corp")
-    output = Path(".secrets/acme-corp-broker.secret")
-    preview = plan_company_realm(directory, options, secret_file=output).summary()
-    created = apply_company_realm(directory, options, secret_file=output)
-    # After removing the separate CPA organization/IdP connection:
-    preview = plan_company_removal(directory, "acme-corp").summary()
-    removed = remove_company_realm(directory, "acme-corp")
+    idp_file = Path(".config/idp/acme-corp.json")
+    with open_broker_secret(environment, secret_name("acme-corp")) as hub:
+        targets = {"broker_secret": hub, "idp_file": idp_file}
+        preview = plan_company_realm(directory, options, **targets).summary()
+        created = apply_company_realm(directory, options, **targets)
+        # After removing the separate CPA organization/IdP connection:
+        preview = plan_company_removal(directory, "acme-corp", **targets).summary()
+        removed = remove_company_realm(directory, "acme-corp", **targets)
 ```
 
-Create/remove share a target-scoped private receipt lock. The client secret is
-saved locally, with a receipt for the exact file; it is never returned as a value.
-Removal rechecks dependencies and file identity before deleting the realm and
-cleans the local file only after confirmed remote absence. Changed or unrelated
-files are refused. No Kubernetes Secret upload/delete or CPA writes occur here.
-See [realm setup and recovery](create-realm.md). The bare `keycloak.realm`
-plan/apply helpers remain available without broker setup or local filesystem work.
+`open_broker_secret` connects to the CPA hub (provider context). Without
+`broker_secret`, the functions skip the CPA hub Secret.
+
+The client secret is never returned as a value or saved locally. With
+`broker_secret`, creation writes the CPA hub Secret and removal deletes it only if
+this realm created it and it is unchanged. With `idp_file`, creation saves the
+organization IdP config and removal deletes it if unchanged. Removal rechecks
+dependencies first and cleans up only after confirmed realm absence. No CPA API
+writes occur here. See [realm setup and recovery](create-realm.md). The bare
+`keycloak.realm` plan/apply helpers remain available without broker setup.
 
 ## Directory inventory and user patches from Python
 

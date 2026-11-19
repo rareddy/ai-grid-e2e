@@ -138,7 +138,7 @@ def plan_realm_only_removal(
             owned is not None,
             "realm",
             allow_unmanaged=allow_unmanaged,
-            evidence="ownership inventory",
+            evidence="utility ownership inventory",
         )
     )
     if owned and not owned["created_realm"] and not allow_unmanaged:

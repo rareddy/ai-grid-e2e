@@ -29,8 +29,10 @@ preflight was a utility coupling, not proof of a product login failure. See the
 
 ## Create a user
 
-Create the [realm](create-realm.md), then its groups and users. Onboard the
-[organization](organizations.md) separately before Grid login:
+Create the [realm](create-realm.md), then its users. Realm creation creates the groups
+`admins` and `users` by default, and the interactive group choice lists them; add
+other groups with `ag create group`. Onboard the [organization](organizations.md)
+separately before Grid login:
 
 ```bash
 uv run ag create group ai-grid-users --realm acme-corp --cluster ai-grid-hub --apply
@@ -45,7 +47,7 @@ fails with `Keycloak realm 'acme.corp' was not found.` and names similar realms.
 The picker reads available company groups dynamically, displays a plain list, and asks
 yes/no for each. It has no numbered options, pages or built-in group names. Use repeatable
 `--group NAME` flags to select groups without prompts. Inputs supplied as flags are not
-prompted again. A new password is collected twice with hidden input during apply.
+prompted again. A new password is collected twice with masked input (one `*` per character) during apply.
 
 ```bash
 # Preview Bob’s account.

@@ -29,7 +29,7 @@ Settled with the project owner on 2026-11-10:
 | In-cluster faults | **In scope** as a separate destructive group when they can be scripted with `oc` against test-owned resources: scale a model to zero, delete a grid operator/gateway pod, drain. Run serially, last. |
 | Topology | Today: one hub, one ingress spoke, **one** inference spoke. A **second inference spoke is coming**; multi-spoke cases are planned as first-class and are blocked only until it exists. |
 | Models | Deployed **once per run** by a setup step and shared read-only. Use `SmolLM2-135M-Instruct` with `cpu=2`, `memory=4Gi`, deployed under two different names so it counts as two models (M1, M2). Response content is not judged. |
-| Organizations | Each suite onboards its **own** `qe-` organizations. Test fixtures may create and delete the broker client Secret on the hub (`ai-grid-idp-secrets`). The org-building code must be a reusable helper shared by every suite. |
+| Organizations | Each suite onboards its **own** `qe-` organizations. Realm creation writes the broker client Secret on the hub (`ai-grid-idp-secrets`) and realm removal deletes it. The org-building code must be a reusable helper shared by every suite. |
 | Parallelism | Non-destructive suites must be safe to run in parallel because each owns its organizations. Destructive suites run alone. |
 | Tenant users | Users come from the suite: each suite's setup creates its personas on the realm it created. They are not pre-declared in `.config/ai-grid.yaml`. |
 | Provider users | U-CPA and U-UNKNOWN are defined by the person running the tests in `provider.identities` in `.config/ai-grid.yaml` (added 2026-11-10; see [provider identities](../docs/cli/configuration.md#provider-identities)). |
@@ -95,8 +95,8 @@ The helper calls the existing `ai_grid_e2e` functions; it does not reimplement t
 
 For each organization the kit:
 
-1. Creates a company realm (`ag create realm` function) and keeps the broker secret in a private file.
-2. Creates the broker Secret on the hub in `ai-grid-idp-secrets` (`oc` with the hub context), recorded in the ownership inventory.
+1. Creates a company realm (`ag create realm` function, with `open_broker_secret`), which also writes the owned broker Secret `REALM-broker` on the hub in `ai-grid-idp-secrets` and the organization IdP config used in step 3.
+2. (Folded into step 1: there is no separate Secret step.)
 3. Onboards the CPA organization (`ag create organization` function).
 4. Creates the suite's personas (groups, users, tenant-admin role) **on the realm it just created**, as part of the suite's own setup. Passwords are generated per run and held only in process environment variables (never written to reports or to `.config/`). The kit registers each user as an in-memory tenant identity (username, `password-env`, `login-idp`) so the existing login/session helpers can sign in as them.
 5. Creates subscriptions against the run's M1/M2 with the requested limits (`ag create subscription` function), then **waits** until the subscription is delivered and usable (bounded polling; see Q6).
@@ -406,3 +406,17 @@ Dated observations, not assertions; G0 rechecks them.
   Use distinct `qe-<run>` model names to avoid it.
 - Inference worker capacity was the cause of several Pending model pods (2026-11-06/07).
 - Provider usage forwarding depended on a workaround (2026-11-07); a redeploy may undo it.
+
+## 9. Smart-routing research to revisit
+
+Owner-requested references, captured 2026-11-19 for deeper understanding and future E2E planning:
+
+- [Smart-routing design — hexfusion/designs](https://github.com/hexfusion/designs/blob/main/ai-grid/smart-routing/README.md).
+- [Companion slide deck — requested starting slide](https://docs.google.com/presentation/d/11247xwZbFANVuRw21nwUI5tKkxRgHeFUtXJVKu_ZIl8/edit?slide=id.h1bcdb9fe72410f2_3_0#slide=id.h1bcdb9fe72410f2_3_0).
+
+Read both sources before extending routing coverage. Record the reviewed design commit,
+distinguish proposals from deployed behavior, and identify routing decisions and the
+evidence needed to verify serving-spoke selection, eligibility and failover. Reconcile
+findings with the consolidated test plan and P0-to-Jira mapping; preserve existing case
+IDs, scope exclusions and open acceptance questions. These links have been captured for
+future study; their contents have not yet been reviewed and add no acceptance assertions.

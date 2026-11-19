@@ -1,7 +1,6 @@
 """Company-directory command arguments and execution."""
 
 import argparse
-import getpass
 import os
 import sys
 from contextlib import ExitStack
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event
+from ai_grid_e2e.broker_secrets import BrokerSecret, open_broker_secret, secret_name
 from ai_grid_e2e.cli_support import ask as ask
 from ai_grid_e2e.cli_support import prompt as prompt
 from ai_grid_e2e.cli_support import show as show
@@ -19,9 +19,11 @@ from ai_grid_e2e.directory_cli import credentials as credentials
 from ai_grid_e2e.directory_cli import directory_overrides as directory_overrides
 from ai_grid_e2e.directory_cli import keycloak_connection as keycloak_connection
 from ai_grid_e2e.directory_cli import resolve_target as resolve_target
+from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.group_picker import select_groups
 from ai_grid_e2e.keycloak.company import (
+    DEFAULT_GROUPS,
     CompanyPlan,
     apply_company_realm,
     plan_company_realm,
@@ -50,7 +52,7 @@ from ai_grid_e2e.keycloak.users import (
 )
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.organization_cli import organization_arguments
-from ai_grid_e2e.private_files import state_root
+from ai_grid_e2e.secret_prompt import read_secret
 
 
 def replay_arguments(
@@ -96,10 +98,13 @@ def replay_arguments(
         return result
     if args.verb == "remove" and args.allow_unmanaged:
         result += ["--allow-unmanaged"]
-    if args.state_dir:
-        result += ["--state-dir", str(args.state_dir)]
-    if args.verb == "create" and args.secret_file:
-        result += ["--secret-file", str(args.secret_file)]
+    if args.verb == "create":
+        groups = realm_groups(args)
+        result += [arg for name in groups for arg in ("--group", name)] or ["--no-groups"]
+    if args.secret_name:
+        result += ["--secret-name", args.secret_name]
+    if args.idp_file:
+        result += ["--idp-file", str(args.idp_file)]
     return result
 
 
@@ -215,14 +220,29 @@ def realm_arguments(
     else:
         if not reading and not patching:
             realm.add_argument(
-                "--state-dir", type=Path, help="Private local realm broker-export receipt directory"
+                "--secret-name",
+                help="CPA broker Secret on the hub; default REALM-broker"
+                + ("" if creating else " (removed only if this realm created it)"),
             )
             if creating:
                 realm.add_argument(
-                    "--secret-file",
-                    type=Path,
-                    help="Private output for the broker client secret; never overwritten",
+                    "--group",
+                    action="append",
+                    metavar="NAME",
+                    help="Directory group to create; repeat. Replaces the default admins and users",
                 )
+                realm.add_argument(
+                    "--no-groups",
+                    action="store_true",
+                    help="Create no directory groups",
+                )
+            realm.add_argument(
+                "--idp-file",
+                type=Path,
+                help="Organization IdP config for ag create organization --idp-config-file; "
+                "default idp/REALM.json beside the environment file"
+                + ("" if creating else " (removed only if unchanged)"),
+            )
         if not creating and not reading and not patching:
             realm.add_argument(
                 "--confirm-realm",
@@ -421,16 +441,38 @@ def user_password(args: argparse.Namespace) -> str:
         return value
     if not args.interactive or not sys.stdin.isatty():
         raise AgError(f"Set {args.password_env} for the new user's initial password.")
-    value = getpass.getpass("New user password (hidden): ")
-    if not value or value != getpass.getpass("Repeat new user password (hidden): "):
+    value = read_secret("New user password: ")
+    if not value or value != read_secret("Repeat new user password: "):
         raise AgError("New user passwords must be nonempty and match.")
     return value
 
 
+def realm_groups(args: argparse.Namespace) -> tuple[str, ...]:
+    """``--group`` names, none with ``--no-groups``, else the default admins and users."""
+    args = invocation(args)
+    if args.no_groups and args.group:
+        raise AgError("Use --group or --no-groups, not both.")
+    if args.no_groups:
+        return ()
+    return tuple(dict.fromkeys(args.group)) if args.group else DEFAULT_GROUPS
+
+
+def default_idp_file(environment: Environment | None, realm: str) -> Path:
+    """``idp/REALM.json`` beside the environment file (default ``.config``)."""
+    root = environment.source.parent if environment and environment.source else Path(".config")
+    return root / "idp" / (realm + ".json")
+
+
 def execute_realm(args: argparse.Namespace, options: RealmOptions) -> None:
     args = invocation(args)
-    with keycloak_connection(args) as (kc, warnings):
-        execute_options(kc, args, options, warnings)
+    name = secret_name(options.name, args.secret_name)
+    environment = args.state.environment
+    idp_file = args.idp_file or default_idp_file(environment, options.name)
+    args = args.with_options(secret_name=name, idp_file=idp_file.expanduser().absolute())
+    with ExitStack() as stack:
+        kc, warnings = stack.enter_context(keycloak_connection(args))
+        hub = stack.enter_context(open_broker_secret(args.state.environment, name))
+        execute_options(kc, args, options, warnings, broker_secret=hub)
 
 
 def execute_options(
@@ -438,6 +480,8 @@ def execute_options(
     args: argparse.Namespace,
     options: RealmOptions | UserOptions | GroupOptions,
     warnings: list[str],
+    *,
+    broker_secret: BrokerSecret | None = None,
 ) -> None:
     args = invocation(args)
     removing = args.verb == "remove"
@@ -459,18 +503,18 @@ def execute_options(
                 options.name,
                 options.shared_realm,
                 allow_unmanaged=args.allow_unmanaged,
-                state_dir=args.state_dir,
+                broker_secret=broker_secret,
+                idp_file=args.idp_file,
             )
             if removing
             else plan_company_realm(
-                kc, options, secret_file=args.secret_file, state_dir=args.state_dir
+                kc,
+                options,
+                broker_secret=broker_secret,
+                idp_file=args.idp_file,
+                groups=realm_groups(args),
             )
         )
-        args = args.with_options(
-            state_dir=(args.state_dir or state_root() / "realms").expanduser().absolute()
-        )
-        if not removing:
-            args = args.with_options(secret_file=plan.secret_file)
     directory = args.state.directory_target
     extra = {
         "warnings": warnings + plan.summary().get("warnings", []),
@@ -503,11 +547,16 @@ def execute_options(
                     options.name,
                     options.shared_realm,
                     allow_unmanaged=args.allow_unmanaged,
-                    state_dir=args.state_dir,
+                    broker_secret=broker_secret,
+                    idp_file=args.idp_file,
                 )
                 if removing
                 else apply_company_realm(
-                    kc, options, secret_file=args.secret_file, state_dir=args.state_dir
+                    kc,
+                    options,
+                    broker_secret=broker_secret,
+                    idp_file=args.idp_file,
+                    groups=realm_groups(args),
                 )
             )
         return {**result, **extra}

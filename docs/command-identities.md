@@ -48,7 +48,7 @@ The approved direct Keycloak exceptions are:
 
 | Operation | Keycloak scope |
 | --- | --- |
-| Realm create/remove and get/list | Company directory lifecycle and inventory; creation prepares its broker client/roles/mappers and private local secret export; removal cleans that owned export |
+| Realm create/remove and get/list | Company directory lifecycle and inventory; creation prepares its broker client/roles/mappers and reads its client secret for the CPA broker Secret |
 | User create/remove and get/list | Users in the selected company realm |
 | Group create/remove and get/list | Group definitions in the selected company realm |
 | User patch | Enabled state, direct group membership and broker-role assignments |
@@ -73,6 +73,13 @@ Endpoint discovery and authentication also use read-only OpenShift calls for
 Routes/HTTPRoutes and context credentials. These support connection setup; they must
 not become an alternate implementation of a provider/tenant resource operation.
 
+One approved cluster write accompanies realm lifecycle: the **CPA broker Secret**.
+CPA reads an IdP client secret only from a Kubernetes Secret and has no API to
+store one, so `ag create realm` writes it on the CPA hub with the hub context's own
+login (cloud provider admin), and `ag remove realm` deletes it when this realm
+created it and it is unchanged. The write covers only that Secret in the configured
+IdP-secret namespace; see [CPA broker Secret](create-realm.md#cpa-broker-secret).
+
 The exception list records the approved scope. Organization and subscription
 writes remain CPA operations; user/group exceptions do not authorize direct
 Keycloak organization onboarding or unrelated resource operations.
@@ -85,8 +92,8 @@ that access distinction; implementation status follows it.
 
 | Command | Identity | Scope |
 | --- | --- | --- |
-| `ag create/remove realm` | Cloud provider admin; Keycloak administrator credential | Company directory and broker-client setup/local export; deletion refuses organization/IdP dependencies and cleans only the tracked local file |
-| `ag create/remove organization` | Cloud provider admin; provider credential | CPA `Tenants` lifecycle; broker Secret upload is external; preserves company realms |
+| `ag create/remove realm` | Cloud provider admin; Keycloak administrator credential plus the hub context's login for the CPA broker Secret | Company directory and broker-client setup, CPA broker Secret and organization IdP config file; deletion refuses organization/IdP dependencies and cleans only the owned Secret and unchanged file |
+| `ag create/remove organization` | Cloud provider admin; provider credential | CPA `Tenants` lifecycle; references the broker Secret written by `ag create realm`; preserves company realms |
 | `ag list organizations`, `ag get organization NAME_OR_ID` | Cloud provider admin; provider credential | Platform organizations through the provider `Tenants` API |
 | `ag create/remove group` | Cloud provider admin; Keycloak administrator credential | Group definitions in the selected company realm |
 | `ag create/remove user` | Cloud provider admin; Keycloak administrator credential | Company users, selected groups and organization role |

@@ -1,33 +1,48 @@
 """CPA-GIT-13/RHAI-19925 (P0/Partial): reference-IdP setup safety, not live acceptance."""
 
+import base64
 import json
-import os
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import Mock
 
 import httpx
 import pytest
 
+from ai_grid_e2e.broker_secrets import SecretOwner, secret_name
 from ai_grid_e2e.cli import main
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.company import (
     apply_company_realm,
-    broker_receipts,
     plan_company_realm,
     plan_company_removal,
     remove_company_realm,
 )
 from ai_grid_e2e.keycloak.realm import RealmOptions, apply_realm
 from ai_grid_e2e.keycloak.transport import Keycloak
-from tests.support.fakes import BASE, COMPANY, SHARED, Server
+from tests.support.fakes import BASE, COMPANY, SHARED, FakeBrokerSecret, UserServer
 
 SECRET = "private-broker-credential-123"
 OPTIONS = RealmOptions("qe-example")
 CLIENT = COMPANY + "/clients/broker-id"
+ISSUER = BASE + "/realms/qe-example"
+OIDC = ISSUER + "/protocol/openid-connect"
+IDP = {
+    "title": "qe-example",
+    "config": {
+        "clientId": "saas-broker",
+        "clientSecretSecretName": "qe-example-broker",
+        "issuer": ISSUER,
+        "authorizationUrl": OIDC + "/auth",
+        "tokenUrl": OIDC + "/token",
+        "userInfoUrl": OIDC + "/userinfo",
+        "jwksUrl": OIDC + "/certs",
+        "logoutUrl": OIDC + "/logout",
+    },
+}
+SECRET_KEY = ("ai-grid-idp-secrets", "qe-example-broker")
 
 
-class CompanyServer(Server):
+class CompanyServer(UserServer):
     def handle(self, request):
         response = super().handle(request)
         path = request.url.path.removeprefix("/auth")
@@ -54,33 +69,57 @@ def company(tmp_path, monkeypatch):
         yield server, Keycloak(http, token="secret-admin-token")
 
 
-def test_preview_has_no_server_or_secret_file_writes(company):
+def hub(store, name="qe-example-broker"):
+    return FakeBrokerSecret(name, store, context="hub")
+
+
+def targets(store):
+    return {"broker_secret": hub(store), "idp_file": Path("idp/qe-example.json")}
+
+
+def stored_secret(store) -> bytes:
+    return base64.b64decode(store[SECRET_KEY]["data"]["client-secret"])
+
+
+def test_preview_has_no_server_secret_or_file_writes(company):
     server, kc = company
-    plan = plan_company_realm(kc, OPTIONS)
+    store: dict = {}
+    plan = plan_company_realm(kc, OPTIONS, **targets(store))
     assert "Create company saas-broker client" in plan.actions
-    assert "Save private broker client secret" in plan.actions
+    assert (
+        "Create CPA broker Secret ai-grid-idp-secrets/qe-example-broker (key client-secret)"
+        in plan.actions
+    )
+    assert f"Write organization IdP config {Path('idp/qe-example.json').absolute()}" in plan.actions
     assert plan.summary()["broker_redirect_uri"] == BASE + "/realms/saas/broker/qe-example/endpoint"
-    assert not server.writes
-    assert not Path(".secrets").exists() and not Path(".state").exists()
+    assert not server.writes and not store
+    assert not Path("idp").exists() and not Path(".secrets").exists()
 
 
-def test_create_exports_exact_private_bytes_and_preserves_shared_realm(company):
+def test_create_writes_secret_and_idp_config_and_preserves_shared_realm(company):
     server, kc = company
+    store: dict = {}
     shared_before = json.dumps(
         {k: v for k, v in server.data.items() if k.startswith(SHARED)}, sort_keys=True
     )
-    result = apply_company_realm(kc, OPTIONS)
-    output = Path(result["secret_file"])
-    assert output.read_bytes() == SECRET.encode()  # No trailing newline in a client secret.
-    assert output.stat().st_mode & 0o777 == 0o600
-    assert output.parent.stat().st_mode & 0o777 == 0o700
-    for directory in (".secrets", ".secrets/realms", ".state", ".state/realms"):
-        assert Path(directory).stat().st_mode & 0o777 == 0o700
-    receipts = broker_receipts(kc, OPTIONS.name)
-    assert receipts.path.stat().st_mode & 0o777 == 0o600
-    assert SECRET not in receipts.path.read_text() + json.dumps(result) + repr(
-        plan_company_realm(kc, OPTIONS)
-    )
+    result = apply_company_realm(kc, OPTIONS, **targets(store))
+    assert result["broker_secret"] == {
+        "name": "qe-example-broker",
+        "namespace": "ai-grid-idp-secrets",
+        "context": "hub",
+        "key": "client-secret",
+    }
+    assert stored_secret(store) == SECRET.encode()
+    assert store[SECRET_KEY]["metadata"]["annotations"] == {
+        "ai-grid-e2e/keycloak-url": BASE,
+        "ai-grid-e2e/realm": "qe-example",
+        "ai-grid-e2e/realm-id": "realm-id",
+    }
+    idp_file = Path(result["idp_config_file"])
+    assert json.loads(idp_file.read_text()) == IDP
+    assert idp_file.stat().st_mode & 0o777 == 0o600
+    assert SECRET not in idp_file.read_text() + json.dumps(result)
+    assert not Path(".secrets").exists()
     assert {r["name"] for r in server.data[CLIENT + "/roles"]} == {"users", "admins"}
     mappers = server.data[CLIENT + "/protocol-mappers/models"]
     assert {m["protocolMapper"] for m in mappers} == {
@@ -95,28 +134,41 @@ def test_create_exports_exact_private_bytes_and_preserves_shared_realm(company):
     assert all(
         path == "/admin/realms" or path.startswith(COMPANY + "/") for _, path, _ in server.writes
     )
-    writes, inode = list(server.writes), output.stat().st_ino
-    assert apply_company_realm(kc, OPTIONS)["actions"] == []
-    assert server.writes == writes and output.stat().st_ino == inode
+    writes, inode = list(server.writes), idp_file.stat().st_ino
+    assert plan_company_realm(kc, OPTIONS, **targets(store)).actions == []
+    assert apply_company_realm(kc, OPTIONS, **targets(store))["completed_actions"] == []
+    assert server.writes == writes and idp_file.stat().st_ino == inode and len(store) == 1
+
+
+def test_idp_config_file_is_what_organization_creation_accepts(company):
+    from ai_grid_e2e.identity_providers import identity_provider
+
+    _, kc = company
+    result = apply_company_realm(kc, OPTIONS, **targets({}))
+    document = json.loads(Path(result["idp_config_file"]).read_text())
+    assert identity_provider(document, "qe-example")["config"]["clientSecretSecretName"] == (
+        "qe-example-broker"
+    )
 
 
 def test_existing_directory_can_be_prepared_without_adopting_realm(company):
     server, kc = company
+    store: dict = {}
     server.data[COMPANY] = {"realm": "qe-example", "enabled": True}
     server.data[COMPANY + "/clients"] = []
-    result = apply_company_realm(kc, OPTIONS)
+    apply_company_realm(kc, OPTIONS, **targets(store))
     assert "attributes" not in server.data[COMPANY]
     with pytest.raises(AgError, match="ownership"):
-        remove_company_realm(kc, OPTIONS.name)
-    assert Path(result["secret_file"]).exists()
-    remove_company_realm(kc, OPTIONS.name, allow_unmanaged=True)
-    assert not Path(result["secret_file"]).exists()
+        remove_company_realm(kc, OPTIONS.name, **targets(store))
+    assert store and Path("idp/qe-example.json").exists()
+    remove_company_realm(kc, OPTIONS.name, allow_unmanaged=True, **targets(store))
+    assert not store and not Path("idp/qe-example.json").exists()
 
 
 @pytest.mark.parametrize("prefix", [None, "", "unexpected-prefix"])
 def test_roles_mapper_empty_prefix_roundtrip_preserves_real_conflict_checks(company, prefix):
     server, kc = company
-    result = apply_company_realm(kc, OPTIONS)
+    apply_company_realm(kc, OPTIONS)
     mapper = next(
         m
         for m in server.data[CLIENT + "/protocol-mappers/models"]
@@ -129,7 +181,7 @@ def test_roles_mapper_empty_prefix_roundtrip_preserves_real_conflict_checks(comp
         with pytest.raises(AgError, match="Conflicting mapper"):
             apply_company_realm(kc, OPTIONS)
     else:
-        assert apply_company_realm(kc, OPTIONS)["secret_file"] == result["secret_file"]
+        assert apply_company_realm(kc, OPTIONS)["status"] == "configured"
     assert not server.writes
 
 
@@ -151,138 +203,103 @@ def test_incompatible_existing_broker_is_never_overwritten(company, conflict):
     assert not server.writes
 
 
-def test_unowned_file_and_public_directory_fail_before_remote_creation(company, tmp_path):
+def test_other_idp_config_file_fails_before_remote_creation(company):
     server, kc = company
-    output = tmp_path / "existing.secret"
-    output.write_text("unrelated")
-    with pytest.raises(AgError, match="already exists"):
-        apply_company_realm(kc, OPTIONS, secret_file=output)
-    directory = tmp_path / "public"
-    directory.mkdir(mode=0o755)
-    with pytest.raises(AgError, match="0700"):
-        apply_company_realm(kc, OPTIONS, secret_file=directory / "broker.secret")
-    assert not server.writes and output.read_text() == "unrelated"
+    output = Path("idp/qe-example.json")
+    output.parent.mkdir(mode=0o700)
+    output.write_text(json.dumps({"config": {"issuer": "https://elsewhere.test"}}))
+    output.chmod(0o600)
+    with pytest.raises(AgError, match="exists with other content"):
+        apply_company_realm(kc, OPTIONS, **targets({}))
+    assert not server.writes
+    assert json.loads(output.read_text()) == {"config": {"issuer": "https://elsewhere.test"}}
 
 
-def test_remove_deletes_only_owned_file_after_remote_absence_and_is_repeatable(company):
+def test_unowned_or_changed_broker_secret_is_never_overwritten(company):
     server, kc = company
-    result = apply_company_realm(kc, OPTIONS)
-    output = Path(result["secret_file"])
-    unrelated = output.parent / "unrelated"
-    unrelated.write_text("keep")
+    store: dict = {}
+    hub(store).create(b"other", SecretOwner(BASE, "other-realm", "other-id"))
+    with pytest.raises(AgError, match="not created for this realm"):
+        plan_company_realm(kc, OPTIONS, broker_secret=hub(store))
+    assert not server.writes
+    store.clear()
+    hub(store).create(b"stale-value", SecretOwner(BASE, "qe-example", "realm-id"))
+    with pytest.raises(AgError, match="differs from the realm's broker client secret"):
+        apply_company_realm(kc, OPTIONS, broker_secret=hub(store))
+    assert stored_secret(store) == b"stale-value"
+
+
+def test_rotated_keycloak_secret_does_not_overwrite_the_hub_secret(company):
+    server, kc = company
+    store: dict = {}
+    apply_company_realm(kc, OPTIONS, broker_secret=hub(store))
+    server.data[CLIENT + "/client-secret"]["value"] = "rotated-value"
+    server.writes.clear()
+    with pytest.raises(AgError, match="differs"):
+        apply_company_realm(kc, OPTIONS, broker_secret=hub(store))
+    assert stored_secret(store) == SECRET.encode() and not server.writes
+
+
+def test_remove_deletes_owned_secret_and_idp_file_only_after_realm_deletion(company):
+    server, kc = company
+    store: dict = {}
+    apply_company_realm(kc, OPTIONS, **targets(store))
     server.fail_path = COMPANY
     with pytest.raises(AgError):
-        remove_company_realm(kc, OPTIONS.name)
-    assert output.exists() and broker_receipts(kc, OPTIONS.name).records
+        remove_company_realm(kc, OPTIONS.name, **targets(store))
+    assert store and Path("idp/qe-example.json").exists()
     server.fail_path = None
-    plan = plan_company_removal(kc, OPTIONS.name)
-    assert "Remove owned local broker-secret export and receipt" in plan.actions
-    remove_company_realm(kc, OPTIONS.name)
-    assert COMPANY not in server.data and not output.exists()
-    assert not broker_receipts(kc, OPTIONS.name).records
-    assert unrelated.read_text() == "keep"
-    assert remove_company_realm(kc, OPTIONS.name)["completed_actions"] == []
+    plan = plan_company_removal(kc, OPTIONS.name, **targets(store))
+    assert "Remove owned CPA broker Secret ai-grid-idp-secrets/qe-example-broker" in plan.actions
+    assert f"Remove organization IdP config {Path('idp/qe-example.json').absolute()}" in (
+        plan.actions
+    )
+    remove_company_realm(kc, OPTIONS.name, **targets(store))
+    assert COMPANY not in server.data and not store
+    assert not Path("idp/qe-example.json").exists()
+    assert remove_company_realm(kc, OPTIONS.name, **targets(store))["completed_actions"] == []
 
 
-@pytest.mark.parametrize("change", ["contents", "symlink", "replacement", "permissions"])
-def test_changed_exports_refuse_cleanup_before_realm_deletion(company, change):
+def test_remove_retains_foreign_secret_and_changed_idp_file(company):
     server, kc = company
-    output = Path(apply_company_realm(kc, OPTIONS)["secret_file"])
-    if change == "contents":
-        output.write_bytes(b"different")
-    elif change == "permissions":
-        output.chmod(0o644)
-    else:
-        replacement = output.with_name("replacement")
-        replacement.write_bytes(output.read_bytes())
-        replacement.chmod(0o600)
-        if change == "symlink":
-            output.unlink()
-            output.symlink_to(replacement)
-        else:
-            replacement.replace(output)
-    server.writes.clear()
-    with pytest.raises(AgError):
-        remove_company_realm(kc, OPTIONS.name, allow_unmanaged=True)
-    assert not server.writes and output.exists()
+    store: dict = {}
+    apply_company_realm(kc, OPTIONS, idp_file=Path("idp/qe-example.json"))
+    hub(store).create(b"x", SecretOwner(BASE, "other-realm", "other-id"))
+    output = Path("idp/qe-example.json")
+    output.write_text(json.dumps({**IDP, "title": "edited"}))
+    plan = plan_company_removal(kc, OPTIONS.name, **targets(store))
+    assert not any("Secret" in a or "IdP config" in a for a in plan.actions)
+    retained = plan.summary()["retained"]
+    assert "Secret ai-grid-idp-secrets/qe-example-broker: not created for this realm" in retained
+    assert f"{output.absolute()}: changed since creation" in retained
+    remove_company_realm(kc, OPTIONS.name, **targets(store))
+    assert len(store) == 1 and output.exists()
 
 
-def test_dependencies_and_protections_preserve_export(company):
+def test_dependencies_and_protections_preserve_secret_and_idp_file(company):
     server, kc = company
-    output = Path(apply_company_realm(kc, OPTIONS)["secret_file"])
+    store: dict = {}
+    apply_company_realm(kc, OPTIONS, **targets(store))
     server.data[SHARED + "/identity-provider/instances"].append(
         {"alias": "company", "config": {"issuer": BASE + "/realms/qe-example"}}
     )
     server.writes.clear()
     with pytest.raises(AgError, match="IdP still uses"):
-        remove_company_realm(kc, OPTIONS.name, allow_unmanaged=True)
+        remove_company_realm(kc, OPTIONS.name, allow_unmanaged=True, **targets(store))
     with pytest.raises(AgError, match="protected"):
         remove_company_realm(kc, "saas", allow_unmanaged=True)
-    assert not server.writes and output.exists()
+    assert not server.writes and store and Path("idp/qe-example.json").exists()
 
 
-@pytest.mark.parametrize("missing", ["realm", "file"])
-def test_cleanup_recovers_when_realm_or_export_was_already_removed(company, missing):
-    server, kc = company
-    output = Path(apply_company_realm(kc, OPTIONS)["secret_file"])
-    if missing == "realm":
-        kc.api(COMPANY, "DELETE")
-    else:
-        output.unlink()
-    remove_company_realm(kc, OPTIONS.name)
-    assert not output.exists() and not broker_receipts(kc, OPTIONS.name).records
+def test_default_secret_name_follows_realm_and_cpa_name_rule():
+    assert secret_name("acme-corp") == "acme-corp-broker"
+    assert secret_name("acme-corp", "custom.broker") == "custom.broker"
+    with pytest.raises(AgError, match="--secret-name"):
+        secret_name("Acme_Corp")
 
 
-def test_empty_reservation_and_fsync_failure_can_recover_without_rotating_secret(
-    company, monkeypatch
-):
-    server, kc = company
-    output = Path(apply_company_realm(kc, OPTIONS)["secret_file"])
-    output.write_bytes(b"")
-    server.writes.clear()
-    original = os.fsync
-
-    def fail_secret_sync(fd):
-        if Path(f"/proc/self/fd/{fd}").resolve() == output:
-            raise OSError("disk error")
-        original(fd)
-
-    with monkeypatch.context() as patch:
-        patch.setattr("os.fsync", fail_secret_sync)
-        with pytest.raises(AgError, match="Cannot save broker secret"):
-            apply_company_realm(kc, OPTIONS)
-    assert output.read_bytes() == SECRET.encode()
-    assert apply_company_realm(kc, OPTIONS)["status"] == "configured"
-    assert not server.writes
-
-
-def test_receipt_failure_does_not_write_secret_or_strand_unowned_output(company, monkeypatch):
-    server, kc = company
-    plan = plan_company_realm(kc, OPTIONS)
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            "ai_grid_e2e.ownership.write_private", Mock(side_effect=AgError("save failed"))
-        )
-        with pytest.raises(AgError, match="save failed"):
-            apply_company_realm(kc, OPTIONS)
-    assert not plan.secret_file.exists()
-    writes = list(server.writes)
-    apply_company_realm(kc, OPTIONS)
-    assert server.writes == writes
-
-
-def test_rotated_remote_secret_does_not_overwrite_export(company):
-    server, kc = company
-    output = Path(apply_company_realm(kc, OPTIONS)["secret_file"])
-    server.data[CLIENT + "/client-secret"]["value"] = "rotated-value"
-    server.writes.clear()
-    with pytest.raises(AgError, match="differs from Keycloak"):
-        apply_company_realm(kc, OPTIONS)
-    assert output.read_bytes() == SECRET.encode() and not server.writes
-
-
-def test_cli_uses_same_library_and_requires_confirmation_for_file_cleanup(
-    company, monkeypatch, capsys
+def test_cli_reports_secret_and_idp_file_and_requires_confirmation_for_removal(
+    company, monkeypatch, capsys, hub_secrets
 ):
     server, kc = company
 
@@ -291,34 +308,29 @@ def test_cli_uses_same_library_and_requires_confirmation_for_file_cleanup(
         yield kc, []
 
     monkeypatch.setattr("ai_grid_e2e.realm_cli.keycloak_connection", connection)
-    common = ["--url", BASE, "-o", "json"]
+    assert main(["create", "realm", OPTIONS.name, "--url", BASE, "--apply"]) == 0
+    output = capsys.readouterr().out
     assert (
-        main(
-            [
-                "create",
-                "realm",
-                OPTIONS.name,
-                *common,
-                "--secret-file",
-                ".secrets/company.secret",
-                "--apply",
-            ]
-        )
-        == 0
+        "CPA broker Secret: qe-example-broker (namespace ai-grid-idp-secrets, "
+        "key client-secret, context hub)" in output
     )
-    result = json.loads(capsys.readouterr().out)
-    output = Path(result["secret_file"])
-    assert output.read_bytes() == SECRET.encode()
+    idp_file = Path(".config/idp/qe-example.json").absolute()
+    assert (
+        f"Organization IdP config (ag create organization --idp-config-file): {idp_file}" in output
+    )
+    assert json.loads(idp_file.read_text()) == IDP
+    assert SECRET_KEY in hub_secrets
+    common = ["--url", BASE, "-o", "json"]
     server.writes.clear()
     assert main(["remove", "realm", OPTIONS.name, *common, "--apply"]) == 1
     assert "confirmation" in capsys.readouterr().err
-    assert output.exists() and not server.writes
+    assert idp_file.exists() and SECRET_KEY in hub_secrets and not server.writes
     assert (
         main(["remove", "realm", OPTIONS.name, *common, "--apply", "--confirm-realm", OPTIONS.name])
         == 0
     )
     captured = capsys.readouterr()
-    assert not output.exists()
+    assert not idp_file.exists() and SECRET_KEY not in hub_secrets
     audit = "".join(p.read_text() for p in Path(".logs").glob("*.log"))
     assert SECRET not in audit + captured.out + captured.err
 
@@ -328,3 +340,79 @@ def test_bare_directory_helper_remains_available_for_external_idp_setups(company
     apply_realm(kc, OPTIONS)
     assert not server.data[COMPANY + "/clients"]
     assert not Path(".secrets").exists()
+
+
+def realm_groups(server) -> dict[str, dict]:
+    return {g["name"]: g for g in server.data.get(COMPANY + "/groups", [])}
+
+
+def test_realm_creation_adds_owned_default_groups_for_the_pickers(company):
+    from ai_grid_e2e.keycloak.groups import GROUP_MARKER
+    from ai_grid_e2e.keycloak.users import company_directory_groups
+
+    server, kc = company
+    plan = plan_company_realm(kc, OPTIONS)
+    assert {"Create group qe-example/admins", "Create group qe-example/users"} <= set(plan.actions)
+    result = apply_company_realm(kc, OPTIONS)
+    assert result["groups"] == ["admins", "users"]
+    groups = realm_groups(server)
+    assert set(groups) == {"admins", "users"}
+    assert all(GROUP_MARKER.owns(group) for group in groups.values())
+    # The user and subscription pickers both list the realm's groups from this source.
+    assert set(company_directory_groups(kc, "qe-example", native=True)) == {"admins", "users"}
+    assert plan_company_realm(kc, OPTIONS).actions == []
+
+
+@pytest.mark.parametrize(
+    ("groups", "expected"), [(("research", "ops"), {"research", "ops"}), ((), set())]
+)
+def test_supplied_groups_replace_the_defaults(company, groups, expected):
+    server, kc = company
+    apply_company_realm(kc, OPTIONS, groups=groups)
+    assert set(realm_groups(server)) == expected
+
+
+def test_existing_groups_are_reused_without_changes(company):
+    server, kc = company
+    apply_company_realm(kc, OPTIONS, groups=("users",))
+    server.writes.clear()
+    result = apply_company_realm(kc, OPTIONS)
+    assert set(realm_groups(server)) == {"admins", "users"}
+    assert [path for _, path, _ in server.writes] == [COMPANY + "/groups"]
+    assert result["completed_actions"] == ["Create group qe-example/admins"]
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ([], {"admins", "users"}),
+        (["--group", "a", "--group", "b"], {"a", "b"}),
+        (["--no-groups"], set()),
+    ],
+)
+def test_cli_group_options(company, monkeypatch, capsys, flags, expected):
+    server, kc = company
+
+    @contextmanager
+    def connection(args):
+        yield kc, []
+
+    monkeypatch.setattr("ai_grid_e2e.realm_cli.keycloak_connection", connection)
+    assert main(["create", "realm", OPTIONS.name, "--url", BASE, *flags, "--apply"]) == 0
+    assert set(realm_groups(server)) == expected
+    shown = {"[]": "admins, users", "['--no-groups']": "-"}.get(str(flags), "a, b")
+    assert "Directory groups: " + shown in capsys.readouterr().out
+
+
+def test_cli_refuses_group_and_no_groups_together(company, monkeypatch, capsys):
+    server, kc = company
+
+    @contextmanager
+    def connection(args):
+        yield kc, []
+
+    monkeypatch.setattr("ai_grid_e2e.realm_cli.keycloak_connection", connection)
+    args = ["create", "realm", OPTIONS.name, "--url", BASE, "--group", "a", "--no-groups"]
+    assert main(args) == 1
+    assert "--group or --no-groups" in capsys.readouterr().err
+    assert not server.writes

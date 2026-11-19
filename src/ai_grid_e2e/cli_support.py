@@ -90,6 +90,19 @@ def show(summary: dict[str, Any], output: str) -> None:
             print("MaaS roles: " + ", ".join(summary["maas_roles"]))
     if summary.get("context"):
         print(f"Hosting context: {summary['context']} / namespace: {summary['namespace']}")
+    if "groups" in summary and summary.get("broker_client"):
+        print("Directory groups: " + (", ".join(summary["groups"]) or "-"))
+    if summary.get("broker_secret"):
+        secret = summary["broker_secret"]
+        print(
+            f"CPA broker Secret: {secret['name']} (namespace {secret['namespace']}, "
+            f"key {secret['key']}, context {secret['context'] or '-'})"
+        )
+    if summary.get("idp_config_file"):
+        print(
+            "Organization IdP config (ag create organization --idp-config-file): "
+            + summary["idp_config_file"]
+        )
     for warning in summary.get("warnings", []):
         print(f"Warning: {warning}")
     for retained in summary.get("retained", []):

@@ -6,7 +6,9 @@ summary: Create a company directory realm in Keycloak.
 examples:
 - ag create realm acme-corp -i
 - ag create realm acme-corp --dry-run -o json
-- ag create realm acme-corp --secret-file .secrets/acme-corp-broker.secret --apply
+- ag create realm acme-corp --apply
+- ag create realm acme-corp --secret-name acme-broker --apply
+- ag create realm acme-corp --group research --group ops --apply
 guides:
 - create-realm.md
 - organizations.md
@@ -19,16 +21,19 @@ manifest_options:
 - --dry-run
 ---
 
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Uses Keycloak administration, the approved reference-IdP exception. Discovers Keycloak from configured cluster/context information or accepts --url. Creates the company directory, prepares its confidential saas-broker client, users/admins roles and native claim mappers, then saves the client secret to a private local file. Onboard the organization separately with ag create organization.
+Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Uses Keycloak administration, the approved reference-IdP exception. Discovers Keycloak from configured cluster/context information or accepts --url. Creates the company directory, its directory groups (default admins and users; --group replaces them, --no-groups skips them), prepares its confidential saas-broker client, users/admins roles and native claim mappers, writes the client secret to the CPA hub as the broker Secret, and saves an organization IdP config file. Onboard the organization separately with ag create organization REALM --idp-config-file FILE.
 
-The callback uses the realm name as the company alias. The result prints secret_file,
-never its contents. --secret-file selects the initial output path; otherwise a
-target-scoped path under AG_SECRETS_DIR/realms (default .secrets/realms) is used.
-Exact bytes have no trailing newline, so use the file with oc create secret
---from-file=client-secret=PATH as an external setup step in CPA's configured IdP
-Secret namespace. File mode is 0600; parent directories must be private (0700).
-Receipts under AG_STATE_DIR/realms (default .state/realms), or --state-dir, track
-cleanup. Existing compatible clients and exports are reused without rotation;
-conflicting settings or untracked files are refused. An omitted empty roles-mapper
-prefix is accepted; a nonempty prefix remains a conflict. No Kubernetes Secret is
-created automatically. See the realm guide for the copyable setup sequence.
+The callback uses the realm name as the company alias, so the organization name must
+equal the realm name. The result prints the CPA broker Secret (name, namespace, key
+client-secret, hub context) and the organization IdP config file, never the secret. The Secret name is --secret-name, default REALM-broker; it is
+written on the CPA hub (provider.context or the only hub cluster) in
+provider.idp-secret-namespace (default ai-grid-idp-secrets) with the hub context's
+own login, so the environment file is required. Secret bytes go to oc on stdin only.
+The Secret is labelled and annotated with its realm; an existing Secret this realm
+didn't create, or one holding another value, is refused without changes.
+The IdP config file is CPA IdentityProvider JSON (title, saas-broker client ID, Secret
+name, issuer and OIDC endpoints, no secret value) at --idp-file, default idp/REALM.json
+beside the environment file, mode 0600. An identical file is kept; other content is
+refused. The client secret is never saved locally. Existing compatible clients and
+Secrets are reused without rotation; conflicting settings are refused. An omitted empty roles-mapper prefix is accepted; a nonempty prefix remains
+a conflict.

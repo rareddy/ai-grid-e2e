@@ -32,6 +32,9 @@ contexts:
       # Default Loki datasource for ag get usage (needed when several exist,
       # e.g. a combined hub also exposes MaaS's usage-logs-multi-tenancy):
       # usage-datasource: usage-logs-all
+      # Namespace where CPA reads IdP client Secrets (backend
+      # AI_GRID_IDP_SECRET_NAMESPACE); ag create realm writes the broker Secret there:
+      # idp-secret-namespace: ai-grid-idp-secrets
       # Named provider-console users; references only. Select with --provider-identity.
       # identities:
       #   cpa-admin:

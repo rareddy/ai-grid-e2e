@@ -270,7 +270,10 @@ def test_removal_uses_only_cpa_organization_and_subscription_operations(cpa):
 def test_unmanaged_organization_requires_explicit_exception(cpa, tmp_path, capsys):
     cpa["orgs"][ID] = {"id": ID, "metadata": {"name": "qe-acme", "version": 1}, "spec": {}}
     assert invoke("remove") == 1
-    assert "receipt" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert f"Organization qe-acme ({ID}) was not created by this utility" in err
+    assert "no creation receipt under " in err and "for CPA https://" in err
+    assert "add --allow-unmanaged" in err
     assert (
         invoke("remove", "qe-acme", "--allow-unmanaged", "--apply", "--confirm-organization", ID)
         == 0

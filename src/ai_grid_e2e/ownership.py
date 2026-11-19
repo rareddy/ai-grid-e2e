@@ -23,17 +23,29 @@ from ai_grid_e2e.private_files import locked_file, read_private, write_private
 
 
 def require_owned(
-    owned: bool, resource: str, *, allow_unmanaged: bool, evidence: str = "ownership marker"
+    owned: bool,
+    resource: str,
+    *,
+    allow_unmanaged: bool,
+    evidence: str = "utility ownership marker",
+    target: str | None = None,
 ) -> list[str]:
-    """Refuse an unowned target unless explicitly allowed; return the warning to show."""
+    """Refuse an unowned target unless explicitly allowed; return the warning to show.
+
+    ``evidence`` names what was checked (for example "creation receipt for this CPA");
+    ``target`` identifies the resource, for example its name and ID.
+    """
     if owned:
         return []
+    label = resource + (" " + target if target else "")
     if not allow_unmanaged:
         raise AgError(
-            f"{resource[:1].upper()}{resource[1:]} has no utility {evidence}; "
-            "refusing without the allow-unmanaged override (--allow-unmanaged)."
+            f"{label[:1].upper()}{label[1:]} was not created by this utility "
+            f"(no {evidence} found), so it is not removed by default. "
+            "To remove it anyway, add --allow-unmanaged; dependency checks and "
+            "confirmation still apply."
         )
-    return [f"Unmanaged {resource}: this utility cannot establish its creator."]
+    return [f"Unmanaged {label}: this utility cannot establish its creator."]
 
 
 class ReceiptStore:

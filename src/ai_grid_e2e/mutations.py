@@ -5,6 +5,7 @@ This module never authenticates or chooses a product identity.
 """
 
 import argparse
+import shlex
 import sys
 from collections.abc import Callable
 from contextlib import redirect_stdout
@@ -56,6 +57,24 @@ def confirm_target(
             f"{confirmation.target}, or --interactive for the typed prompt."
         )
     return confirmation.target
+
+
+def not_applied_notice(
+    args: argparse.Namespace, confirmation: Confirmation | None, *, declined: bool
+) -> str:
+    """Say plainly that nothing changed and, for a preview, how to apply it."""
+    if args.dry_run:
+        return "Dry run: nothing was changed."
+    if declined:
+        return "Not applied: nothing was changed."
+    flags = "--apply"
+    if confirmation is not None:
+        flags += f" --confirm-{confirmation.resource} {shlex.quote(confirmation.target)}"
+    prompt = "type the target" if confirmation is not None else "confirm"
+    return (
+        f"Preview only: nothing was changed. To apply, re-run with {flags}, "
+        f"or with --interactive to {prompt} at a prompt."
+    )
 
 
 def run_mutation(
@@ -110,3 +129,5 @@ def run_mutation(
     else:
         if deferred:
             render(summary, args.output)
+        if changed:
+            print(not_applied_notice(args, confirmation, declined=requested), file=sys.stderr)
