@@ -1,7 +1,7 @@
 """Explicit provider/tenant selection for read-only catalog commands."""
 
 import argparse
-import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +11,8 @@ from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 from ai_grid_e2e.provider_resources import catalog_items as catalog_items
-from ai_grid_e2e.rendering import table
-from ai_grid_e2e.resource_kinds import by_name, by_service
+from ai_grid_e2e.rendering import Column, print_items
+from ai_grid_e2e.resource_kinds import by_name
 
 PROVIDER_OPTIONS = (
     "context",
@@ -88,62 +88,76 @@ def enum_label(value: object, prefix: str) -> str:
     return text if text and text != "UNSPECIFIED" else "-"
 
 
-def print_catalog(items: list[dict[str, Any]], service: str, output: str) -> None:
-    if output == "json":
-        print(json.dumps(items, indent=2))
-        return
-    if not items:
-        print(f"No {by_service(service).plural} in the provider catalog.")
-        return
-    rows: list[tuple[str, ...]] = [
-        ("MODEL", "PHASE", "STATE", "MAAS", "ARTIFACT", "MESSAGE")
-        if service == "Models"
-        else ("ORGANIZATION", "ID", "DOMAINS", "IDENTITY PROVIDER")
-        if service == "Tenants"
-        else ("SUBSCRIPTION", "ORGANIZATION", "GROUPS", "MODELS / TOKEN LIMITS")
-    ]
-    for item in sorted(items, key=lambda item: item["id"]):
-        spec = item.get("spec", {})
-        if service == "Models":
-            status = item.get("status", {}) or {}
-            rows.append(
-                (
-                    item["id"],
-                    str(status.get("phase") or "unknown"),
-                    enum_label(status.get("state"), "MODEL_STATE_"),
-                    enum_label(status.get("maas"), "MODEL_MAAS_STATE_"),
-                    str(spec.get("model", {}).get("uri") or "-"),
-                    str(status.get("maasMessage") or status.get("message") or "-"),
-                )
-            )
-        elif service == "Tenants":
-            rows.append(
-                (
-                    str(item.get("metadata", {}).get("name") or "-"),
-                    item["id"],
-                    ", ".join(spec.get("domains", [])) or "-",
-                    str(spec.get("identityProvider", {}).get("title") or "-"),
-                )
-            )
-        else:
-            refs = []
-            for ref in spec.get("modelRefs", []):
-                limits = ", ".join(
-                    f"{limit['limit']}/{limit['window']}"
-                    for limit in ref.get("tokenRateLimits", [])
-                )
-                if ref.get("unlimited") is True:
-                    limits = "unlimited"
-                refs.append(f"{ref.get('modelId') or ref['name']}: {limits or 'not returned'}")
-            rows.append(
-                (
-                    item["id"],
-                    str(spec.get("organization", {}).get("id") or "-"),
-                    ", ".join(spec.get("owner", {}).get("groups", [])) or "-",
-                    "; ".join(refs) or "-",
-                )
-            )
-    table(rows[1:], rows[0])
+def token_limits(item: dict[str, Any]) -> str:
+    refs = []
+    for ref in item.get("spec", {}).get("modelRefs", []):
+        limits = ", ".join(
+            f"{limit['limit']}/{limit['window']}" for limit in ref.get("tokenRateLimits", [])
+        )
+        if ref.get("unlimited") is True:
+            limits = "unlimited"
+        refs.append(f"{ref.get('modelId') or ref['name']}: {limits or 'not returned'}")
+    return "; ".join(refs)
+
+
+def status(item: dict[str, Any]) -> dict[str, Any]:
+    return item.get("status", {}) or {}
+
+
+CATALOG_VIEWS: dict[str, tuple[str, tuple[Column, ...], Callable[[dict[str, Any]], object]]] = {
+    "Models": (
+        "model",
+        (
+            ("MODEL", lambda item: item["id"]),
+            ("PHASE", lambda item: status(item).get("phase") or "unknown"),
+            ("STATE", lambda item: enum_label(status(item).get("state"), "MODEL_STATE_")),
+            ("MAAS", lambda item: enum_label(status(item).get("maas"), "MODEL_MAAS_STATE_")),
+            ("ARTIFACT", lambda item: item.get("spec", {}).get("model", {}).get("uri")),
+            (
+                "MESSAGE",
+                lambda item: status(item).get("maasMessage") or status(item).get("message"),
+            ),
+        ),
+        lambda item: item["id"],
+    ),
+    "Tenants": (
+        "organization",
+        (
+            ("ORGANIZATION", lambda item: item.get("metadata", {}).get("name")),
+            ("ID", lambda item: item["id"]),
+            ("DOMAINS", lambda item: item.get("spec", {}).get("domains", [])),
+            (
+                "IDENTITY PROVIDER",
+                lambda item: item.get("spec", {}).get("identityProvider", {}).get("title"),
+            ),
+        ),
+        lambda item: item.get("metadata", {}).get("name") or item["id"],
+    ),
+    "Subscriptions": (
+        "subscription",
+        (
+            ("SUBSCRIPTION", lambda item: item["id"]),
+            ("ORGANIZATION", lambda item: item.get("spec", {}).get("organization", {}).get("id")),
+            ("GROUPS", lambda item: item.get("spec", {}).get("owner", {}).get("groups", [])),
+            ("MODELS / TOKEN LIMITS", token_limits),
+        ),
+        lambda item: item["id"],
+    ),
+}
+
+
+def print_catalog(
+    items: list[dict[str, Any]], service: str, output: str, exact: str | None = None
+) -> None:
+    kind, columns, name = CATALOG_VIEWS[service]
+    print_items(
+        items,
+        output,
+        kind=kind,
+        columns=columns,
+        name=name,
+        exact=exact,
+    )
 
 
 def provider_catalog_command(args: argparse.Namespace) -> None:
@@ -172,7 +186,7 @@ def provider_catalog_command(args: argparse.Namespace) -> None:
         resolved += ["--output", args.output]
         event("execution", apply=False, **replay(resolved))
         # Render before recording success so malformed display metadata fails as an error.
-        print_catalog(items, service, args.output)
+        print_catalog(items, service, args.output, args.name)
         event(
             "provider_catalog_listed",
             provider_url=provider.base,

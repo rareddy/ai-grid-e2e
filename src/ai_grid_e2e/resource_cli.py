@@ -8,6 +8,7 @@ from typing import Any
 
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.catalog_cli import catalog_arguments
+from ai_grid_e2e.cli_support import show_fields
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
@@ -27,8 +28,20 @@ from ai_grid_e2e.provider_resources import (
 from ai_grid_e2e.provider_resources import (
     selector_matches as selector_matches,
 )
-from ai_grid_e2e.rendering import render
+from ai_grid_e2e.rendering import Column, print_items
 from ai_grid_e2e.resource_kinds import by_name
+
+
+def labels(item: dict[str, Any]) -> dict[str, Any]:
+    return item.get("metadata", {}).get("labels", {}) or {}
+
+
+CLUSTER_COLUMNS: tuple[Column, ...] = (
+    ("NAME", lambda item: item["id"]),
+    ("ROLE", lambda item: labels(item).get("ai-grid/role")),
+    ("ENABLED", lambda item: labels(item).get("ai-grid/enabled")),
+    ("AVAILABLE", lambda item: (item.get("status") or {}).get("available")),
+)
 
 
 def provider_arguments(command: argparse.ArgumentParser, *, named: bool = True) -> None:
@@ -61,7 +74,14 @@ def provider_resource_command(args: argparse.Namespace) -> None:
     with provider_connection(args) as provider:
         if args.kind == "provider-clusters":
             items = cluster_items(provider, args.name, cluster_type=args.cluster_type)
-            render(items, args.output)
+            print_items(
+                items,
+                args.output,
+                kind="cluster",
+                columns=CLUSTER_COLUMNS,
+                name=lambda item: item["id"],
+                exact=args.name,
+            )
             event(
                 "provider_catalog_listed",
                 provider_url=provider.base,
@@ -91,9 +111,6 @@ def provider_resource_command(args: argparse.Namespace) -> None:
         if plan.warnings:
             summary["warnings"] = list(plan.warnings)
 
-        def emit(value: dict[str, Any], output: str) -> None:
-            render(value, output)
-
         confirmation = (
             Confirmation("cluster", current["id"], args.confirm_cluster) if disruptive else None
         )
@@ -120,7 +137,9 @@ def provider_resource_command(args: argparse.Namespace) -> None:
                 ),
                 "--apply" if execute else "--dry-run",
             ],
-            render=emit,
+            render=show_fields,
+            resource=args.resource,
+            name=current["id"],
             confirmation=confirmation,
             question="Apply this patch?",
             before_apply=lambda: event(

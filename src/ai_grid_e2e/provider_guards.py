@@ -122,6 +122,11 @@ def organization_patch_guard(
     read back from CPA are preserved as stored. The merged IdP must still be complete.
     CPA refuses removing an IdP, so it is refused here before the call.
     """
+    if "domains" in patch.get("spec", {}) and not updated.get("spec", {}).get("domains"):
+        raise AgError(
+            "An organization needs at least one domain; CPA finds a user's organization, "
+            "and its identity provider, by their email domain."
+        )
     if "identityProvider" not in patch.get("spec", {}):
         return False
     patched = patch["spec"]["identityProvider"]

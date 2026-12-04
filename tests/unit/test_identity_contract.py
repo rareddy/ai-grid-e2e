@@ -20,6 +20,9 @@ from tests.support.legacy_realm import apply_legacy_realm as apply_realm
 from tests.support.legacy_realm import plan_connection as plan_realm
 from tests.support.legacy_removal import remove_realm
 
+# The provider appends a generated suffix; the fake numbers its creates.
+FINAL = "qe-standard-000001"
+
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/security-contract.json").read_text())
 
 
@@ -280,7 +283,7 @@ def test_flat_token_groups_keep_organization_qualified_policy_subjects(flat):
     assert result["identity_contract"] == "flat"
     assert result["maas_groups"] == ["research"]
     assert result["policy_groups"] == ["actual-generated-org-id/research"]
-    assert backend.policies["qe-standard-policy"]["subjectGroups"] == [
+    assert backend.policies[FINAL + "-policy"]["subjectGroups"] == [
         "actual-generated-org-id/research"
     ]
 

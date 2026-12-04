@@ -395,11 +395,170 @@ def test_selector_rejects_unsupported_fields():
         selector({"arbitrary_field": "value"})
 
 
-def test_get_and_list_are_provider_only():
+def test_provider_is_the_default_and_tenant_is_selectable():
     args = parser().parse_args(["list", "usage"])
     assert args.access == "provider" and not args.summary
-    with pytest.raises(SystemExit):
-        parser().parse_args(["get", "usage", "--as", "tenant"])
+    args = parser().parse_args(["get", "usage", "--as", "tenant", "--scope", "organization"])
+    assert args.access == "tenant" and args.scope == "organization"
+
+
+@pytest.mark.parametrize(
+    "flags,message",
+    [
+        (["--scope", "own"], "--scope applies to --as tenant"),
+        (["--session", "alice"], "do not apply to --as provider"),
+        (["--as", "tenant", "--provider-url", "https://provider.test"], "do not apply"),
+        (["--as", "tenant", "--datasource", "usage"], "--datasource applies to --as provider"),
+    ],
+)
+def test_identity_options_cannot_be_mixed(usage_api, capsys, flags, message):
+    assert main(["get", "usage", *flags]) == 1
+    assert message in capsys.readouterr().err
+    assert not usage_api["calls"]
+
+
+def dashboard(name, datasources, project="monitoring"):
+    panels = {
+        f"p{i}": {
+            "spec": {
+                "queries": [
+                    {
+                        "spec": {
+                            "plugin": {
+                                "spec": {"datasource": {"kind": "LokiDatasource", "name": source}}
+                            }
+                        }
+                    }
+                ]
+            }
+        }
+        for i, source in enumerate(datasources)
+    }
+    return {
+        "kind": "Dashboard",
+        "metadata": {"name": name, "project": project},
+        "spec": {"panels": panels, "datasources": {}},
+    }
+
+
+class PortalUsage:
+    """A signed-in portal user: usage-dashboards plus the Perses Loki proxy."""
+
+    def __init__(self, dashboards):
+        self.dashboards = dashboards
+        self.paths = []
+        self.identity = {"sub": "alice-subject"}
+        self.origin = "https://tenant.test"
+
+    def request(self, method, path):
+        assert (method, path) == ("GET", "/usage-dashboards")
+        return self.dashboards
+
+    def monitoring_get(self, path, params=None):
+        self.paths.append(path)
+        expression = params["query"]
+        value = "2" if "count_over_time" in expression else "52"
+        return {
+            "status": "success",
+            "data": {
+                "resultType": "vector",
+                "result": [
+                    {"metric": {"model": "small", "response_type": "hit"}, "value": [1, value]}
+                ],
+            },
+        }
+
+
+USER = dashboard("maas-portal-usage-logs", ["own-usage", "own-usage"])
+ADMIN = dashboard("maas-portal-usage-logs-admin", ["org-usage"])
+
+
+@pytest.mark.parametrize(
+    "dashboards,scope,expected",
+    [
+        ([USER], "own", "own-usage"),
+        ([USER, ADMIN], "own", "own-usage"),
+        ([USER, ADMIN], "organization", "org-usage"),
+    ],
+)
+def test_tenant_discovery_uses_the_portal_dashboard_datasource(dashboards, scope, expected):
+    usage = Usage.discover_tenant(PortalUsage(dashboards), scope)
+    assert (usage.project, usage.datasource) == ("monitoring", expected)
+
+
+@pytest.mark.parametrize(
+    "dashboards,scope,message",
+    [
+        ([USER], "organization", "organization admin"),
+        ([], "own", "no usage dashboards"),
+        ([dashboard("d", ["a", "b"])], "own", "exactly one Loki datasource"),
+        ([dashboard("d", [])], "own", "exactly one Loki datasource"),
+        ([USER], "everyone", "own or organization"),
+    ],
+)
+def test_tenant_discovery_refuses_what_the_user_cannot_read(dashboards, scope, message):
+    with pytest.raises(AgError, match=message):
+        Usage.discover_tenant(PortalUsage(dashboards), scope)
+
+
+def test_tenant_summary_queries_through_the_portal_proxy():
+    portal = PortalUsage([USER])
+    window = Window.resolve(None, START, END)
+    rows = Usage.discover_tenant(portal, "own").summary(window, {}, ["model"])
+    assert rows[0]["model"] == "small" and rows[0]["requests"] == 2
+    assert rows[0]["tokens_total"] == 52
+    assert all(
+        path == "/perses/api/proxy/projects/monitoring/datasources/own-usage/loki/api/v1/query"
+        for path in portal.paths
+    )
+
+
+class FakeFetch:
+    def __init__(self, status=200, body=None):
+        self.urls = []
+        self.status, self.body = status, body or {"status": "success", "data": {"x": 1}}
+
+    def fetch(self, url, **options):
+        self.urls.append((url, options))
+        return SimpleNamespace(status=self.status, json=lambda: self.body, dispose=lambda: None)
+
+
+QUERY_PATH = "/perses/api/proxy/projects/monitoring/datasources/own-usage/loki/api/v1/query"
+
+
+def test_tenant_transport_sends_loki_reads_through_the_portal_unwrapped():
+    from ai_grid_e2e.tenant import TenantAPI
+
+    http = FakeFetch()
+    api = TenantAPI(http, "https://tenant.test", portal=True)
+    # Loki's own JSON has a "data" key; it must not be unwrapped like a portal envelope.
+    assert api.monitoring_get(QUERY_PATH, {"query": '{a="b"}'}) == http.body
+    url, options = http.urls[0]
+    assert url == "https://tenant.test/maas-portal" + QUERY_PATH + "?query=%7Ba%3D%22b%22%7D"
+    assert options["method"] == "GET" and options["max_redirects"] == 0
+
+
+@pytest.mark.parametrize(
+    "path", ["/perses/api/api/v1/projects/p/datasources", "/api/v1/config", QUERY_PATH + "/../x"]
+)
+def test_tenant_transport_refuses_other_paths(path):
+    from ai_grid_e2e.tenant import TenantAPI
+
+    http = FakeFetch()
+    with pytest.raises(AgError, match="Unsupported tenant usage"):
+        TenantAPI(http, "https://tenant.test", portal=True).monitoring_get(path)
+    assert not http.urls
+
+
+def test_tenant_transport_needs_a_portal_session_and_reports_status():
+    from ai_grid_e2e.tenant import TenantAPI, TenantAuthenticationError
+
+    with pytest.raises(AgError, match="portal browser session"):
+        TenantAPI(FakeFetch(), "https://tenant.test").monitoring_get(QUERY_PATH)
+    with pytest.raises(TenantAuthenticationError):
+        TenantAPI(FakeFetch(401), "https://t.test", portal=True).monitoring_get(QUERY_PATH)
+    with pytest.raises(AgError, match="HTTP 403"):
+        TenantAPI(FakeFetch(403), "https://t.test", portal=True).monitoring_get(QUERY_PATH)
 
 
 def test_removed_view_option_is_rejected():

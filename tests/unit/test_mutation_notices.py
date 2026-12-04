@@ -21,7 +21,9 @@ def run(args, *, confirmation=None, changed=True, reader=None):
         {"status": "preview"},
         apply=operation,
         render=emit,
-        replay_arguments=lambda execute: ["remove", "realm", "acme corp"],
+        resource="realm",
+        name="acme corp",
+        replay_arguments=lambda execute: ["create", "realm", "acme corp"],
         confirmation=confirmation,
         changed=changed,
         reader=reader,
@@ -31,7 +33,14 @@ def run(args, *, confirmation=None, changed=True, reader=None):
 
 def namespace(**values):
     return argparse.Namespace(
-        **{"interactive": False, "dry_run": False, "apply": False, "output": "text", **values}
+        **{
+            "verb": "create",
+            "interactive": False,
+            "dry_run": False,
+            "apply": False,
+            "output": "text",
+            **values,
+        }
     )
 
 
@@ -55,7 +64,9 @@ def test_preview_says_nothing_changed_and_how_to_apply(capsys, confirmation, exp
     operation.assert_not_called()
     captured = capsys.readouterr()
     assert expected in captured.err
-    assert json.loads(captured.out) == {"status": "preview"}
+    header, body = captured.out.splitlines()
+    assert header == "realm/acme corp (preview)"
+    assert json.loads(body)["status"] == "preview"
 
 
 def test_dry_run_and_declined_prompt_say_nothing_changed(capsys, monkeypatch):
@@ -70,7 +81,7 @@ def test_dry_run_and_declined_prompt_say_nothing_changed(capsys, monkeypatch):
 def test_json_stdout_stays_one_object_and_no_notice_without_changes(capsys):
     run(namespace(output="json"))
     captured = capsys.readouterr()
-    assert json.loads(captured.out) == {"status": "preview"}
+    assert json.loads(captured.out)["result"] == "preview"
     assert "Preview only" in captured.err
     run(namespace(), changed=False)
     assert "nothing was changed" not in capsys.readouterr().err
@@ -79,7 +90,71 @@ def test_json_stdout_stays_one_object_and_no_notice_without_changes(capsys):
 def test_applied_change_prints_no_notice(capsys):
     operation = run(namespace(apply=True))
     operation.assert_called_once()
-    assert "nothing was changed" not in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "nothing was changed" not in captured.err
+    assert captured.out == "realm/acme corp created\n"
+
+
+@pytest.mark.parametrize("output", ["text", "name", "json", "yaml"])
+def test_apply_writes_only_the_result_to_stdout(capsys, output):
+    run(namespace(apply=True, output=output))
+    out = capsys.readouterr().out
+    if output == "text":
+        assert out == "realm/acme corp created\n"
+    elif output == "name":
+        assert out == "realm/acme corp\n"
+    else:
+        import yaml
+
+        document = json.loads(out) if output == "json" else yaml.safe_load(out)
+        assert document["result"] == "created" and document["changed"] is True
+        assert document["dry_run"] is False and document["status"] == "done"
+
+
+def test_unchanged_create_reports_unchanged(capsys):
+    operation = Mock(return_value={"status": "unchanged"})
+    mutations.run_mutation(
+        namespace(apply=True, output="json"),
+        {"status": "preview", "actions": []},
+        apply=operation,
+        render=emit,
+        resource="realm",
+        name="acme corp",
+        replay_arguments=lambda execute: [],
+        changed=False,
+    )
+    document = json.loads(capsys.readouterr().out)
+    assert document["result"] == "unchanged" and document["changed"] is False
+
+
+@pytest.mark.parametrize("ignore", [False, True])
+def test_removing_a_missing_target_is_not_found_unless_ignored(capsys, ignore):
+    from ai_grid_e2e.errors import NotFoundError
+
+    args = namespace(verb="remove", apply=True, output="json", ignore_not_found=ignore)
+    if not ignore:
+        with pytest.raises(NotFoundError, match='realm "acme corp" not found'):
+            run(args, changed=False)
+        assert capsys.readouterr().out == ""
+        return
+    operation = run(args, changed=False)
+    operation.assert_not_called()
+    document = json.loads(capsys.readouterr().out)
+    assert document["result"] == "not-found" and document["changed"] is False
+
+
+def test_existing_create_with_changes_is_configured(capsys):
+    mutations.run_mutation(
+        namespace(apply=True),
+        {"status": "preview"},
+        apply=Mock(return_value={"status": "configured"}),
+        render=emit,
+        resource="user",
+        name="alice",
+        existed=True,
+        replay_arguments=lambda execute: [],
+    )
+    assert capsys.readouterr().out == "user/alice configured\n"
 
 
 def test_remove_realm_preview_tells_the_user_how_to_delete(monkeypatch, capsys, tmp_path):

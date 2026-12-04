@@ -120,6 +120,11 @@ ag get -f examples/resources/model.yaml --as provider -o json
 ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}' --dry-run
 ```
 
+Every command except `ag query` prints human-readable tables or `KIND/NAME RESULT`
+lines by default and accepts `-o json|yaml|name`; exit codes follow kubectl (0
+success, 1 error including not found, 2 invalid command line). See
+[output and exit codes](docs/automation.md#output-and-exit-codes).
+
 See [resource files](docs/resource-files.md) for kinds, fields, stdin examples and
 cleanup. Shared configuration and execution confirmations stay outside the file.
 
@@ -261,9 +266,9 @@ the serving-preset prompt accepts installed configuration names only.
 Wait for serving reconciliation/readiness in the provider console before inference.
 The provider catalog read confirms the saved definition; it does not establish
 that inference is ready.
-Successful submission reports `status: saved`, `catalog_verified: true` and
-`deployment_verified: false` in JSON output. The CLI suggests a progress command
-and subscription creation on stderr.
+Successful submission prints `model/NAME deployed`; JSON output reports
+`result: deployed`, `status: saved`, `catalog_verified: true` and
+`deployment_verified: false`.
 If submission returns HTTP 503 or a transport error, check the catalog using the
 same provider settings before retrying; the write outcome may be unknown.
 

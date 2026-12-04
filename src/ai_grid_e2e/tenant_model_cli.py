@@ -1,14 +1,13 @@
 """Read-only model discovery as the authenticated tenant admin or tenant user."""
 
 import argparse
-import json
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
 from ai_grid_e2e.cli_support import tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
-from ai_grid_e2e.rendering import table
+from ai_grid_e2e.rendering import Column, print_items
 from ai_grid_e2e.tenant_auth import (
     settings,
     tenant_arguments,
@@ -22,31 +21,36 @@ def model_list_arguments(command: argparse.ArgumentParser) -> None:
     add_common_arguments(command, "output")
 
 
-def print_models(models: list[dict[str, Any]], output: str) -> None:
-    if output == "json":
-        print(json.dumps({"object": "list", "data": models}, indent=2))
-        return
-    if not models:
-        print("No models available to the signed-in user.")
-        return
-    rows: list[tuple[str, ...]] = [("MODEL", "READY", "SUBSCRIPTIONS", "ENDPOINT")]
-    for model in sorted(models, key=lambda item: item["id"]):
-        ready = model.get("ready")
-        subscriptions = model.get("subscriptions") or []
-        rows.append(
-            (
-                model["id"],
-                "yes" if ready is True else "no" if ready is False else "unknown",
-                ", ".join(
-                    str(item["name"])
-                    for item in subscriptions
-                    if isinstance(item, dict) and item.get("name")
-                )
-                or "-",
-                str(model.get("url") or "-"),
-            )
-        )
-    table(rows[1:], rows[0])
+def ready(model: dict[str, Any]) -> str:
+    value = model.get("ready")
+    return "yes" if value is True else "no" if value is False else "unknown"
+
+
+def subscription_names(model: dict[str, Any]) -> list[str]:
+    return [
+        str(item["name"])
+        for item in model.get("subscriptions") or []
+        if isinstance(item, dict) and item.get("name")
+    ]
+
+
+MODEL_COLUMNS: tuple[Column, ...] = (
+    ("MODEL", lambda model: model["id"]),
+    ("READY", ready),
+    ("SUBSCRIPTIONS", subscription_names),
+    ("ENDPOINT", lambda model: model.get("url")),
+)
+
+
+def print_models(models: list[dict[str, Any]], output: str, exact: str | None = None) -> None:
+    print_items(
+        models,
+        output,
+        kind="model",
+        columns=MODEL_COLUMNS,
+        name=lambda model: model["id"],
+        exact=exact,
+    )
 
 
 def tenant_models_command(args: argparse.Namespace) -> None:
@@ -65,4 +69,4 @@ def tenant_models_command(args: argparse.Namespace) -> None:
             count=len(models),
             tls_verification=not args.insecure,
         )
-        print_models(models, args.output)
+        print_models(models, args.output, args.name)

@@ -6,7 +6,7 @@
 
 Patch a provider subscription using restricted JSON merge semantics.
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Supports spec.owner users/groups, spec.modelRefs including token limits, and spec.priority. Arrays replace completely. Preserves organization binding. Updates can affect existing API keys. Supply exactly one of --patch/-p or --patch-file. Uses optimistic version locking and saved-field readback, not serving convergence checks. Preview omits values; review the patch file before applying.
+Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. NAME is the generated subscription ID or the requested name (display-name annotation). Supports spec.owner users/groups, spec.modelRefs including token limits, and spec.priority. Arrays replace completely. Preserves organization binding. Updates can affect existing API keys. Supply exactly one of --patch/-p or --patch-file. Uses optimistic version locking and saved-field readback, not serving convergence checks. Preview omits values; review the patch file before applying.
 
 ```text
 ag patch subscription [-h] [--as {provider}] (--patch PATCH | --patch-file PATCH_FILE)

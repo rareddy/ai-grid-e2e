@@ -1,6 +1,7 @@
 """Organization-scoped subscription catalog provisioning through the provider API."""
 
 import re
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -11,6 +12,57 @@ from ai_grid_e2e.provider import Provider
 
 SUBSCRIPTION_MARKER = OwnershipMarker("subscription", Annotation("ag-owner"))
 DNS_NAME = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+# The provider treats a created subscription's name as a base: it appends "-" and a
+# 6-character suffix, and the final ID plus "-policy" must stay a DNS label (63).
+DISPLAY_NAME = "openshift.io/display-name"
+MAX_BASE_NAME = 49
+GENERATED_SUFFIX = r"-[a-z0-9]{6}"
+
+
+def find_subscription(
+    provider: Provider, name: str, org_id: str | None = None
+) -> dict[str, Any] | None:
+    """The provider Get response for a subscription by final ID or requested name.
+
+    An exact ID wins. Otherwise the requested name matches the display-name annotation,
+    or (for subscriptions ag created before it set that annotation) an ag-owned ID made
+    of the name plus the provider's generated suffix. ``org_id`` limits name matches.
+    """
+    response = provider.call("Subscriptions", "Get", {"id": name}, optional=True)
+    if response is not None:
+        found = response.get("object")
+        if not isinstance(found, dict) or found.get("id") != name:
+            raise AgError("Provider returned a different or missing subscription identity.")
+        return response
+
+    def in_scope(item: dict[str, Any]) -> bool:
+        return org_id is None or item.get("spec", {}).get("organization", {}).get("id") == org_id
+
+    items = [item for item in provider.items("Subscriptions") if in_scope(item)]
+    matches = [
+        item
+        for item in items
+        if item.get("metadata", {}).get("annotations", {}).get(DISPLAY_NAME) == name
+    ] or [
+        item
+        for item in items
+        if DISPLAY_NAME not in item.get("metadata", {}).get("annotations", {})
+        and SUBSCRIPTION_MARKER.owns(item)
+        and re.fullmatch(re.escape(name) + GENERATED_SUFFIX, str(item.get("id", "")))
+    ]
+    if len(matches) > 1:
+        raise AgError(
+            f"Subscription name {name!r} matches "
+            + ", ".join(sorted(str(item.get("id")) for item in matches))
+            + "; use the exact subscription ID."
+        )
+    if not matches:
+        return None
+    final = str(matches[0].get("id", ""))
+    response = provider.call("Subscriptions", "Get", {"id": final}, optional=True)
+    if response is None or (response.get("object") or {}).get("id") != final:
+        raise AgError("Provider returned a different or missing subscription identity.")
+    return response
 
 
 def one(items: list[dict[str, Any]], label: str) -> dict[str, Any] | None:
@@ -72,6 +124,11 @@ class SubscriptionOptions:
             raise AgError("Provide the organization name, alias, or ID.")
         if removing:
             return
+        if len(self.name) > MAX_BASE_NAME:
+            raise AgError(
+                f"Subscription name must be at most {MAX_BASE_NAME} characters; the provider "
+                "appends a generated suffix."
+            )
         if not self.groups:
             raise AgError(
                 "Provide at least one group (--group NAME, spec.groups, or interactive entry)."
@@ -106,7 +163,7 @@ class SubscriptionOptions:
             else:
                 ref["tokenRateLimits"] = [{"limit": str(self.token_limit), "window": self.window}]
             models.append(ref)
-        metadata: dict[str, Any] = {"name": self.name, "annotations": {}}
+        metadata: dict[str, Any] = {"name": self.name, "annotations": {DISPLAY_NAME: self.name}}
         if self.description is not None:
             metadata["annotations"]["openshift.io/description"] = self.description
         return {
@@ -177,6 +234,7 @@ class SubscriptionPlan:
             "provider_url": self.provider_url,
             "operation": self.operation,
             "subscription": self.options.name,
+            "subscription_id": (self.state.get("existing") or {}).get("id"),
             "organization": org.get("name", org.get("alias")),
             "organization_id": org["id"],
             "realm": self.state.get("realm"),
@@ -210,10 +268,11 @@ def plan_subscription(
     context["identity_contract"] = options.identity_contract
     context["realm"] = options.realm
     org_id = context["organization"]["id"]
-    response = provider.call("Subscriptions", "Get", {"id": options.name}, optional=True)
+    response = find_subscription(provider, options.name, org_id)
+    if response is None and removing:
+        # An exact ID in another organization must still be refused, not reported absent.
+        response = find_subscription(provider, options.name)
     existing = response.get("object") if response else None
-    if response and (not existing or existing.get("id") != options.name):
-        raise AgError("Provider returned a different or missing subscription identity.")
     if existing and existing.get("spec", {}).get("organization", {}).get("id") != org_id:
         raise AgError("Subscription belongs to another organization; no changes made.")
     plan = SubscriptionPlan(
@@ -242,7 +301,7 @@ def plan_subscription(
                 "Provider returned no usable catalog version; refusing unlocked deletion."
             )
         plan.actions.append(
-            "Remove subscription catalog entry and its managed policy " + options.name + "-policy"
+            f"Remove subscription {existing['id']} and its managed policy {existing['id']}-policy"
         )
         plan.warnings.append(
             "Removal affects access and subscription-bound keys after reconciliation; "
@@ -269,7 +328,11 @@ def plan_subscription(
         ):
             raise AgError("Existing subscription description differs; no changes made.")
         policy = one(
-            [item for item in plan.state["policies"] if item.get("id") == options.name + "-policy"],
+            [
+                item
+                for item in plan.state["policies"]
+                if item.get("id") == existing["id"] + "-policy"
+            ],
             "managed subscription access policy",
         )
         # CPA qualifies policy subjects even when token/API group names are bare.
@@ -289,7 +352,10 @@ def plan_subscription(
                 "inspect before retrying."
             )
     else:
-        plan.actions.append("Create subscription and managed access policy in the provider catalog")
+        plan.actions.append(
+            "Create subscription and managed access policy in the provider catalog "
+            "(the provider adds a generated suffix to the name)"
+        )
     return plan
 
 
@@ -299,14 +365,52 @@ def apply_subscription(provider: Provider, options: SubscriptionOptions) -> dict
         return {"status": "unchanged", **plan.summary()}
     desired = plan.state["desired"]
     marker = SUBSCRIPTION_MARKER.stamp(desired)
-    provider.call("Subscriptions", "Create", {"object": desired})
+    # The token makes a resent Create safe; ag doesn't resend writes, but a lost answer
+    # is recovered below through the ownership marker instead of creating a duplicate.
+    request = {"object": desired, "requestToken": str(uuid.uuid4())}
+    try:
+        response = provider.call("Subscriptions", "Create", request)
+        created = (response or {}).get("object") or {}
+        final = created.get("id")
+    except AgError:
+        final = recovered_id(provider, options, marker)
+        if final is None:
+            raise
+    if not isinstance(final, str) or not re.fullmatch(
+        re.escape(options.name) + GENERATED_SUFFIX, final
+    ):
+        raise AgError(
+            "Provider did not return the created subscription ID; inspect with "
+            f"`ag list subscriptions --as provider` before retrying (name {options.name})."
+        )
     verified = plan_subscription(provider, options)
     existing = verified.state["existing"]
-    if verified.actions or not existing or SUBSCRIPTION_MARKER.token(existing) != marker:
+    if (
+        verified.actions
+        or not existing
+        or existing.get("id") != final
+        or SUBSCRIPTION_MARKER.token(existing) != marker
+    ):
         raise AgError(
-            "Subscription creation did not converge in the catalog; inspect before retrying."
+            f"Subscription {final} was created but did not verify in the catalog; "
+            "inspect before retrying."
         )
     return {"status": "saved", "delivery": "reconciliation-not-verified", **verified.summary()}
+
+
+def recovered_id(provider: Provider, options: SubscriptionOptions, marker: str) -> str | None:
+    """After a failed Create, the ID of a subscription this run created, if one exists."""
+    try:
+        items = provider.items("Subscriptions")
+    except AgError:
+        return None
+    found = [
+        item
+        for item in items
+        if SUBSCRIPTION_MARKER.token(item) == marker
+        and re.fullmatch(re.escape(options.name) + GENERATED_SUFFIX, str(item.get("id", "")))
+    ]
+    return str(found[0]["id"]) if len(found) == 1 else None
 
 
 def remove_subscription(
@@ -317,15 +421,16 @@ def remove_subscription(
 ) -> dict[str, Any]:
     plan = plan_subscription(provider, options, removing=True, allow_unmanaged=allow_unmanaged)
     if plan.actions:
+        final = plan.state["existing"]["id"]
         provider.call(
             "Subscriptions",
             "Delete",
             {
-                "id": options.name,
+                "id": final,
                 "resourceVersion": plan.state["existing"]["metadata"]["version"],
             },
         )
-        if provider.call("Subscriptions", "Get", {"id": options.name}, optional=True) is not None:
+        if provider.call("Subscriptions", "Get", {"id": final}, optional=True) is not None:
             raise AgError("Subscription remains in the provider catalog; removal incomplete.")
     return {
         "status": "catalog-entry-absent",

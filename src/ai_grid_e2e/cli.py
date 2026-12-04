@@ -26,6 +26,7 @@ from ai_grid_e2e.cli_support import error_message, require_interactive
 from ai_grid_e2e.cli_support import prompt as prompt
 from ai_grid_e2e.cli_support import show as show
 from ai_grid_e2e.command_context import command_context, invocation
+from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.directory_cli import DIRECTORY_ERROR_FLAGS
 from ai_grid_e2e.directory_cli import credentials as credentials
 from ai_grid_e2e.directory_cli import directory_overrides as directory_overrides
@@ -162,11 +163,22 @@ def parser() -> argparse.ArgumentParser:
         removals.add_parser("model", help="Undeploy a model through the provider"),
         undeploying=True,
     )
+    # kubectl behavior: removing a missing target is NotFound unless explicitly ignored.
+    for verb in ("remove", "undeploy"):
+        for removal in subcommands(verbs.choices[verb]).values():
+            add_common_arguments(removal, "ignore_not_found")
     # Separate read trees so exact get can select a document while list stays flag-only.
     verbs.choices["list"] = copy.deepcopy(verbs.choices["get"])
 
     add_arguments(root)
     return root
+
+
+def subcommands(command: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    for action in command._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return dict(action.choices)
+    return {}
 
 
 def dispatch(args: argparse.Namespace, argv: list[str]) -> int:

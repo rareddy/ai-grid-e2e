@@ -18,8 +18,8 @@ The Secret is labelled and annotated with its realm; an existing Secret this rea
 didn't create, or one holding another value, is refused without changes.
 The IdP config file is CPA IdentityProvider JSON (title, saas-broker client ID, Secret
 name, issuer and OIDC endpoints, no secret value) at --idp-file, default idp/REALM.json
-beside the environment file, mode 0600. An identical file is kept; other content is
-refused. The client secret is never saved locally. Existing compatible clients and
+beside the environment file, mode 0600. An identical file is kept; a private JSON file
+with other content is overwritten; a non-private or non-JSON file is refused. The client secret is never saved locally. Existing compatible clients and
 Secrets are reused without rotation; conflicting settings are refused. An omitted empty roles-mapper prefix is accepted; a nonempty prefix remains
 a conflict.
 

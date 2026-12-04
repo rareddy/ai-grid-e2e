@@ -77,6 +77,68 @@ def not_applied_notice(
     )
 
 
+VERB_RESULTS = {
+    "create": "created",
+    "deploy": "deployed",
+    "patch": "patched",
+    "remove": "removed",
+    "undeploy": "undeployed",
+}
+REMOVAL_VERBS = frozenset({"remove", "undeploy"})
+UNCHANGED_STATUSES = frozenset({"unchanged", "absent", "absent-or-inaccessible"})
+# Essential facts printed after the KIND/NAME line in text output.
+TEXT_DETAILS = (
+    ("secret_file", "Secret file"),
+    ("broker_secret", "CPA broker Secret"),
+    ("idp_config_file", "Organization IdP config (ag create organization --idp-config-file)"),
+)
+
+
+def document(
+    summary: Summary, *, resource: str, name: str, result: str, changed: bool, dry_run: bool
+) -> Summary:
+    """CLI result fields first, then the operation's own summary fields."""
+    head = {
+        "kind": resource,
+        "name": name,
+        "result": result,
+        "changed": changed,
+        "dry_run": dry_run,
+    }
+    return {**head, **{k: v for k, v in summary.items() if k not in head}}
+
+
+def details(summary: Summary) -> list[str]:
+    lines = []
+    for key, label in TEXT_DETAILS:
+        value = summary.get(key)
+        if isinstance(value, dict):
+            value = (
+                f"{value['name']} (namespace {value['namespace']}, key {value['key']}, "
+                f"context {value.get('context') or '-'})"
+            )
+        if value:
+            lines.append(f"{label}: {value}")
+    return lines
+
+
+def emit(value: Summary, output: str, render: Renderer) -> None:
+    """One result on stdout: a document, a KIND/NAME line, or a short text result."""
+    from ai_grid_e2e.rendering import DOCUMENT_FORMATS, dump
+
+    if output in DOCUMENT_FORMATS:
+        dump(value, output)
+    elif output == "name":
+        print(f"{value['kind']}/{value['name']}")
+    elif value["result"] == "preview":
+        print(f"{value['kind']}/{value['name']} (preview)")
+        render(value, "text")
+    else:
+        print(f"{value['kind']}/{value['name']} {value['result']}")
+        for line in details(value):
+            print(line)
+
+
 def run_mutation(
     args: argparse.Namespace,
     summary: Summary,
@@ -84,6 +146,10 @@ def run_mutation(
     apply: Callable[[], Summary],
     replay_arguments: Callable[[bool], list[str]],
     render: Renderer,
+    resource: str,
+    name: str,
+    result_name: Callable[[Summary], str] | None = None,
+    existed: bool = False,
     confirmation: Confirmation | None = None,
     changed: bool = True,
     question: str = "Apply these changes?",
@@ -91,20 +157,49 @@ def run_mutation(
     target: Summary | None = None,
     before_apply: Callable[[], None] | None = None,
 ) -> None:
-    """JSON stdout is exactly one final object; dry-run never prompts or writes.
+    """kubectl-style output: stdout holds exactly one result; dry-run never prompts or writes.
 
-    Destructive interactive consent is the exact-target prompt. Ordinary changes
-    use yes/no. A replay always omits consent so replaying requires fresh approval.
+    ``render`` prints the human preview. A preview shown before applying goes to
+    stderr (interactive or ``-v``); the applied result is ``KIND/NAME RESULT``.
+    Removing a missing target (nothing to change) is NotFound unless
+    ``--ignore-not-found``. Destructive interactive consent is the exact-target
+    prompt; ordinary changes use yes/no. A replay always omits consent.
     """
+    from ai_grid_e2e.errors import NotFoundError
+    from ai_grid_e2e.rendering import warn
+
     args = invocation(args)
-    requested = not args.dry_run and (args.apply or args.interactive and changed)
-    deferred = args.output == "json" and requested
+    verbose = bool(getattr(args, "verbose", 0))
     event("mutation_plan", summary=summary)
-    if deferred:
-        with redirect_stdout(sys.stderr):
-            render(summary, "text")
+    if args.verb in REMOVAL_VERBS and not changed:
+        if not getattr(args, "ignore_not_found", False):
+            raise NotFoundError(f'{resource} "{name}" not found.')
+        event("not_found_ignored", resource=resource, target=name)
+        if args.output not in ("text", "name"):
+            emit(
+                document(
+                    summary,
+                    resource=resource,
+                    name=name,
+                    result="not-found",
+                    changed=False,
+                    dry_run=bool(args.dry_run),
+                ),
+                args.output,
+                render,
+            )
+        return
+    requested = not args.dry_run and (args.apply or args.interactive and changed)
+    preview = document(
+        summary, resource=resource, name=name, result="preview", changed=changed, dry_run=True
+    )
+    warn(summary.get("warnings", []))
+    if requested:
+        if args.interactive or verbose:
+            with redirect_stdout(sys.stderr):
+                render(preview, "text")
     else:
-        render(summary, args.output)
+        emit(preview, args.output, render)
     execute = bool(args.apply and not args.dry_run)
     if requested and confirmation is not None and changed:
         confirm_target(confirmation, interactive=args.interactive, reader=reader)
@@ -125,9 +220,32 @@ def run_mutation(
         if before_apply is not None:
             before_apply()
         result = apply()
-        render(result, args.output)
+        done = changed and result.get("status") not in UNCHANGED_STATUSES
+        word = (
+            "unchanged"
+            if not done
+            else "configured"
+            if existed and args.verb in ("create", "deploy")
+            else VERB_RESULTS[args.verb]
+        )
+        warn(w for w in result.get("warnings", []) if w not in summary.get("warnings", []))
+        if verbose:
+            with redirect_stdout(sys.stderr):
+                render(result, "text")
+        emit(
+            document(
+                result,
+                resource=resource,
+                name=result_name(result) if result_name else name,
+                result=word,
+                changed=done,
+                dry_run=False,
+            ),
+            args.output,
+            render,
+        )
     else:
-        if deferred:
-            render(summary, args.output)
+        if requested and args.output != "text":
+            emit(preview, args.output, render)
         if changed:
             print(not_applied_notice(args, confirmation, declined=requested), file=sys.stderr)

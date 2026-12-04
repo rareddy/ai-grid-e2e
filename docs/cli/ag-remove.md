@@ -6,7 +6,7 @@
 
 Remove a resource after ownership, protection and dependency checks.
 
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Deletion requires exact-target confirmation. Preview the target first; use the resource's --confirm-* option for automation. --allow-unmanaged, where supported, overrides ownership only. Models use ag undeploy model.
+Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Deletion requires exact-target confirmation. Preview the target first; use the resource's --confirm-* option for automation. --allow-unmanaged, where supported, overrides ownership only. A missing target fails with exit 1 (NotFound), even for a preview; --ignore-not-found makes it a successful no-op with result not-found. Models use ag undeploy model.
 
 ```text
 ag remove [-h] [-f FILENAME] {realm,user,group,subscription,organization,api-key} ...

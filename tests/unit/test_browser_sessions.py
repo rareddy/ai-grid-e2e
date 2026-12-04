@@ -258,6 +258,36 @@ def test_genai_extension_does_not_allow_other_sources_or_writes(owner, suffix, m
     owner.context.request.fetch.assert_not_called()
 
 
+USAGE_QUERY = (
+    "/maas-portal/perses/api/proxy/projects/redhat-ods-monitoring/datasources/"
+    "maas-portal-usage-logs-multi-tenancy/loki/api/v1/query"
+)
+
+
+@pytest.mark.parametrize("suffix", ["", "_range"])
+def test_usage_reads_go_through_the_portal_perses_proxy(owner, suffix):
+    owner.context.request.fetch.return_value.status = 200
+    owner.context.request.fetch.return_value.json.return_value = {"status": "success"}
+    url = ORIGIN + USAGE_QUERY + suffix + "?query=%7Bservice_name%3D%22x%22%7D"
+    assert owner.fetch({"url": url, "method": "GET"})["status"] == 200
+
+
+@pytest.mark.parametrize(
+    "path,method",
+    [
+        (USAGE_QUERY, "POST"),
+        (USAGE_QUERY.replace("/query", "/labels"), "GET"),
+        ("/maas-portal/perses/api/api/v1/projects", "GET"),
+        ("/maas-portal/perses/api/proxy/projects/p/datasources/d/prometheus/api/v1/query", "GET"),
+        (USAGE_QUERY.replace("/maas-portal", ""), "GET"),
+    ],
+)
+def test_usage_extension_allows_only_loki_reads(owner, path, method):
+    with pytest.raises(KeycloakError, match="outside"):
+        owner.fetch({"url": ORIGIN + path, "method": method})
+    owner.context.request.fetch.assert_not_called()
+
+
 def test_older_worker_reports_reload_without_closing_identity(monkeypatch):
     client = BrowserSession(Mock())
     monkeypatch.setattr(
@@ -426,6 +456,27 @@ def test_session_list_never_authenticates_or_launches_browser(config, monkeypatc
     assert inventory.call_args.kwargs == {"stop": False, "all_sessions": True}
 
 
+def test_session_list_without_session_lists_all_after_real_settings(monkeypatch, tmp_path, capsys):
+    # Real settings() fills in the default session name; listing must still cover all.
+    monkeypatch.setattr(
+        configuration.Environment,
+        "load",
+        lambda *args: configuration.Environment([], tenant={"url": ORIGIN}, selected_context="ctx"),
+    )
+    path = tmp_path / "environment.yaml"
+    path.touch()
+    inventory = Mock(return_value=[])
+    monkeypatch.setattr(session_cli, "session_inventory", inventory)
+    session_cli.session_command(
+        parser().parse_args(["get", "sessions", "--environment", str(path)])
+    )
+    assert inventory.call_args.kwargs == {"stop": False, "all_sessions": True}
+    session_cli.session_command(
+        parser().parse_args(["get", "sessions", "--session", "x", "--environment", str(path)])
+    )
+    assert inventory.call_args.kwargs == {"stop": False, "all_sessions": False}
+
+
 def test_login_and_logout_cli_use_shared_session(config, monkeypatch, capsys):
     monkeypatch.setattr(session_cli, "settings", lambda _: config)
 
@@ -582,3 +633,60 @@ def test_automatic_client_refuses_old_worker_without_identity_protocol(config, m
         with managed_browser_session(config, interactive=False):
             pytest.fail("Old worker must not expose another user's authenticated connection")
     proxy.close.assert_called_once()
+
+
+class _Pipe:
+    """A socket stand-in whose stream answers each request with ok."""
+
+    def __init__(self, broken_close=False):
+        self.sent = []
+        self.broken_close = broken_close
+        self.closed = False
+
+    def makefile(self, _mode):
+        pipe = self
+
+        class Stream(io.BytesIO):
+            def write(self, data):
+                pipe.sent.append(json.loads(data))
+                return len(data)
+
+            def flush(self):
+                pass
+
+            def readline(self, _limit=-1):
+                return b'{"ok": true, "status": 200}\n'
+
+            def close(self):
+                if pipe.broken_close:
+                    pipe.broken_close = False  # Only the first close fails, as for a socket.
+                    raise BrokenPipeError(32, "Broken pipe")
+
+        return Stream()
+
+    def close(self):
+        self.closed = True
+
+
+def test_idle_session_renews_its_lease_before_sending(monkeypatch):
+    session = browser_sessions.BrowserSession(_Pipe())
+    order = []
+    session.renew = lambda: order.append("renew")
+    session.call("fetch", url="u", method="GET")
+    assert order == []  # Recently used: no renewal.
+    session.last_used = time.monotonic() - browser_sessions.LEASE_RENEW_SECONDS - 1
+    session.call("fetch", url="u", method="POST")
+    assert order == ["renew"]
+
+
+def test_acquire_never_triggers_renewal():
+    session = browser_sessions.BrowserSession(_Pipe())
+    session.renew = Mock(side_effect=AssertionError("acquire must not renew"))
+    session.last_used = 0
+    session.call("acquire")
+
+
+def test_closing_a_connection_the_worker_ended_does_not_raise():
+    pipe = _Pipe(broken_close=True)
+    browser_sessions.BrowserSession(pipe).close()
+    assert pipe.closed

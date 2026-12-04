@@ -85,7 +85,7 @@ otherwise automation is the default.
 | --- | --- |
 | `subscription` | `spec.owner` (users/groups), `spec.modelRefs` (models and their token limits), `spec.priority` |
 | `model` | `spec.model` (artifact URI), `spec.replicas`, `spec.baseRefs`, `spec.runtime`, `spec.router`, `spec.main` (image, environment and resources), `spec.scaling`, `spec.placement`, `spec.rollout` |
-| `organization` | `metadata.name` (lowercase DNS name), `spec.domains`, `spec.identityProvider` (add or change in place; removal refused) |
+| `organization` | `metadata.name` (lowercase DNS name), `spec.domains` (at least one), `spec.identityProvider` (add or change in place; removal refused) |
 | `cluster` | `metadata.labels`, `metadata.annotations` |
 
 A subscription model/limit replacement looks like:

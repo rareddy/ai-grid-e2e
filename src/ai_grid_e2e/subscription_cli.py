@@ -220,6 +220,12 @@ def subscription_command(args: argparse.Namespace) -> None:
             apply=apply_changes,
             replay_arguments=replay_fields,
             render=show,
+            resource="subscription",
+            name=(plan.state.get("existing") or {}).get("id") or options.name,
+            result_name=lambda result: str(
+                result.get("subscription_id") or result.get("subscription") or options.name
+            ),
+            existed=plan.state.get("existing") is not None,
             changed=bool(plan.actions),
             reader=ask,
             confirmation=Confirmation("subscription", target, args.confirm_subscription)

@@ -125,11 +125,13 @@ def test_cluster_type_filter_handles_exact_lookup_and_no_matches(catalog, capsys
     catalog["Clusters"] = [
         {"id": "ingress-east", "metadata": {"labels": {"ai-grid/role": "ingress"}}}
     ]
-    assert invoke("get", "cluster", "ingress-east", "--type", "inference", "-o", "json") == 0
-    assert json.loads(capsys.readouterr().out) == []
+    assert invoke("get", "cluster", "ingress-east", "--type", "inference", "-o", "json") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and 'cluster "ingress-east" not found' in captured.err
     assert catalog["requests"] == [("Clusters", "Get", {"id": "ingress-east"})]
     assert invoke("list", "clusters", "--type", "combined") == 0
-    assert "No resources found." in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.out == "" and "No resources found." in captured.err
 
 
 @pytest.mark.parametrize("verb", ["get", "list"])
@@ -154,11 +156,11 @@ def test_provider_text_shows_platform_metadata_not_tenant_readiness(catalog, cap
 @pytest.mark.parametrize("kind,name", [("model", "qe-model"), ("subscription", "qe-standard")])
 def test_exact_lookup_uses_get_without_listing_other_resources(catalog, capsys, kind, name):
     assert invoke("get", kind, name, "-o", "json") == 0
-    assert json.loads(capsys.readouterr().out)[0]["id"] == name
+    assert json.loads(capsys.readouterr().out)["id"] == name
     assert len(catalog["requests"]) == 1 and catalog["requests"][0][1:] == ("Get", {"id": name})
     assert invoke("get", kind, "missing") == 1
     captured = capsys.readouterr()
-    assert not captured.out and "not available in the provider catalog" in captured.err
+    assert not captured.out and f'{kind} "missing" not found' in captured.err
 
 
 def test_all_pages_are_read_without_paging_the_display(catalog, capsys):
@@ -178,8 +180,11 @@ def test_duplicates_are_preserved(catalog, capsys):
 def test_empty_inventory_is_explicit(catalog, capsys, output):
     catalog["Models"] = []
     assert invoke("get", "models", "-o", output) == 0
-    result = capsys.readouterr().out
-    assert json.loads(result) == [] if output == "json" else "No models" in result
+    captured = capsys.readouterr()
+    if output == "json":
+        assert json.loads(captured.out) == []
+    else:
+        assert captured.out == "" and captured.err == "No resources found.\n"
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 500])

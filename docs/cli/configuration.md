@@ -290,7 +290,21 @@ with apiVersion, kind, metadata and spec. Shared connection/identity settings an
 execution/confirmation flags stay outside the document. See
 [resource files](../resource-files.md) for kinds, fields and examples.
 `--debug` (or `AG_DEBUG=1`) exposes sanitized stack locations for unexpected
-failures. `-v` adds safe inference HTTP evidence to stderr.
+failures. `-v` adds safe inference HTTP evidence, and the full plan/result detail of
+changes, to stderr.
+
+## Output and exit codes
+
+`-o`/`--output` selects `text` (default: tables, or `KIND/NAME RESULT` for applied
+changes), `json`, `yaml` or `name` (`KIND/NAME`). stdout holds only the result;
+prompts, previews shown before applying, notices, warnings and errors go to stderr.
+`get KIND NAME` returns the single object; an empty list prints `No resources found.`
+on stderr and exits 0. Change results carry `kind`, `name`, `result`, `changed` and
+`dry_run`. Exit codes: 0 success (including unchanged, preview and empty lists), 1
+error (including not found), 2 invalid command line, 130 interrupted. `remove` and
+`undeploy` fail on a missing target unless `--ignore-not-found` is given. `ag query`
+always prints the OpenAI-compatible JSON response. See
+[output and exit codes](../automation.md#output-and-exit-codes).
 
 Add environment-specific protections in `contexts[].context.protected`:
 
@@ -311,7 +325,8 @@ The client blocks writes and disables implicit admin credentials; it cannot redu
 privileges already granted to an explicitly supplied token or service account.
 
 Browser workers close after 30 minutes without a client connection. Idle client
-leases expire after 35 seconds. Session inventory reports age and idle seconds.
+leases expire after 35 seconds; a command that waits longer (for example at an apply
+question) reconnects and re-verifies the same signed-in user before its next request. Session inventory reports age and idle seconds.
 Use explicit logout in live CI teardown even when a test fails.
 
 ## Shared options
@@ -337,7 +352,8 @@ Commands accept a subset of these options; consult the command help. Flags follo
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--interactive, -i` | flag | `false` | Prompt for inputs or confirm configured defaults; otherwise run automatically |
-| `--output, -o` | string | `text` | Output format. Choices: `text`, `json`. |
+| `--output, -o` | string | `text` | Output format: text (default human table/summary), json, yaml or name. Choices: `text`, `json`, `yaml`, `name`. |
+| `--ignore-not-found` | flag | `false` | Succeed without changes when the target does not exist. |
 
 ### Hosting
 

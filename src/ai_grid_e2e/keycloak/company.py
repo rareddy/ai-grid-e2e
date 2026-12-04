@@ -137,10 +137,9 @@ def plan_idp_file(path: Path, document: dict[str, Any], *, removing: bool) -> Id
     if saved is None:
         return IdpFilePlan(path, document, f"Write organization IdP config {path}")
     if saved != document:
-        raise AgError(
-            f"Organization IdP config {path} exists with other content; it was not "
-            "overwritten. Choose another --idp-file or remove it."
-        )
+        # The file is derived from the realm; a stale one (e.g. another environment's
+        # Keycloak) is replaced. Non-private or non-JSON files are still refused above.
+        return IdpFilePlan(path, document, f"Overwrite organization IdP config {path}")
     return IdpFilePlan(path, document)
 
 
@@ -296,7 +295,7 @@ def apply_company_realm(
             client_secret(kc, path),
         )
     if plan.idp and plan.idp.action:
-        # Re-check just before writing: never overwrite a file that appeared meanwhile.
+        # Re-check just before writing: skip an identical file, refuse a non-private one.
         current = plan_idp_file(plan.idp.path, plan.idp.document, removing=False)
         if current.action:
             write_private(current.path, current.document)

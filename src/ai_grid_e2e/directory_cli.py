@@ -4,13 +4,13 @@ import argparse
 import hashlib
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from typing import Any
 
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.cli_support import prompt
+from ai_grid_e2e.cli_support import prompt, show_fields
 from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import load_environment
 from ai_grid_e2e.directory_access import (
@@ -36,7 +36,7 @@ from ai_grid_e2e.keycloak.target import Target
 from ai_grid_e2e.keycloak.transport import Keycloak
 from ai_grid_e2e.keycloak.users import UserOptions, apply_user_patch, plan_user_patch
 from ai_grid_e2e.mutations import run_mutation
-from ai_grid_e2e.rendering import render, table
+from ai_grid_e2e.rendering import Column, print_items
 from ai_grid_e2e.secret_prompt import read_secret
 
 DIRECTORY_ERROR_FLAGS = {
@@ -94,7 +94,9 @@ def directory_command(args: argparse.Namespace) -> None:
                         ),
                         "--apply" if execute else "--dry-run",
                     ],
-                    render=lambda value, output: render(value, output),
+                    render=show_fields,
+                    resource="user",
+                    name=args.name,
                     question="Apply user grants/state?",
                     before_apply=lambda: event(
                         "directory_patch",
@@ -105,34 +107,57 @@ def directory_command(args: argparse.Namespace) -> None:
                     ),
                 )
                 return
-            readers = {
-                "user": (list_users, get_user),
-                "group": (list_groups, get_group),
-            }
+            items: list[dict[str, Any]]
             if args.resource == "realm":
                 items = [get_realm(kc, args.name)] if args.name else list_realms(kc)
-                if args.output != "json":
-                    render_realms(items)
-                    return
+            elif args.resource == "user":
+                items = (
+                    [get_user(kc, args.realm, args.name)]
+                    if args.name
+                    else list_users(kc, args.realm)
+                )
             else:
-                listing, exact = readers[args.resource]
-                items = [exact(kc, args.realm, args.name)] if args.name else listing(kc, args.realm)
-            render(items, args.output)
+                items = (
+                    [get_group(kc, args.realm, args.name)]
+                    if args.name
+                    else list_groups(kc, args.realm)
+                )
+            kind, columns, name = DIRECTORY_VIEWS[args.resource]
+            print_items(items, args.output, kind=kind, columns=columns, name=name, exact=args.name)
 
 
-def render_realms(items: list[dict[str, Any]]) -> None:
-    table(
-        [
-            (
-                str(item.get("realm") or "-"),
-                str(item.get("id") or "-"),
-                str(item.get("enabled", "-")),
-                str(item.get("displayName") or "-"),
-            )
-            for item in sorted(items, key=lambda item: str(item.get("realm")))
-        ],
-        ("NAME", "ID", "ENABLED", "DISPLAY NAME"),
-    )
+DIRECTORY_VIEWS: dict[str, tuple[str, tuple[Column, ...], Callable[[dict[str, Any]], object]]] = {
+    "realm": (
+        "realm",
+        (
+            ("NAME", lambda item: item.get("realm")),
+            ("ID", lambda item: item.get("id")),
+            ("ENABLED", lambda item: item.get("enabled")),
+            ("DISPLAY NAME", lambda item: item.get("displayName")),
+        ),
+        lambda item: item.get("realm"),
+    ),
+    "user": (
+        "user",
+        (
+            ("USERNAME", lambda item: item.get("username")),
+            ("ID", lambda item: item.get("id")),
+            ("EMAIL", lambda item: item.get("email")),
+            ("VERIFIED", lambda item: item.get("emailVerified")),
+            ("ENABLED", lambda item: item.get("enabled")),
+            ("GROUPS", lambda item: item.get("groups")),
+        ),
+        lambda item: item.get("username"),
+    ),
+    "group": (
+        "group",
+        (
+            ("PATH", lambda item: item.get("path")),
+            ("ID", lambda item: item.get("id")),
+        ),
+        lambda item: item.get("path"),
+    ),
+}
 
 
 def directory_overrides(args: argparse.Namespace) -> DirectoryOverrides:

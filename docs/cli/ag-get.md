@@ -51,7 +51,7 @@ To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omittin
 ## See Also
 
 - [ag](README.md) — parent command
-- [ag get usage](ag-get-usage.md) — Fetch provider usage-log request counts, recorded tokens or individual records.
+- [ag get usage](ag-get-usage.md) — Fetch usage-log request counts, recorded tokens or individual records, as provider or tenant.
 - [ag get model](ag-get-model.md) — Read a model in the selected scope.
 - [ag get subscription](ag-get-subscription.md) — Read a subscription in the selected scope.
 - [ag get organization](ag-get-organization.md) — Read an organization in the selected scope.

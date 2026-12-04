@@ -129,6 +129,7 @@ KINDS = (
         "organization",
         "organizations",
         verbs=LIFECYCLE | {"patch"},
+        requires={"create": ("spec.domains",)},
         spec={
             "domains": "domain",
             "realm": "realm",

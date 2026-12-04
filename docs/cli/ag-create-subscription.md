@@ -11,6 +11,11 @@ subscription creation. Preview is the default; add --apply to save, or --dry-run
 to suppress interactive apply confirmation. Saving the catalog does not establish
 quota/entitlement propagation.
 
+NAME is a requested base of at most 49 characters: the provider appends a generated
+suffix and returns the final ID, which the result reports as Subscription ID. The
+requested name is kept as the openshift.io/display-name annotation, so later get,
+patch and remove commands accept it as well as the ID.
+
 Supply group names with repeated --group flags or spec.groups in a resource file.
 With -i and no supplied groups, enter comma-separated names. Names must match token
 groups; default creation does not connect to Keycloak or validate directory definitions.

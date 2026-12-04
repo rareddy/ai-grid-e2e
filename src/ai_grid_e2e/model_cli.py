@@ -11,7 +11,13 @@ from ai_grid_e2e.cli_support import ask_yes_no
 from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
-from ai_grid_e2e.models import ModelOptions, apply_model, placement_clusters, plan_model
+from ai_grid_e2e.models import (
+    ModelOptions,
+    apply_model,
+    placement_clusters,
+    plan_model,
+    require_default_image_capacity,
+)
 from ai_grid_e2e.mutations import Confirmation, run_mutation
 from ai_grid_e2e.provider_cli import resolve_provider_target
 
@@ -148,7 +154,7 @@ def model_command(args: argparse.Namespace) -> None:
         if args.interactive and args.base_ref is None and args.image is None:
             ref = ask(
                 "Installed serving preset name (--base-ref; for images use --image; "
-                "blank uses default vLLM configuration): "
+                "blank uses the default NVIDIA vLLM image, which needs GPUs): "
             ).strip()
             args = args.with_options(base_ref=[ref] if ref else [])
         options = ModelOptions(
@@ -161,6 +167,10 @@ def model_command(args: argparse.Namespace) -> None:
             args.image,
             tuple(args.request or []),
             tuple(args.limit or []),
+        )
+        target = args.state.provider_target
+        require_default_image_capacity(
+            options, target.context if target else None, target.kubeconfig if target else None
         )
         summary = plan_model(provider, options)
         event("plan", summary=summary)
@@ -181,6 +191,8 @@ def model_command(args: argparse.Namespace) -> None:
             apply=apply_deployment,
             replay_arguments=lambda execute: model_replay(args, options, apply=execute),
             render=show,
+            resource="model",
+            name=options.name,
             reader=ask,
             question="Apply this deployment?",
             target={"provider_url": provider.base},
@@ -223,6 +235,8 @@ def undeploy_command(args: argparse.Namespace) -> None:
             apply=apply_changes,
             replay_arguments=replay_fields,
             render=show,
+            resource="model",
+            name=args.name,
             changed=bool(summary["actions"]),
             confirmation=Confirmation("model", args.name, args.confirm_model),
             target={"provider_url": provider.base},

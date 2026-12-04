@@ -203,13 +203,26 @@ def test_incompatible_existing_broker_is_never_overwritten(company, conflict):
     assert not server.writes
 
 
-def test_other_idp_config_file_fails_before_remote_creation(company):
+def test_other_idp_config_file_is_overwritten(company):
     server, kc = company
     output = Path("idp/qe-example.json")
     output.parent.mkdir(mode=0o700)
     output.write_text(json.dumps({"config": {"issuer": "https://elsewhere.test"}}))
     output.chmod(0o600)
-    with pytest.raises(AgError, match="exists with other content"):
+    plan = plan_company_realm(kc, OPTIONS, **targets({}))
+    assert f"Overwrite organization IdP config {output.absolute()}" in plan.actions
+    apply_company_realm(kc, OPTIONS, **targets({}))
+    assert json.loads(output.read_text()) == IDP
+    assert output.stat().st_mode & 0o777 == 0o600
+
+
+def test_non_private_idp_config_file_is_refused_before_remote_creation(company):
+    server, kc = company
+    output = Path("idp/qe-example.json")
+    output.parent.mkdir(mode=0o700)
+    output.write_text(json.dumps({"config": {"issuer": "https://elsewhere.test"}}))
+    output.chmod(0o644)
+    with pytest.raises(AgError, match="not a private JSON file"):
         apply_company_realm(kc, OPTIONS, **targets({}))
     assert not server.writes
     assert json.loads(output.read_text()) == {"config": {"issuer": "https://elsewhere.test"}}
@@ -398,10 +411,10 @@ def test_cli_group_options(company, monkeypatch, capsys, flags, expected):
         yield kc, []
 
     monkeypatch.setattr("ai_grid_e2e.realm_cli.keycloak_connection", connection)
-    assert main(["create", "realm", OPTIONS.name, "--url", BASE, *flags, "--apply"]) == 0
+    args = ["create", "realm", OPTIONS.name, "--url", BASE, *flags, "--apply", "-o", "json"]
+    assert main(args) == 0
     assert set(realm_groups(server)) == expected
-    shown = {"[]": "admins, users", "['--no-groups']": "-"}.get(str(flags), "a, b")
-    assert "Directory groups: " + shown in capsys.readouterr().out
+    assert set(json.loads(capsys.readouterr().out)["groups"]) == expected
 
 
 def test_cli_refuses_group_and_no_groups_together(company, monkeypatch, capsys):

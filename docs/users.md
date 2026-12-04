@@ -159,7 +159,8 @@ uv run ag remove user bob --realm acme-corp --cluster ai-grid-hub \
 
 Unmarked existing accounts additionally require `--allow-unmanaged`, which selects
 that one user for deletion without claiming prior ownership. All other user safeguards
-and exact target confirmation still apply. A missing user is a no-op. The command verifies
+and exact target confirmation still apply. A missing user is an error (exit 1) unless
+`--ignore-not-found` is given. The command verifies
 absence after deletion; repeating a successful cleanup does not delete other accounts.
 Confirmation is audited and omitted from replay commands to require fresh authorization.
 

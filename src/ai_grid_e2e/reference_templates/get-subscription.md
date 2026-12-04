@@ -28,4 +28,4 @@ manifest_options:
 - acme-alice
 ---
 
-Tenant scope defaults to the authenticated domain admin's administered inventory. --as provider reads the platform catalog. API-key creation uses personal eligible subscriptions, which can differ from this administered inventory. Exact names must match uniquely; use an ID to disambiguate.
+Tenant scope defaults to the authenticated domain admin's administered inventory. --as provider reads the platform catalog. API-key creation uses personal eligible subscriptions, which can differ from this administered inventory. Exact names must match uniquely; use an ID to disambiguate. With --as provider, NAME is the generated subscription ID or the requested name kept in the display-name annotation.

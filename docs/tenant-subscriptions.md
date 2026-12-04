@@ -20,7 +20,7 @@ Text output shows subscription names, organization IDs, owner groups, models and
 returned token limits/windows. `unlimited` is shown only when explicitly returned;
 missing limits are labelled `not returned`. There is no paging. The optional name
 matches the exact subscription identifier, not its display name. An empty inventory
-is explicit; authentication failures, unavailable endpoints and malformed responses
+prints `No resources found.` on stderr and exits 0; authentication failures, unavailable endpoints and malformed responses
 are errors. Duplicate backend rows are preserved.
 
 This is the tenant administrator's inventory, which includes subscriptions they
@@ -34,7 +34,8 @@ only rows carrying the server's `admin` role. No fallback to the portal's platfo
 `/all-subscriptions` list is attempted. API-key creation continues to use its personal
 subscription selector through `/subscriptions`.
 
-JSON output preserves the selected endpoint's unwrapped array. Portal admin items use
+JSON output preserves the selected endpoint's unwrapped array (the single object for
+an exact name). Portal admin items use
 `name`, `modelRefs[].tokenRateLimits` and `tokenMetadata.organizationId`; direct-token
 items use `subscription_id_header`, `model_refs[].token_rate_limits` and
 `organization_id`. Other returned fields are retained. This inventory does not prove

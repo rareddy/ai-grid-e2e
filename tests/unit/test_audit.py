@@ -10,6 +10,7 @@ import pytest
 
 from ai_grid_e2e.audit import Audit, AuditError, active, safe_argv
 from ai_grid_e2e.cli import main
+from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak import discovery
 from ai_grid_e2e.keycloak.transport import Keycloak
 
@@ -165,3 +166,36 @@ def test_plain_realm_replay_uses_only_current_parser_flags(tmp_path, monkeypatch
     parsed = parser().parse_args(replay_args)
     assert parsed.name == "qe-company" and parsed.dry_run
     assert "--app-client" not in replay_args and "--connect-to-grid" not in replay_args
+
+
+def test_failed_oc_command_names_operation_context_and_hint_without_stderr() -> None:
+    with patch("subprocess.run") as run:
+        run.return_value.returncode = 1
+        run.return_value.stderr = "error: an error on the server (private-detail)"
+        with pytest.raises(AgError) as raised:
+            discovery.oc(
+                [
+                    "get",
+                    "route",
+                    "ai-grid-provider-console",
+                    "-n",
+                    "ai-grid-provider-console",
+                    "-o",
+                    "json",
+                    "--request-timeout=30s",
+                ],
+                "hub",
+            )
+    message = str(raised.value)
+    assert message.startswith("Cluster command failed (unknown) on context hub: ")
+    assert "oc get route ai-grid-provider-console in namespace ai-grid-provider-console" in message
+    assert "retry if the cluster was briefly unreachable" in message
+    assert "private-detail" not in message and "json" not in message
+
+
+def test_timed_out_oc_command_suggests_retry() -> None:
+    with patch("subprocess.run") as run:
+        run.return_value.returncode = 1
+        run.return_value.stderr = "Unable to connect to the server: i/o timeout"
+        with pytest.raises(AgError, match=r"\(timeout\) on context hub: oc get route x; .*retry"):
+            discovery.oc(["get", "route", "x"], "hub")

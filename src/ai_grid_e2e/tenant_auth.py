@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import replace
+from typing import Any
 
 from ai_grid_e2e.cluster_discovery import oc
 from ai_grid_e2e.command_context import command_context, invocation
@@ -58,7 +59,10 @@ def settings(args: argparse.Namespace) -> TenantTarget:
     if args.interactive and not management:
         from ai_grid_e2e.login_prompt import interactive_login_details
 
-        args = interactive_login_details(args, config, config.get("identities", {}))
+        def live(session: str) -> bool:
+            return session_is_live(args, environment, dict(config), session)
+
+        args = interactive_login_details(args, config, config.get("identities", {}), live)
     if not (
         args.tenant_url
         or config.get("url")
@@ -96,6 +100,36 @@ def settings(args: argparse.Namespace) -> TenantTarget:
     )
     command_context(args).tenant_target = selected
     return selected
+
+
+def session_is_live(
+    args: argparse.Namespace, environment: Environment | None, config: dict[str, Any], session: str
+) -> bool:
+    """Whether the named browser session is already signed in, without prompting or login."""
+    from ai_grid_e2e.browser_sessions import session_inventory
+
+    if not (args.tenant_url or config.get("url")):
+        return False
+    try:
+        selected = resolve_tenant(
+            replace(
+                environment or Environment([]),
+                tenant=config,
+                source=args.environment.resolve(),
+                selected_context=args.environment_context,
+            ),
+            TenantOverrides(
+                url=args.tenant_url,
+                ca_file=args.tenant_ca_file,
+                session=session,
+                insecure=args.insecure,
+            ),
+            read_routes=oc,
+        )
+        items = session_inventory(selected)
+    except AgError:
+        return False
+    return any(item["session"] == session and item["state"] == "authenticated" for item in items)
 
 
 def browser_login_replay(args: argparse.Namespace) -> list[str]:

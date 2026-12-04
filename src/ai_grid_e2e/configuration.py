@@ -15,13 +15,14 @@ from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.environment import load_environment as read_environment
 from ai_grid_e2e.errors import ConfigError
 from ai_grid_e2e.policy import active as protection_policy
+from ai_grid_e2e.rendering import OUTPUT_FORMATS
 
 DEFAULT_ENVIRONMENT = Path(".config/ai-grid.yaml")
 
 OPTION_GROUPS: dict[str, tuple[str, ...]] = {
     "diagnostics": ("debug", "verbose"),
     "environment": ("environment", "environment_context"),
-    "interaction": ("interactive", "output"),
+    "interaction": ("interactive", "output", "ignore_not_found"),
     "hosting": ("context", "cluster", "kubeconfig"),
     "provider": (
         "provider_context",
@@ -228,7 +229,18 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
     ),
     "output": (
         ("--output", "-o"),
-        {"choices": ["text", "json"], "default": "text", "help": "Output format."},
+        {
+            "choices": list(OUTPUT_FORMATS),
+            "default": "text",
+            "help": "Output format: text (default human table/summary), json, yaml or name.",
+        },
+    ),
+    "ignore_not_found": (
+        ("--ignore-not-found",),
+        {
+            "action": "store_true",
+            "help": "Succeed without changes when the target does not exist.",
+        },
     ),
 }
 

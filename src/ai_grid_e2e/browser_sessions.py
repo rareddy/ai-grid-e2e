@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -34,7 +34,13 @@ from ai_grid_e2e.private_files import private_directory as private_directory
 from ai_grid_e2e.private_files import read_private as read_private
 from ai_grid_e2e.private_files import state_root
 from ai_grid_e2e.private_files import write_private as write_private
-from ai_grid_e2e.tenant import PORTAL_MODELS_PATH, TenantAPI, TenantAuthenticationError
+from ai_grid_e2e.tenant import (
+    PORTAL_MODELS_PATH,
+    PORTAL_PERSES_PREFIX,
+    PORTAL_USAGE_QUERY,
+    TenantAPI,
+    TenantAuthenticationError,
+)
 
 MAX_MESSAGE = 8 * 1024 * 1024
 
@@ -236,12 +242,28 @@ class BrowserResponse:
         return self.body
 
 
+# The worker ends a client's lease after 35 seconds without a request (serve()).
+LEASE_RENEW_SECONDS = 25
+
+
 class BrowserSession:
     def __init__(self, connection: socket.socket) -> None:
         self.connection = connection
         self.stream = connection.makefile("rwb")
+        self.last_used = time.monotonic()
+        # Set by managed_browser_session: reconnects and re-verifies the same session.
+        self.renew: Callable[[], None] | None = None
 
     def call(self, operation: str, **arguments: Any) -> dict[str, Any]:
+        # A command can wait longer than the worker's lease (for example at an apply
+        # question). Renew before sending, so no request goes to a closed connection.
+        if (
+            operation != "acquire"
+            and self.renew is not None
+            and time.monotonic() - self.last_used > LEASE_RENEW_SECONDS
+        ):
+            self.renew()
+        self.last_used = time.monotonic()
         try:
             send(self.stream, {"operation": operation, **arguments})
             result = receive(self.stream)
@@ -272,12 +294,11 @@ class BrowserSession:
             )
         except AgError as exc:
             # A running worker retains the endpoint guard from when it was launched.
-            if (
-                url.endswith(PORTAL_MODELS_PATH)
-                and str(exc) == "Browser request is outside the selected session's tenant API."
-            ):
+            if (url.endswith(PORTAL_MODELS_PATH) or "/perses/api/proxy/" in url) and str(
+                exc
+            ) == "Browser request is outside the selected session's tenant API.":
                 raise AgError(
-                    "Browser worker predates the current model-discovery endpoint. "
+                    "Browser worker predates this endpoint. "
                     "Run ag logout for this session, then ag login with the same session and TLS "
                     "settings to load the updated worker."
                 ) from None
@@ -290,8 +311,12 @@ class BrowserSession:
         )
 
     def close(self) -> None:
+        # The worker may already have ended this connection; closing must not replace
+        # the error that is being reported.
         try:
             self.stream.close()
+        except OSError:
+            pass
         finally:
             self.connection.close()
 
@@ -346,6 +371,33 @@ def managed_browser_session(
             user_subject=result["subject"],
             reused=result["reused"],
         )
+        subject = result["subject"]
+
+        def renew() -> None:
+            session.close()
+            fresh = open_worker(spec, start=False)
+            fresh.settimeout(config.get("login_timeout", 300) + 60)
+            session.connection, session.stream = fresh, fresh.makefile("rwb")
+            renewed = session.call(
+                "acquire",
+                scope=spec.scope,
+                session=spec.name,
+                url=spec.origin,
+                interactive=False,
+                insecure=spec.insecure,
+                ca_file=spec.ca_file,
+                login_timeout=config.get("login_timeout", 300),
+                credentials=None,
+                browser=config.get("browser", "chrome" if automatic else "chromium"),
+                headless=not config.get("headed", False),
+                network_id=spec.network_id,
+                proxy=NetworkPolicy.resolve(config.get("network")).browser_proxy(),
+            )
+            if renewed.get("subject") != subject:
+                raise AgError("Browser session identity changed; sign in again.")
+            event("browser_session_renewed", session=spec.name)
+
+        session.renew = renew
         yield session
     finally:
         session.close()  # Release this lease; the worker keeps the browser alive.
@@ -508,13 +560,21 @@ class BrowserOwner:
         decoded_path = unquote(target.path)
         method = request.get("method", "GET")
         model_discovery = target.path + "?" + target.query == PORTAL_MODELS_PATH and method == "GET"
+        # Usage logs: Loki reads through the portal's Perses proxy, GET only.
+        usage_read = (
+            method == "GET"
+            and target.path.startswith(PORTAL_PERSES_PREFIX + "/")
+            and PORTAL_USAGE_QUERY.fullmatch(target.path[len(PORTAL_PERSES_PREFIX) :]) is not None
+        )
         if (
             target.scheme != origin.scheme
             or target.hostname != origin.hostname
             or (target.port or 443) != (origin.port or 443)
             or target.username
             or target.password
-            or not (target.path.startswith("/maas-portal/maas/api/v1/") or model_discovery)
+            or not (
+                target.path.startswith("/maas-portal/maas/api/v1/") or model_discovery or usage_read
+            )
             or "\\" in decoded_path
             or any(part in (".", "..") for part in decoded_path.split("/"))
             or target.fragment

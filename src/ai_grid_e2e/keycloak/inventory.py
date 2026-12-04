@@ -3,7 +3,7 @@
 from difflib import get_close_matches
 from typing import Any
 
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, NotFoundError
 from ai_grid_e2e.keycloak.groups import group_definitions
 from ai_grid_e2e.keycloak.realm import realm_path
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
@@ -26,8 +26,10 @@ def _project(item: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
 
 
 def _exact(items: list[dict[str, Any]]) -> dict[str, Any]:
+    if not items:
+        raise NotFoundError("Resource was not found.")
     if len(items) != 1:
-        raise AgError("Resource was not found or was ambiguous.")
+        raise AgError("Resource name was ambiguous; use its exact ID.")
     return items[0]
 
 

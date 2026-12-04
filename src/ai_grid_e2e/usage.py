@@ -1,11 +1,17 @@
-"""CPA usage-log queries and recorded-token aggregation; never direct Loki access."""
+"""Usage-log queries and recorded-token aggregation through a Perses relay.
+
+The provider path uses CPA's relay with provider credentials; the tenant path uses
+the portal's Perses proxy as the signed-in user, where maas-api restricts results
+to the caller's organization (and, for the own-usage datasource, to the caller).
+Never direct Loki access.
+"""
 
 import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Protocol
 
 from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.errors import AgError
@@ -110,8 +116,15 @@ def selector(filters: dict[str, str], *, hits: bool = False) -> str:
     )
 
 
+class MonitoringSource(Protocol):
+    def monitoring_get(self, path: str, params: dict[str, str] | None = None) -> Any: ...
+
+
+TENANT_SCOPES = ("own", "organization")
+
+
 class Usage:
-    def __init__(self, provider: Provider, project: str, datasource: str) -> None:
+    def __init__(self, provider: MonitoringSource, project: str, datasource: str) -> None:
         self.provider = provider
         self.project, self.datasource = segment(project), segment(datasource)
         self.path = (
@@ -163,6 +176,51 @@ class Usage:
                 "Loki datasources: " + ", ".join(sorted(names))
             )
         return cls(provider, project, requested or names[0])
+
+    @classmethod
+    def discover_tenant(cls, api: Any, scope: str = "own") -> "Usage":
+        """Select the datasource the portal uses for this signed-in user.
+
+        The MaaS UI backend's ``/usage-dashboards`` returns the user's usage dashboard
+        and, for organization admins only, the admin dashboard after it (odh-dashboard
+        packages/maas/bff usage_dashboards.go). Each queries one Loki datasource.
+        """
+        if scope not in TENANT_SCOPES:
+            raise AgError("Usage --scope must be own or organization.")
+        dashboards = api.request("GET", "/usage-dashboards")
+        if not isinstance(dashboards, list) or not dashboards:
+            raise AgError("The portal returned no usage dashboards for this user.")
+        index = 0 if scope == "own" else 1
+        if index >= len(dashboards):
+            raise AgError(
+                "Organization usage needs an organization admin; "
+                "this user gets only their own usage (--scope own)."
+            )
+        dashboard = dashboards[index]
+        try:
+            project = segment(dashboard["metadata"]["project"])
+        except (KeyError, TypeError):
+            raise AgError("The portal returned invalid usage dashboard metadata.") from None
+        names: set[str] = set()
+
+        def collect(value: Any) -> None:
+            if isinstance(value, dict):
+                source = value.get("datasource")
+                if isinstance(source, dict) and source.get("kind") == "LokiDatasource":
+                    names.add(str(source.get("name")))
+                for item in value.values():
+                    collect(item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect(item)
+
+        collect(dashboard.get("spec"))
+        if len(names) != 1:
+            raise AgError(
+                "The portal usage dashboard does not name exactly one Loki datasource; "
+                "tenant usage can't be read."
+            )
+        return cls(api, project, names.pop())
 
     def query(self, method: str, params: dict[str, str], expected: str) -> list[dict[str, Any]]:
         response = self.provider.monitoring_get(self.path + "/" + method, params)

@@ -1,8 +1,9 @@
 # Fetch usage logs and recorded metrics
 
-Use the **cloud provider admin** identity. The command calls the provider console's
-authenticated Perses relay; it requires neither tenant login, a browser, the `ui`
-extra nor an inference API key. Provider URL/context, token reference and CA settings
+By default (`--as provider`) this uses the **cloud provider admin** identity: the
+command calls the provider console's authenticated Perses relay and requires neither
+tenant login, a browser, the `ui` extra nor an inference API key. `--as tenant` reads
+as a signed-in tenant user instead; see [Tenant usage](#tenant-usage). Provider URL/context, token reference and CA settings
 come from [shared configuration](cli/configuration.md).
 
 ```bash
@@ -89,8 +90,13 @@ The default window is the last hour. `--since` accepts a positive integer follow
 by `s`, `m`, `h`, `d` or `w`; the utility bounds every query to at most seven days.
 Alternatively use `--start` and optional `--end` RFC3339 timestamps with a timezone
 and whole-second precision. `--end` defaults to the current UTC second. The interval
-is **(start,end]**, shared by summaries and log reads. JSON output includes the
-resolved bounds, filters, project, datasource, grouping, rows and truncation flag.
+is **(start,end]**, shared by summaries and log reads. JSON/YAML output is one
+report object with the resolved bounds, filters, project, datasource, grouping, rows
+and truncation flag. Text output prints the window on stderr and the rows as a table
+on stdout (records: time, model, user, key, subscription, cluster, type, code and
+total tokens; summaries: the grouping columns, type, requests and token totals).
+Truncation is a stderr warning. `-o name` is refused because usage rows have no
+resource names.
 
 The default summary uses server-side LogQL aggregation over the entire requested window,
 independently of log-list limits. Rows contain request counts by `response_type`
@@ -147,3 +153,40 @@ datasource `usage-logs-all` through the CPA API using `--context ai-grid-hub`. T
 tokens (148 prompt, 136 completion). The log view returned two selected records and
 correctly marked truncation. No inference was sent or resource changed. This checks
 utility transport and output, not completeness, tenant isolation or UA acceptance.
+
+## Tenant usage
+
+`--as tenant` reads usage as the signed-in tenant user, through the same browser
+session as other tenant commands (`--session`, `-i`, `--insecure`). It uses no
+provider credentials.
+
+```bash
+# The signed-in user's own usage in the last hour, by model.
+uv run ag get usage --as tenant --session alice-coke --insecure --since 1h
+
+# The whole organization, per user (organization admins only).
+uv run ag get usage --as tenant --session alice-coke --insecure \
+  --scope organization --group-by user --group-by model
+```
+
+How it works, mirroring the portal's usage page:
+
+- The MaaS UI backend's `GET /maas-portal/maas/api/v1/usage-dashboards` returns the
+  user's usage dashboard and, for organization admins only, the admin dashboard
+  after it (odh-dashboard `packages/maas/bff`, `usage_dashboards.go`). `ag` takes the
+  Loki datasource each dashboard queries: the first for `--scope own` (default), the
+  second for `--scope organization`. A non-admin asking for `organization` is refused.
+- Queries go through the portal's Perses proxy,
+  `/maas-portal/perses/api/proxy/projects/PROJECT/datasources/DATASOURCE/loki/api/v1/query[_range]`,
+  with the user's session. Only those two Loki reads are allowed through the session.
+- Behind it, maas-api's Loki proxy (`/v1/logs`) forces every query to the caller's
+  organization, and the own-usage datasource (`only_user=true`) also to the caller.
+  Filters can narrow results but cannot widen them.
+- Summaries, `--limit`, `--group-by` and filters work as for the provider.
+  `--datasource` is provider-only; `--scope` is tenant-only.
+
+Requirements: the portal's usage dashboards (`maas-portal-usage-logs`,
+`maas-portal-usage-logs-admin`) and their datasources must be deployed, and the user's
+token must carry an organization (`org_id`), as a CPA-onboarded company user's does.
+Browser sessions started before this feature need `ag logout --session NAME` and a new
+login to load the updated endpoint guard.

@@ -20,6 +20,7 @@ from ai_grid_e2e.models import (
     plan_model,
     plan_undeploy,
     quantity,
+    require_default_image_capacity,
     undeploy_model,
 )
 from ai_grid_e2e.provider import Provider
@@ -347,7 +348,9 @@ def test_provider_context_does_not_need_keycloak(monkeypatch, tmp_path):
     assert args.provider_context is None
 
 
-def test_interactive_blank_preset_can_use_product_defaults(catalog, monkeypatch, tmp_path, capsys):
+def test_interactive_blank_preset_is_refused_without_gpu_check(
+    catalog, monkeypatch, tmp_path, capsys
+):
     install_cli(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     answers = iter(["", "n"])
@@ -369,12 +372,57 @@ def test_interactive_blank_preset_can_use_product_defaults(catalog, monkeypatch,
                 "json",
             ]
         )
-        == 0
+        == 1
     )
-    result = json.loads(capsys.readouterr().out)
-    assert result["status"] == "preview"
-    assert "baseRefs" not in result["desired"]["spec"]
+    assert "hub context" in capsys.readouterr().err
     assert not catalog[0].objects
+
+
+def managed_clusters(monkeypatch, allocatable):
+    calls = []
+
+    def fake_oc(arguments, context=None, kubeconfig=None, **_):
+        calls.append((arguments, context))
+        name = arguments[2]
+        return json.dumps({"status": {"allocatable": allocatable[name]}})
+
+    monkeypatch.setattr("ai_grid_e2e.models.oc", fake_oc)
+    return calls
+
+
+def test_default_image_is_refused_on_clusters_without_gpus(monkeypatch):
+    calls = managed_clusters(
+        monkeypatch,
+        {"inference-a": {"cpu": "64", "nvidia.com/gpu": "2"}, "inference-b": {"cpu": "64"}},
+    )
+    with pytest.raises(KeycloakError, match="no allocatable nvidia.com/gpu: inference-b\\."):
+        require_default_image_capacity(
+            options(clusters=("inference-a", "inference-b"), base_refs=()), "hub"
+        )
+    assert [c[0][:3] for c in calls] == [
+        ["get", "managedcluster", "inference-a"],
+        ["get", "managedcluster", "inference-b"],
+    ]
+    assert all(context == "hub" for _, context in calls)
+
+
+def test_default_image_is_allowed_on_gpu_clusters(monkeypatch):
+    managed_clusters(monkeypatch, {"inference-a": {"nvidia.com/gpu": "1"}})
+    require_default_image_capacity(options(clusters=("inference-a",), base_refs=()), "hub")
+
+
+@pytest.mark.parametrize("changes", [{"base_refs": ("cpu-preset",)}, {"image": "quay.io/x/y:1"}])
+def test_preset_or_image_skips_the_gpu_check(monkeypatch, changes):
+    calls = managed_clusters(monkeypatch, {})
+    require_default_image_capacity(options(**{"base_refs": (), **changes}), None)
+    assert not calls
+
+
+def test_default_image_without_hub_context_is_refused(monkeypatch):
+    calls = managed_clusters(monkeypatch, {})
+    with pytest.raises(KeycloakError, match="--provider-context"):
+        require_default_image_capacity(options(base_refs=()), None)
+    assert not calls
 
 
 def test_undeploy_preview_and_versioned_delete_without_healthy_cluster_requirement(catalog):
@@ -529,10 +577,13 @@ def test_absent_cli_target_cannot_delete_a_model_created_after_preview(
         return summary
 
     monkeypatch.setattr("ai_grid_e2e.models.plan_undeploy", preview_then_create)
-    assert (
-        main(["undeploy", "model", "qe-run-model", "--provider-url", URL, "--apply", "-o", "json"])
-        == 0
-    )
-    assert json.loads(capsys.readouterr().out)["status"] == "catalog-entry-absent"
+    args = ["undeploy", "model", "qe-run-model", "--provider-url", URL, "--apply", "-o", "json"]
+    assert main([*args, "--ignore-not-found"]) == 0
+    assert json.loads(capsys.readouterr().out)["result"] == "not-found"
+    assert "qe-run-model" in backend.objects
+    assert not any(p == "Delete" for p, _ in backend.requests)
+    del backend.objects["qe-run-model"]
+    assert main(args) == 1
+    assert 'model "qe-run-model" not found' in capsys.readouterr().err
     assert "qe-run-model" in backend.objects
     assert not any(p == "Delete" for p, _ in backend.requests)

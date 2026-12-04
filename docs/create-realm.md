@@ -22,7 +22,8 @@ uv run ag create organization acme-corp --context ai-grid-hub \
 The first command asks only for missing realm/placement details and offers to apply
 a preview. Commands without `-i`/`--interactive` run without input collection.
 Without `--apply`, creation and removal preview only. `--dry-run` prevents changes.
-`--output json` emits a single preview/result object. `ai-grid` remains an alias for `ag`.
+`--output json` emits a single preview/result object
+([output and exit codes](automation.md#output-and-exit-codes)). `ai-grid` remains an alias for `ag`.
 The realm result reports its directory groups, the broker Secret's name, namespace,
 key and hub context, and the organization IdP config file.
 
@@ -49,8 +50,10 @@ value. The issuer base is the Keycloak URL that realm creation used.
 - **Location:** `--idp-file PATH`, default `idp/REALM.json` beside the environment
   file (`.config/idp/REALM.json` for the default `.config/ai-grid.yaml`). The file
   is written with mode `0600` in a private `0700` directory.
-- **Repeats:** an identical existing file is kept; a file with other content is
-  refused before any change. Choose another `--idp-file` or remove it.
+- **Repeats:** an identical existing file is kept. A private JSON file with other
+  content (for example, one written for another environment's Keycloak) is
+  overwritten; the preview lists `Overwrite organization IdP config`. A non-private
+  or non-JSON file, or a symlink, is refused before any change.
 - **Removal:** `ag remove realm` deletes the file after confirmed realm deletion if
   it is unchanged, and reports an edited file as retained. Use the same `--idp-file`.
 

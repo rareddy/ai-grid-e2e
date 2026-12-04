@@ -98,11 +98,11 @@ that access distinction; implementation status follows it.
 | `ag create/remove group` | Cloud provider admin; Keycloak administrator credential | Group definitions in the selected company realm |
 | `ag create/remove user` | Cloud provider admin; Keycloak administrator credential | Company users, selected groups and organization role |
 | `ag create/remove subscription` | Cloud provider admin; provider credential; separate directory reader only with `--groups-from-keycloak` | CPA organization identity and subscription lifecycle; optional CLI group-discovery exception; library/removal use CPA only |
-| `ag deploy/undeploy model` | Cloud provider admin; provider credential | Model deployment and inference-cluster placement |
+| `ag deploy/undeploy model` | Cloud provider admin; provider credential | Model deployment and inference-cluster placement; without a preset or image, deploy also reads target ManagedClusters on the hub (read-only GPU capacity check) |
 | `ag create/remove api-key` | Tenant admin's domain identity | Eligible subscription selection; creation/revocation restricted to this user's utility-owned keys |
 | `ag list api-keys`, `ag get api-key NAME_OR_ID` | Tenant domain identity | Own key metadata; never returns a secret |
 | `ag query MODEL_ID` | API-key identity only; no browser, login or SSO | Direct gateway chat inference scoped by the key's subscription, including streaming |
-| `ag get/list usage` | Cloud provider admin; provider credential | Recorded request/token summaries or selected usage-log metadata through the CPA console/Perses relay; no tenant metrics fallback |
+| `ag get/list usage` | Default `--as provider`: cloud provider admin; provider credential. `--as tenant`: signed-in tenant user (browser session) | Provider: recorded request/token summaries or usage-log metadata through the CPA console/Perses relay. Tenant: the same through the portal's Perses proxy, limited by maas-api to the caller's organization (`--scope own` adds the caller); no fallback between the two |
 | `ag patch model/subscription/organization/cluster` | Cloud provider admin; provider credential | Supported fields, version lock and readback |
 | `ag list/get realms/users/groups`, `ag patch user` | Keycloak administrator or explicitly authorized directory credential | Realm-local inventory, direct groups, broker roles and enabled state |
 | `ag list clusters`, `ag get cluster ID` | Cloud provider admin; provider credential | ManagedCluster catalog; Grid membership changes use `patch cluster` |

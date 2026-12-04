@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event
+from ai_grid_e2e.cli_support import show
 from ai_grid_e2e.command_context import Invocation, command_context, invocation
 from ai_grid_e2e.configuration import section_settings
 from ai_grid_e2e.errors import AgError
@@ -115,6 +116,14 @@ def organization_command(args: argparse.Namespace) -> None:
                 ).strip()
                 or None
             )
+        if args.interactive and not args.domain:
+            answer = input("Company domains (comma-separated, at least one): ")
+            args = args.with_options(domain=[d for d in answer.replace(",", " ").split() if d])
+        if not args.domain:
+            raise AgError(
+                "Provide at least one --domain: CPA finds a user's organization, and its "
+                "identity provider, by their email domain."
+            )
         validate_organization_name(args.name)
         desired = {"metadata": {"name": args.name}, "spec": {"domains": args.domain or []}}
         args, identity = oidc_provider(args)
@@ -196,15 +205,16 @@ def organization_command(args: argparse.Namespace) -> None:
             )
             return result
 
-        def emit(value: dict[str, Any], output: str) -> None:
-            print(json.dumps(value, indent=2))
-
         run_mutation(
             args,
             summary,
             apply=apply_changes,
             replay_arguments=lambda execute: resolved + ["--apply" if execute else "--dry-run"],
-            render=emit,
+            render=show,
+            resource="organization",
+            name=str(name),
+            existed=existing is not None,
+            changed=(existing is None) if creating else (existing is not None),
             confirmation=Confirmation("organization", target, args.confirm_organization)
             if not creating and existing
             else None,

@@ -26,6 +26,29 @@ def base_url(value: str) -> str:
     return value.rstrip("/")
 
 
+UNKNOWN_HINT = (
+    "check context login, resource names and RBAC, or retry if the cluster was briefly unreachable"
+)
+
+
+def describe(arguments: list[str]) -> str:
+    """The oc operation for messages: verb, kind, name and namespace (no flags or values)."""
+    words: list[str] = []
+    namespace = None
+    rest = iter(arguments)
+    for word in rest:
+        if word in ("-n", "--namespace"):
+            namespace = next(rest, None)
+        elif word.startswith(("--namespace=", "-n=")):
+            namespace = word.split("=", 1)[1]
+        elif word in ("-o", "--output", "-f", "--filename", "-p", "--patch"):
+            next(rest, None)
+        elif not word.startswith("-") and len(words) < 3:
+            words.append(word)
+    text = "oc " + " ".join(words)
+    return text + (f" in namespace {namespace}" if namespace else "")
+
+
 def oc(
     arguments: list[str],
     context: str | None = None,
@@ -73,8 +96,16 @@ def oc(
             "unknown",
         )
         event("cluster_read_failure", category=category)
+        hint = {
+            "unauthorized": "log in to the context again",
+            "forbidden": "check RBAC for this user",
+            "not_found": "check the resource name and namespace",
+            "timeout": "the cluster may be briefly unreachable; retry",
+            "connection": "the cluster may be briefly unreachable; retry",
+        }.get(category, UNKNOWN_HINT)
         raise TransportError(
-            f"Cluster command failed ({category}); check context login, resource names, and RBAC."
+            f"Cluster command failed ({category}) on context {context or 'current'}: "
+            f"{describe(arguments)}; {hint}."
         )
     return result.stdout.strip()
 

@@ -117,9 +117,12 @@ Omit `-i` for automated execution. To confirm or edit configured login settings:
 uv run --extra ui ag login --session acme-alice -i
 ```
 
-Interactive mode offers configuration defaults for the selected session. Accept them
-or edit the gateway, username, Keycloak origin, broker alias and password-variable
-reference. It collects missing details and uses masked input (one `*` per character) when a password is not
-available from the chosen environment variable. The password is never saved to config,
+Interactive mode uses an already signed-in session without any questions. Otherwise it
+offers configuration defaults for the selected session; accept them or edit the
+username. It asks for the gateway or Keycloak origin only when neither configuration
+nor flags supply them, never for a company IdP alias (the shared realm finds it from the
+email domain) or a password variable (`password-env` from configuration or
+`--password-env` is used when set). It uses masked input (one `*` per character) when a
+password is not available from that variable. The password is never saved to config,
 metadata, audit or replay commands. Choose `browser` for manual Google/MFA federation.
 A different identity still needs a different session alias once an alias is bound.

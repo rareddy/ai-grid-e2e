@@ -1,7 +1,74 @@
 # Automation
 
 Use ordinary command flags or [resource documents with `-f`](resource-files.md).
-Use `-o json` where supported for machine-readable results.
+Every command except `ag query` accepts `-o json`, `-o yaml` and `-o name` for
+machine-readable results; see [output and exit codes](#output-and-exit-codes).
+
+## Output and exit codes
+
+Output follows kubectl conventions in every command (the CLI layer only; the Python
+library returns the same data as before).
+
+**Streams.** stdout holds only the result. Prompts, a preview shown before applying,
+notices such as "Preview only: nothing was changed", `Warning:` lines, progress and
+errors go to stderr, so `ag ... -o json | jq` always reads one clean document.
+
+**Formats** (`-o`/`--output`):
+
+| Format | Reads (`get`/`list`) | Changes (`create`, `remove`, `patch`, `deploy`, `undeploy`) |
+| --- | --- | --- |
+| `text` (default) | Table with uppercase headers, sorted by name. `get KIND NAME` shows one row. | Preview: `KIND/NAME (preview)` and the planned changes. Applied: `KIND/NAME RESULT`, plus essentials such as an API key's secret file. |
+| `json` / `yaml` | `list`: an array of the native objects in server order. `get KIND NAME`: the single object, not a one-item array. | One object: `kind`, `name`, `result`, `changed`, `dry_run`, then the operation's own fields. |
+| `name` | `KIND/NAME` per line. | `KIND/NAME`. |
+
+`RESULT` is `preview`, `created`, `configured` (an existing resource was repaired
+or updated), `unchanged`, `patched`, `deployed`, `removed`, `undeployed` or, with
+`--ignore-not-found`, `not-found`. `changed` is true only when the applied
+operation changed something. Use it for Ansible's `changed_when`. Usage reports
+are one object (window, filters and `rows`); text shows the rows as a table, and
+`-o name` is refused. `ag query` keeps the OpenAI-compatible JSON response as its
+only output (one JSON line per streamed event). `-v`/`--verbose` adds the full
+plan/result detail on stderr; `--debug` adds sanitized frames to internal errors.
+
+An empty list prints `No resources found.` on stderr, nothing on stdout (`[]` for
+JSON), and succeeds.
+
+**Exit codes.**
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success, including an empty list, an unchanged resource, a preview, a dry run, a declined prompt, and a missing target with `--ignore-not-found`. |
+| 1 | Any operational error: not found, authentication, permission, conflict, validation, missing confirmation, partial failure. The message is on stderr. |
+| 2 | Invalid command line (unknown command or option, missing argument). |
+| 130 | Interrupted (Ctrl-C or end of input at a prompt). |
+
+**Not found.** `get KIND NAME` for a missing resource exits 1 with
+`Error: KIND "NAME" not found.` `remove`/`undeploy` of a missing target also exits
+1, even with `--dry-run`. Add `--ignore-not-found` to make a missing target exit 0
+with result `not-found` and `changed: false` (nothing on stdout in text mode).
+
+**Idempotency.** Repeating `create`/`deploy` of an identical resource reports
+`unchanged` and exits 0; repeating a removal needs `--ignore-not-found`. Changes
+need `--apply` (and the exact `--confirm-KIND` value for destructive changes);
+without it the command previews and exits 0 without changing anything.
+
+Ansible example:
+
+```yaml
+- name: Ensure the subscription exists
+  ansible.builtin.command: >
+    ag create subscription acme-standard --organization acme
+    --group research --model opt-125m --token-limit 1000 --window 1m
+    --apply -o json
+  register: created
+  changed_when: (created.stdout | from_json).changed
+
+- name: Ensure the old key is gone
+  ansible.builtin.command: >
+    ag remove api-key old-key --confirm-api-key KEY_ID
+    --apply --ignore-not-found -o json
+  register: removed
+  changed_when: (removed.stdout | from_json).changed
 
 ## CLI execution and Python reuse
 

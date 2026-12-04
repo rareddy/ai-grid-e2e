@@ -3,6 +3,7 @@
 import base64
 import copy
 import json
+import re
 from typing import Any
 
 import httpx
@@ -295,6 +296,9 @@ class ProviderServer:
     def __init__(self):
         self.subscriptions = {}
         self.policies = {}
+        self.created = 0
+        self.tokens = {}
+        self.lose_create_answer = False
         self.requests = []
         self.writes = []
         self.models = [{"id": "opt-125m"}, {"id": "granite-3-8b"}]
@@ -335,6 +339,12 @@ class ProviderServer:
             )
         if service == "Subscriptions":
             name = payload.get("id")
+            if procedure == "List":
+                items = list(self.subscriptions.values())
+                offset = payload["offset"]
+                return httpx.Response(
+                    200, json={"items": copy.deepcopy(items[offset : offset + payload["limit"]])}
+                )
             if procedure == "Get":
                 if name not in self.subscriptions:
                     return httpx.Response(404, json={"code": "not_found"})
@@ -348,14 +358,31 @@ class ProviderServer:
                 )
             self.writes.append((procedure, copy.deepcopy(payload)))
             if procedure == "Create":
+                # Like the provider since 2026-11-12: the id is a base name (at most 49
+                # characters) that always gets "-" plus a generated 6-character suffix.
                 obj = copy.deepcopy(payload["object"])
-                name = obj["id"]
-                if name in self.subscriptions:
-                    return httpx.Response(409, json={"code": "already_exists"})
+                base = obj["id"]
+                token = payload.get("requestToken", "")
+                if token and not re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", token
+                ):
+                    return httpx.Response(400, json={"code": "invalid_argument"})
+                if token in self.tokens and self.tokens[token] in self.subscriptions:
+                    return httpx.Response(
+                        200, json={"object": self.subscriptions[self.tokens[token]]}
+                    )
+                if len(base) > 49 or obj["metadata"].get("name", base) != base:
+                    return httpx.Response(400, json={"code": "invalid_argument"})
                 assert all(
-                    "/" not in key or key == "openshift.io/description"
+                    "/" not in key
+                    or key in ("openshift.io/description", "openshift.io/display-name")
                     for key in obj["metadata"]["annotations"]
                 )
+                self.created += 1
+                name = f"{base}-{self.created:06d}"
+                obj["id"] = obj["metadata"]["name"] = name
+                if token:
+                    self.tokens[token] = name
                 obj["metadata"]["version"] = 1
                 if self.drop_owner:
                     obj["metadata"]["annotations"].pop(SUBSCRIPTION_MARKER.key, None)
@@ -375,6 +402,8 @@ class ProviderServer:
                             for group in obj["spec"]["owner"]["groups"]
                         ],
                     }
+                if self.lose_create_answer:
+                    return httpx.Response(503, json={"code": "unavailable"})
                 return httpx.Response(200, json={"object": obj})
             if procedure == "Delete":
                 obj = self.subscriptions[name]

@@ -6,7 +6,30 @@ directly with repeated `--group NAME` flags, a resource file's `spec.groups`, or
 interactive text input. Model choices come from the provider catalog.
 
 Creation and removal use CPA. The backend writes the subscription and its managed
-`<name>-policy` access policy to Git; Argo CD then delivers them. These commands do
+`<id>-policy` access policy to Git; Argo CD then delivers them.
+
+## Subscription names and IDs
+
+Since provider backend `4bd4ed6` (2026-11-12), the name you give is a requested
+base: the backend always appends `-` and a generated 6-character suffix, so
+`acme-standard` becomes an ID such as `acme-standard-x7k2pq`. A recreated
+subscription therefore never reuses an earlier identity or its API keys. The
+requested name is at most 49 characters.
+
+- `ag create subscription` saves the requested name in the
+  `openshift.io/display-name` annotation and reports the generated
+  `Subscription ID` (`subscription_id` in JSON).
+- `get`, `patch` and `remove` accept the exact ID or the requested name. A requested
+  name matching several subscriptions stops and lists their IDs; use the exact ID.
+  Subscriptions this utility created before it set the display name are found by
+  their ag ownership marker and the generated suffix.
+- Tenant APIs (subscription lists, API-key creation) use the generated ID.
+- Re-running the same create finds the existing subscription and reports it
+  unchanged. The same requested name in another organization is a separate
+  subscription.
+- Create sends a `request_token`. If its answer is lost, the utility looks for the
+  subscription carrying this run's ownership marker instead of creating another;
+  it never resends the write. These commands do
 not create directory groups, assign users, or deploy models. Supplied group names
 must match the names emitted in users' tokens; manual mode does not check the IdP.
 This supports customer directories such as LDAP or an external OIDC IdP without
@@ -140,16 +163,18 @@ uv run ag remove subscription acme-standard \
   --apply --confirm-subscription acme-corp/acme-standard
 ```
 
-Removal requires the same organization and utility ownership. `--allow-unmanaged`
+`NAME` may be the requested name or the generated ID. Removal requires the same
+organization and utility ownership. `--allow-unmanaged`
 explicitly selects a reviewed existing subscription without that marker; it never
 bypasses organization matching, confirmation, or version checks. The provider's
 catalog version is passed with deletion, so a concurrent edit aborts removal.
-A missing subscription is a no-op. The organization must still exist; cleanup does
-not require its company realm or groups to remain available.
+A missing subscription is an error (`subscription "NAME" not found`, exit 1) unless
+`--ignore-not-found` is given. The organization must still exist; cleanup does not
+require its company realm or groups to remain available.
 
 The backend removes the paired subscription/access-policy catalog entry. The utility
 verifies subscription absence from the provider catalog and reports
-`catalog-entry-absent`. It does not claim that Argo pruning, gateway withdrawal,
+`subscription/ID removed` (JSON `status`: `catalog-entry-absent`). It does not claim that Argo pruning, gateway withdrawal,
 issued-key effects, or live CR cleanup have completed. Users, groups, organizations,
 models, and unrelated subscriptions are retained. Review the effect on active users
 before applying deletion.

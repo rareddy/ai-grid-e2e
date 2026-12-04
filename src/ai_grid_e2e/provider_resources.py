@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, NotFoundError
 from ai_grid_e2e.patching import prepare, verify_patch
 from ai_grid_e2e.policy import is_protected
 from ai_grid_e2e.provider import Provider
@@ -23,12 +23,20 @@ def catalog_items(provider: Provider, service: str, name: str | None) -> list[di
             for item in provider.items(service)
             if name in (item.get("id"), item.get("metadata", {}).get("name"))
         ]
+        if not items:
+            raise NotFoundError(f'{kind.name} "{name}" not found in the provider catalog.')
         if len(items) != 1:
-            raise AgError(f"{kind.kind} name/ID is missing or ambiguous in the provider catalog.")
+            raise AgError(f"{kind.kind} name/ID is ambiguous in the provider catalog.")
     else:
-        response = provider.call(service, "Get", {"id": name}, optional=True)
+        if service == "Subscriptions":
+            # Created subscriptions get a generated suffix; accept the requested name too.
+            from ai_grid_e2e.subscriptions import find_subscription
+
+            response = find_subscription(provider, name)
+        else:
+            response = provider.call(service, "Get", {"id": name}, optional=True)
         if response is None:
-            raise AgError("Resource is not available in the provider catalog.")
+            raise NotFoundError(f'{kind.name} "{name}" not found in the provider catalog.')
         item = response.get("object")
         if not isinstance(item, dict):
             raise AgError("Provider returned invalid catalog resource metadata.")
@@ -42,7 +50,12 @@ def catalog_items(provider: Provider, service: str, name: str | None) -> list[di
         for item in items
     ):
         raise AgError("Provider returned invalid catalog resource metadata.")
-    if name is not None and not kind.named_lookup and items[0]["id"] != name:
+    if (
+        name is not None
+        and not kind.named_lookup
+        and service != "Subscriptions"
+        and items[0]["id"] != name
+    ):
         raise AgError("Provider returned a different resource than requested.")
     return items
 

@@ -81,14 +81,15 @@ def test_json_output_preserves_server_fields(monkeypatch, tmp_path, api, capsys)
     api[1]["models"].append({**MODEL, "id": "not-ready", "ready": False})
     code, _ = invoke(monkeypatch, tmp_path, api, "get", "models", "-o", "json")
     assert code == 0
-    assert json.loads(capsys.readouterr().out) == {"object": "list", "data": api[1]["models"]}
+    assert json.loads(capsys.readouterr().out) == api[1]["models"]
 
 
 def test_empty_list_is_explicit(monkeypatch, tmp_path, api, capsys):
     api[1]["models"] = []
     code, _ = invoke(monkeypatch, tmp_path, api, "get", "models")
     assert code == 0
-    assert "No models available" in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert captured.out == "" and "No resources found." in captured.err
 
 
 def test_not_ready_is_shown_without_claiming_readiness(monkeypatch, tmp_path, api, capsys):

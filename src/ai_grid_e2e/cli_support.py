@@ -1,10 +1,11 @@
 """Shared CLI prompts, mutation summaries and error formatting; no domain imports."""
 
 import argparse
-import json
 import sys
 from collections.abc import Callable
 from typing import Any
+
+import yaml
 
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.command_context import invocation
@@ -39,11 +40,35 @@ def prompt(label: str, default: str | None = None) -> str:
     return result
 
 
+RESULT_FIELDS = frozenset({"kind", "name", "result", "changed", "dry_run", "warnings"})
+
+
+def print_desired(desired: Any) -> None:
+    print("Desired configuration:")
+    text = yaml.safe_dump(desired, sort_keys=True, default_flow_style=False).rstrip("\n")
+    for line in text.splitlines():
+        print("  " + line)
+
+
+def show_fields(summary: dict[str, Any], output: str) -> None:
+    """Human summary for operations without a dedicated layout: one field per line."""
+    for key, value in summary.items():
+        if key in RESULT_FIELDS or key == "status" or value is None:
+            continue
+        label = key
+        if isinstance(value, dict):
+            print(label + ":")
+            for line in yaml.safe_dump(value, sort_keys=True).rstrip("\n").splitlines():
+                print("  " + line)
+        elif isinstance(value, (list, tuple)):
+            print(f"{label}: {', '.join(str(item) for item in value) or '-'}")
+        else:
+            print(f"{label}: {value}")
+
+
 def show(summary: dict[str, Any], output: str) -> None:
+    """Human plan/result layout for lifecycle operations (text output only)."""
     event("summary", summary=summary)
-    if output == "json":
-        print(json.dumps(summary, indent=2))
-        return
     if summary.get("identity_contract"):
         print("Identity contract: " + summary["identity_contract"])
     if "keycloak_url" in summary:
@@ -53,7 +78,7 @@ def show(summary: dict[str, Any], output: str) -> None:
         print(f"Provider: {summary['provider_url']}")
         print(f"Model: {summary['model']}")
         if summary.get("desired"):
-            print("Desired configuration: " + json.dumps(summary["desired"], sort_keys=True))
+            print_desired(summary["desired"])
         if summary.get("confirmation_target"):
             print("Deletion confirmation target: " + summary["confirmation_target"])
     if summary.get("group"):
@@ -64,10 +89,12 @@ def show(summary: dict[str, Any], output: str) -> None:
         print(f"Provider: {summary['provider_url']}")
         print(f"Organization: {summary['organization']} ({summary['organization_id']})")
         print(f"Subscription: {summary['subscription']}")
+        if summary.get("subscription_id") and summary["subscription_id"] != summary["subscription"]:
+            print(f"Subscription ID: {summary['subscription_id']}")
         if summary.get("maas_groups"):
             print("MaaS groups: " + ", ".join(summary["maas_groups"]))
         if summary.get("desired"):
-            print("Desired configuration: " + json.dumps(summary["desired"], sort_keys=True))
+            print_desired(summary["desired"])
         if summary.get("confirmation_target"):
             print("Deletion confirmation target: " + summary["confirmation_target"])
     elif summary.get("organization"):
@@ -103,12 +130,11 @@ def show(summary: dict[str, Any], output: str) -> None:
             "Organization IdP config (ag create organization --idp-config-file): "
             + summary["idp_config_file"]
         )
-    for warning in summary.get("warnings", []):
-        print(f"Warning: {warning}")
     for retained in summary.get("retained", []):
         print(f"Retain: {retained}")
-    print("Changes:" if summary["actions"] else "No changes needed.")
-    for action in summary["actions"]:
+    if "actions" in summary:
+        print("Changes:" if summary["actions"] else "No changes needed.")
+    for action in summary.get("actions", []):
         print(f"  - {action}")
     if summary.get("status") == "configured":
         print(
@@ -141,6 +167,24 @@ def ask_yes_no(question: str, reader: Callable[[str], str] | None = None) -> boo
         if value in ("y", "yes"):
             return True
         print("Enter yes or no.", file=sys.stderr)
+
+
+def choose_one(label: str, choices: list[str], reader: Callable[[str], str] | None = None) -> str:
+    """Pick one item from a complete list without typing its name.
+
+    One choice is selected automatically; otherwise each is offered as yes/no in order
+    (plain list, no numbering), and the first accepted wins.
+    """
+    if not choices:
+        raise AgError(f"No {label} available to choose from.")
+    if len(choices) == 1:
+        print(f"{label.capitalize()}: {choices[0]} (only one available)", file=sys.stderr)
+        return choices[0]
+    print(f"Available {label}s:\n" + "\n".join("  " + c for c in choices), file=sys.stderr)
+    for choice in choices:
+        if ask_yes_no(f"Use {choice}?", reader):
+            return choice
+    raise AgError(f"No {label} selected.")
 
 
 def confirm_apply(

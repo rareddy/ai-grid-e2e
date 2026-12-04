@@ -80,7 +80,9 @@ def test_invocation_has_read_only_options_and_isolated_replacements():
     ],
 )
 def test_preview_and_dry_run_never_prompt_or_apply(interactive, dry_run, apply, capsys):
-    args = argparse.Namespace(interactive=interactive, dry_run=dry_run, apply=apply, output="json")
+    args = argparse.Namespace(
+        verb="create", interactive=interactive, dry_run=dry_run, apply=apply, output="json"
+    )
     operation = Mock()
     reader = Mock(side_effect=AssertionError("No prompt for previews"))
     mutations.run_mutation(
@@ -88,13 +90,27 @@ def test_preview_and_dry_run_never_prompt_or_apply(interactive, dry_run, apply, 
         {"status": "preview"},
         apply=operation,
         render=emit,
+        resource="realm",
+        name="acme-corp",
         replay_arguments=lambda execute: ["create", "realm", "acme-corp", "--dry-run"],
         confirmation=mutations.Confirmation("realm", "acme-corp", None),
         reader=reader,
     )
     operation.assert_not_called()
     reader.assert_not_called()
-    assert json.loads(capsys.readouterr().out) == {"status": "preview"}
+    assert json.loads(capsys.readouterr().out) == preview("realm")
+
+
+def preview(kind, **fields):
+    return {
+        "kind": kind,
+        "name": "acme-corp",
+        "result": "preview",
+        "changed": True,
+        "dry_run": True,
+        "status": "preview",
+        **fields,
+    }
 
 
 def emit(value, output):
@@ -109,7 +125,9 @@ def test_all_destructive_consent_uses_one_audited_exact_match(
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     audit = Mock()
     monkeypatch.setattr(mutations, "event", audit)
-    args = argparse.Namespace(interactive=False, dry_run=False, apply=True, output="json")
+    args = argparse.Namespace(
+        verb="remove", interactive=False, dry_run=False, apply=True, output="json"
+    )
     operation = Mock(return_value={"status": "removed"})
     reader = Mock(side_effect=AssertionError("An attached terminal must not enable prompting"))
 
@@ -119,6 +137,8 @@ def test_all_destructive_consent_uses_one_audited_exact_match(
             {"status": "preview"},
             apply=operation,
             render=emit,
+            resource=resource,
+            name="acme-corp",
             reader=reader,
             confirmation=mutations.Confirmation(resource, "acme-corp", supplied),
             replay_arguments=lambda execute: ["remove", resource, "acme-corp", "--apply"],
@@ -127,7 +147,11 @@ def test_all_destructive_consent_uses_one_audited_exact_match(
     if supplied == "acme-corp":
         run()
         operation.assert_called_once()
-        assert json.loads(capsys.readouterr().out) == {"status": "removed"}
+        assert json.loads(capsys.readouterr().out) == {
+            **preview(resource, status="removed"),
+            "result": "removed",
+            "dry_run": False,
+        }
     else:
         with pytest.raises(AgError, match="confirmation"):
             run()
@@ -147,10 +171,14 @@ def test_confirmation_audit_failure_stops_the_operation(monkeypatch):
     operation = Mock()
     with pytest.raises(AuditError):
         mutations.run_mutation(
-            argparse.Namespace(interactive=False, dry_run=False, apply=True, output="json"),
+            argparse.Namespace(
+                verb="remove", interactive=False, dry_run=False, apply=True, output="json"
+            ),
             {"status": "preview"},
             apply=operation,
             render=emit,
+            resource="organization",
+            name="acme-corp",
             confirmation=mutations.Confirmation("organization", "acme-corp", "acme-corp"),
             replay_arguments=lambda execute: [],
         )
@@ -160,14 +188,18 @@ def test_confirmation_audit_failure_stops_the_operation(monkeypatch):
 def test_interactive_decline_emits_one_json_preview(monkeypatch, capsys):
     operation = Mock()
     mutations.run_mutation(
-        argparse.Namespace(interactive=True, dry_run=False, apply=False, output="json"),
+        argparse.Namespace(
+            verb="create", interactive=True, dry_run=False, apply=False, output="json"
+        ),
         {"status": "preview"},
         apply=operation,
         render=emit,
+        resource="realm",
+        name="acme-corp",
         reader=lambda _: "n",
         replay_arguments=lambda execute: [],
     )
-    assert json.loads(capsys.readouterr().out) == {"status": "preview"}
+    assert json.loads(capsys.readouterr().out) == preview("realm")
     operation.assert_not_called()
 
 

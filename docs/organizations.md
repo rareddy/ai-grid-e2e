@@ -97,7 +97,9 @@ uv run ag create organization acme-corp --context ai-grid-hub \
   --idp-config-file .config/company-idp.json --apply
 ```
 
-Only Secret references are accepted, never secret values. HTTPS is required for
+Only Secret references are accepted, never secret values. `clientSecretSecretName` (and `--client-secret-name`) is the
+Secret's own name, such as `acme-corp-broker`, without a namespace prefix; a
+name that isn't a valid Kubernetes Secret name is refused before CPA is called. HTTPS is required for
 OIDC endpoints. `jwksUrl` is required while `validateSignature` is true (the
 default), matching CPA's validation. CPA requests `defaultScopes` (default
 `openid profile email`) from the company IdP, so its broker client must allow the
@@ -112,7 +114,11 @@ in its company realm. The old `--idp-alias`, `--app-client`, `--trust-email` and
 Keycloak administrator flags are no longer organization options: CPA controls
 the supported IdP behavior. The API's create contract does not expose the old
 reuse-an-existing-IdP workflow. Organization names follow CPA's lowercase DNS
-name contract. Repeat `--domain` for multiple domains.
+name contract. At least one `--domain` is required (backend `3669f9b`): CPA finds a
+user's organization, and so its identity provider, by email domain. Repeat `--domain`
+for multiple domains. With `-i` and no `--domain`, the command asks for
+comma-separated domains. A patch that removes an organization's last domain is
+refused.
 
 Creation previews by default. `-i` prompts for missing connection inputs and apply
 confirmation; `--apply` executes and `--dry-run` prevents writes. Matching existing

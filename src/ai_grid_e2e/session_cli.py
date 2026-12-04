@@ -1,7 +1,6 @@
 """Login, inspect and close named local browser sessions."""
 
 import argparse
-import json
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
@@ -10,6 +9,15 @@ from ai_grid_e2e.cli_support import tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.rendering import (
+    DOCUMENT_FORMATS,
+    NO_RESOURCES,
+    Column,
+    cell,
+    dump,
+    notice,
+    table,
+)
 from ai_grid_e2e.tenant_auth import (
     settings,
     tenant_arguments,
@@ -33,6 +41,9 @@ def session_command(args: argparse.Namespace) -> None:
         raise AgError("Select --all or --session, not both.")
     if args.ephemeral:
         raise AgError("Session management requires persistent sessions; omit --ephemeral.")
+    # settings() fills in the default session name; listing every session depends on
+    # whether --session was given, so read it first.
+    named = bool(args.session)
     config = settings(args)
     resolved = [args.verb]
     if args.verb in ("get", "list"):
@@ -55,23 +66,42 @@ def session_command(args: argparse.Namespace) -> None:
     else:
         stopping = args.verb == "logout"
         result = session_inventory(
-            config, stop=stopping, all_sessions=(not args.session if not stopping else args.all)
+            config, stop=stopping, all_sessions=(not named if not stopping else args.all)
         )
         event(
             "browser_sessions_closed" if stopping else "browser_sessions_listed",
             count=len(result),
             sessions=[item["session"] for item in result],
         )
-    if args.output == "json":
-        print(json.dumps(result, indent=2))
-    elif isinstance(result, list):
-        if not result:
-            print("No matching browser sessions.")
-        for item in result:
-            print(
-                f"{item['session']}  {item['state']}  subject={item.get('subject') or '-'}  "
-                f"TLS={'verified' if item['tls_verification'] else 'insecure'}  "
-                f"age={item.get('age_seconds', '-')}s idle={item.get('idle_seconds', '-')}s"
-            )
+    items = result if isinstance(result, list) else [result]
+    if args.output in DOCUMENT_FORMATS:
+        dump(result, args.output)
+    elif args.output == "name":
+        for item in items:
+            print(f"session/{item['session']}")
+    elif args.verb == "login":
+        print(f"session/{result['session']} signed in (subject {result['subject']})")
+    elif args.verb == "logout":
+        if not items:
+            notice(NO_RESOURCES)
+        for item in items:
+            print(f"session/{item['session']} {item['state']}")
     else:
-        print(f"Session {result['session']}: {result['state']} (subject={result['subject']})")
+        table(
+            [[cell(read(item)) for _, read in SESSION_COLUMNS] for item in items],
+            [header for header, _ in SESSION_COLUMNS],
+        )
+
+
+def seconds(value: object) -> str:
+    return "-" if value is None else f"{value}s"
+
+
+SESSION_COLUMNS: tuple[Column, ...] = (
+    ("SESSION", lambda item: item["session"]),
+    ("STATE", lambda item: item["state"]),
+    ("SUBJECT", lambda item: item.get("subject")),
+    ("TLS", lambda item: "verified" if item.get("tls_verification") else "insecure"),
+    ("AGE", lambda item: seconds(item.get("age_seconds"))),
+    ("IDLE", lambda item: seconds(item.get("idle_seconds"))),
+)

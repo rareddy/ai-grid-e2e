@@ -16,10 +16,11 @@ Use -i to collect login details or choose manual portal SSO; automated commands
 do not open an interactive login as a fallback. See the headless login guide for
 a copyable setup and the shared configuration page for the identity schema.
 
-Interactive login always asks for the sign-in method, including after accepting
-saved settings. With -i, press Enter to accept browser and sign in yourself on the
-website without a terminal password prompt. Type password for automatic credential
-entry. Without -i, configured automatic login remains the default.
+With -i, an already signed-in session is used without questions. Otherwise
+interactive login asks for the sign-in method, including after accepting saved
+settings; press Enter to accept password for automatic credential
+entry. Type browser to sign in yourself on the website without a terminal password
+prompt. Without -i, configured automatic login remains the default.
 
 ```text
 ag login [-h] [shared configuration options]

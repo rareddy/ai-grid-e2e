@@ -6,6 +6,7 @@ internal/servers/identity_provider.go at cd03b7f, unchanged by PR #86 7e848ea).
 The API stores Secret references only, never secret values.
 """
 
+import re
 from copy import deepcopy
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -48,6 +49,14 @@ def check_keys(value: Any) -> None:
         raise AgError(INVALID_FIELDS)
 
 
+# CPA's clientSecretSecretName rule: a Kubernetes Secret (DNS subdomain) name, no namespace.
+SECRET_NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
+
+
+def valid_secret_name(name: str) -> bool:
+    return len(name) <= 253 and bool(SECRET_NAME.fullmatch(name))
+
+
 def validate(value: Any) -> None:
     """Check a complete IdP: required OIDC settings and HTTPS endpoints."""
     if not isinstance(value, dict) or not isinstance(value.get("config"), dict):
@@ -72,6 +81,13 @@ def validate(value: Any) -> None:
             continue
         if not isinstance(config.get(field), str) or not config[field].strip():
             raise AgError(f"CPA IdP configuration requires {field}.")
+    secret = config.get("clientSecretSecretName")
+    if isinstance(secret, str) and secret.strip() and not valid_secret_name(secret.strip()):
+        namespaced = " without a namespace prefix" if "/" in secret else ""
+        raise AgError(
+            f"CPA IdP clientSecretSecretName {secret.strip()!r} must be a Kubernetes Secret "
+            f"name{namespaced} (lowercase letters, digits, '-' and '.'), for example REALM-broker."
+        )
     for field in URL_FIELDS:
         if config.get(field):
             try:

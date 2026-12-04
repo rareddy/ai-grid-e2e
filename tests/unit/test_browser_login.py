@@ -48,6 +48,18 @@ def test_identity_first_then_company_password_form(login_page):
     assert user.fill.call_count == 2
     password.fill.assert_called_once()
     assert submit.click.call_count == 2
+    # The company realm's form is looked up only after leaving the discovery page.
+    page.wait_for_url.assert_called_once()
+
+
+def test_password_label_matches_keycloak_whitespace_wrapped_label(login_page):
+    page, *_ = login_page
+    KeycloakLoginPage(page, LOGIN, timeout_seconds=2).submit("alice", SECRET)
+    pattern = page.get_by_label.call_args.args[0]
+    # Keycloak 26's v2 theme renders the label text inside newlines and indentation.
+    assert pattern.search("\n        \n            Password\n        \n        ")
+    assert pattern.search("Password *")
+    assert not pattern.search("Show password")
 
 
 @pytest.mark.parametrize("target", ["page", "action", "http", "path"])
@@ -338,17 +350,18 @@ def test_interactive_can_edit_configuration_defaults(tmp_path, monkeypatch):
             },
         },
     )
-    answers = iter(
-        ["n", "", "password", "bob", "https://other-keycloak.test", "new-company", "QE_BOB"]
-    )
+    answers = iter(["n", "password", "bob"])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    monkeypatch.setenv("QE_BOB", SECRET)
+    monkeypatch.setenv("QE_ALICE", SECRET)
     args = invocation(args)
     config = tenant_auth.settings(args)
     assert config["username"] == "bob"
-    assert config["login_origin"] == "https://other-keycloak.test"
-    assert config["login_idp"] == "new-company"
-    assert config["password_env"] == "QE_BOB"
+    # The configured trusted origin is kept, not asked; --login-origin overrides it.
+    assert config["login_origin"] == LOGIN
+    # The company IdP comes from the email domain; a configured alias is kept, not asked.
+    assert config["login_idp"] == "old-company"
+    # A configured password variable is kept, not asked; --password-env overrides it.
+    assert config["password_env"] == "QE_ALICE"
     assert "--password-env" in tenant_auth.browser_login_replay(args)
 
 
@@ -357,7 +370,7 @@ def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
 ):
 
     args = arguments(tmp_path, "-i")
-    answers = iter(["qe-alice", "", "password", "alice@company.test", LOGIN, "", ""])
+    answers = iter(["qe-alice", "password", "alice@company.test", LOGIN, ""])
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     hidden = Mock(return_value=SECRET)
     monkeypatch.setattr("getpass.getpass", hidden)
@@ -370,9 +383,27 @@ def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
     hidden.assert_called_once()
 
 
-@pytest.mark.parametrize(
-    "responses", [["n", "", "browser"], ["y", "browser"], ["y", ""], ["n", "", ""]]
-)
+@pytest.mark.parametrize("responses", [["y", ""], ["y", "password"]])
+def test_interactive_sign_in_defaults_to_password(tmp_path, monkeypatch, responses):
+    args = configured_arguments(
+        tmp_path,
+        ["login", "--session", "alice", "-i"],
+        {
+            "url": TENANT,
+            "login-origin": LOGIN,
+            "identities": {"alice": {"username": "alice", "password-env": "QE_ALICE"}},
+        },
+    )
+    monkeypatch.setenv("QE_ALICE", SECRET)
+    answers = iter(responses)
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    args = invocation(args)
+    config = tenant_auth.settings(args)
+    assert not config.get("manual_login")
+    assert tenant_auth.browser_credentials(config)["password"] == SECRET
+
+
+@pytest.mark.parametrize("responses", [["n", "browser"], ["y", "browser"]])
 def test_interactive_can_choose_manual_browser_instead_of_configured_password(
     tmp_path, monkeypatch, responses
 ):
@@ -453,3 +484,31 @@ def test_hidden_interactive_password_never_enters_audit_or_replay(tmp_path, monk
     assert "--interactive" in execution["replay_argv"]
     assert "--username" in execution["replay_argv"]
     assert "--password-env" not in execution["replay_argv"]
+
+
+def test_interactive_skips_login_questions_for_a_signed_in_session(tmp_path, monkeypatch):
+    args = configured_arguments(
+        tmp_path, ["login", "--session", "alice", "-i"], {"url": TENANT, "login-origin": LOGIN}
+    )
+    monkeypatch.setattr(
+        "builtins.input", Mock(side_effect=AssertionError("A live session needs no login"))
+    )
+    monkeypatch.setattr(
+        "getpass.getpass", Mock(side_effect=AssertionError("A live session needs no password"))
+    )
+    monkeypatch.setattr(tenant_auth, "session_is_live", lambda *_: True)
+    config = tenant_auth.settings(invocation(args))
+    assert config["session"] == "alice"
+    assert "password_input" not in config
+
+
+def test_session_is_live_reads_only_the_named_authenticated_session(tmp_path, monkeypatch):
+    args = invocation(configured_arguments(tmp_path, ["login", "-i"], {"url": TENANT}))
+    states = {"alice": "authenticated", "bob": "closed"}
+    monkeypatch.setattr(
+        "ai_grid_e2e.browser_sessions.session_inventory",
+        lambda selected: [{"session": selected["session"], "state": states[selected["session"]]}],
+    )
+    assert tenant_auth.session_is_live(args, None, {"url": TENANT}, "alice")
+    assert not tenant_auth.session_is_live(args, None, {"url": TENANT}, "bob")
+    assert not tenant_auth.session_is_live(args, None, {}, "alice")

@@ -10,14 +10,16 @@ Uses cloud provider admin credentials and the provider API. Provider inventory a
 
 --base-ref takes an installed configuration name, such as
 v3-6-0-kserve-config-llm-template-cpu. Container image references belong in --image;
-they are rejected as preset names. Omitting both uses the platform's default vLLM
-configuration. Placement eligibility is checked again before preview/apply; a
+they are rejected as preset names. Omitting both uses KServe's default NVIDIA vLLM image, so the command first reads each
+target's ManagedCluster on the hub (read-only, through the provider hub context) and refuses
+if any target has no allocatable nvidia.com/gpu, or if there is no hub context to check. Placement eligibility is checked again before preview/apply; a
 rejection reports the provider's current eligible clusters.
 
-Successful output reports deployment submission and verified catalog readback,
-with a progress command: ag get model NAME --as provider -o json. Use the same
-provider settings. JSON returns status: saved, catalog_verified: true,
-deployment_verified: false. Workflow suggestions are printed separately on stderr.
+Successful text output is model/NAME deployed after verified catalog readback
+(-v adds the full result on stderr). Check progress with
+ag get model NAME --as provider -o json, using the same provider settings. JSON
+returns result: deployed, changed: true, status: saved, catalog_verified: true,
+deployment_verified: false.
 Cluster readiness and inference require separate validation; SavedToGit does not
 mean the model is serving.
 

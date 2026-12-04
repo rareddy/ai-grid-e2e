@@ -36,6 +36,11 @@ class OrganizationOptions:
 
     def desired(self) -> dict[str, Any]:
         validate_organization_name(self.name)
+        if not self.domains:
+            raise AgError(
+                "Provide at least one --domain: CPA finds a user's organization, and its "
+                "identity provider, by their email domain."
+            )
         result: dict[str, Any] = {
             "metadata": {"name": self.name},
             "spec": {"domains": list(self.domains)},

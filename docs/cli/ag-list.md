@@ -30,7 +30,7 @@ ag list organizations
 ## See Also
 
 - [ag](README.md) — parent command
-- [ag list usage](ag-list-usage.md) — Fetch provider usage-log request counts, recorded tokens or individual records.
+- [ag list usage](ag-list-usage.md) — Fetch usage-log request counts, recorded tokens or individual records, as provider or tenant.
 - [ag list models](ag-list-models.md) — Read models in the selected scope.
 - [ag list subscriptions](ag-list-subscriptions.md) — Read subscriptions in the selected scope.
 - [ag list organizations](ag-list-organizations.md) — Read organizations in the selected scope.

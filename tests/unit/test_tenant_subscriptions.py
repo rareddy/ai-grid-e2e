@@ -112,12 +112,11 @@ def test_exact_lookup_uses_identifier_and_does_not_query_an_admin_endpoint(
 def test_empty_success_is_explicit(monkeypatch, tmp_path, api, capsys, output):
     api[1]["data"] = []
     assert invoke(monkeypatch, tmp_path, api, "get", "subscriptions", "-o", output)[0] == 0
-    text = capsys.readouterr().out
-    assert (
-        json.loads(text) == []
-        if output == "json"
-        else "No administered subscriptions available" in text
-    )
+    captured = capsys.readouterr()
+    if output == "json":
+        assert json.loads(captured.out) == []
+    else:
+        assert captured.out == "" and "No resources found." in captured.err
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 500])

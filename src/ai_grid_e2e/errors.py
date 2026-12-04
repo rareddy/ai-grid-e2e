@@ -69,3 +69,7 @@ class HttpStatusError(AgError):
             "product_code": self.product_code,
             "headers": self.headers,
         }
+
+
+class NotFoundError(AgError):
+    category = "not_found"

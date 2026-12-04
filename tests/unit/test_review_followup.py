@@ -272,3 +272,17 @@ def test_audit_failure_before_key_request_prevents_creation(monkeypatch, tmp_pat
         with pytest.raises(audit.AuditError):
             mint(api, inventory, {"name": "qe-key", "subscription": "qe-sub"}, tmp_path / "key")
     assert not calls and not inventory.path.exists()
+
+
+@pytest.mark.parametrize("domains", [[], None])
+def test_organization_patch_refuses_removing_the_last_domain(domains):
+    from ai_grid_e2e.provider_guards import organization_patch_guard
+
+    current = {"id": "qe-org-id", "spec": {"domains": ["acme.test"]}}
+    updated = {"id": "qe-org-id", "spec": {"domains": domains or []}}
+    with pytest.raises(AgError, match="at least one domain"):
+        organization_patch_guard(Mock(), current, updated, {"spec": {"domains": domains}})
+    changed = {"id": "qe-org-id", "spec": {"domains": ["corp.acme.test"]}}
+    assert not organization_patch_guard(
+        Mock(), current, changed, {"spec": {"domains": ["corp.acme.test"]}}
+    )

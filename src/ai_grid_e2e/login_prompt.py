@@ -3,6 +3,7 @@
 import argparse
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,7 +33,10 @@ def accepted(label: str) -> bool:
 
 
 def interactive_login_details(
-    args: argparse.Namespace, config: dict[str, Any], identities: dict[str, Any]
+    args: argparse.Namespace,
+    config: dict[str, Any],
+    identities: dict[str, Any],
+    live: Callable[[str], bool] | None = None,
 ) -> argparse.Namespace:
     args = invocation(args)
     if args.user_token_env:
@@ -53,6 +57,10 @@ def interactive_login_details(
             if len(identities) == 1:
                 default = next(iter(identities))
         args = args.with_options(session=prompt("Browser session", default))
+    # A session that is already signed in needs no login details.
+    if args.session and live is not None and live(args.session):
+        print(f"Using signed-in browser session {args.session}.", file=sys.stderr)
+        return args
     identity = identities.get(args.session or "default", {})
     defaults = {
         "tenant_url": args.tenant_url or config.get("url"),
@@ -75,10 +83,11 @@ def interactive_login_details(
             file=sys.stderr,
         )
         reuse = accepted("Use these login settings?")
-    if not reuse:
-        defaults["tenant_url"] = prompt("Tenant gateway HTTPS URL", defaults["tenant_url"])
+    # The gateway is environment configuration; ask only when it's missing.
+    if not defaults["tenant_url"]:
+        defaults["tenant_url"] = prompt("Tenant gateway HTTPS URL")
     args = args.with_options(tenant_url=defaults["tenant_url"])
-    method = prompt("Sign-in method (password=automatic, browser=manual website)", "browser")
+    method = prompt("Sign-in method (password=automatic, browser=manual website)", "password")
     if method == "browser":
         args = args.with_options(username=None, password_env=None, login_idp=None)
         args = args.with_options(headed=False)  # Manual browser sign-in is always headed.
@@ -88,15 +97,9 @@ def interactive_login_details(
         raise AgError("Choose password or browser for the sign-in method.")
     if not reuse:
         defaults["username"] = prompt("Username or company email", defaults["username"])
-        defaults["login_origin"] = prompt("Keycloak HTTPS origin", defaults["login_origin"])
-        defaults["login_idp"] = prompt(
-            "Company IdP alias (optional; - to clear)", defaults["login_idp"], optional=True
-        )
-        defaults["password_env"] = prompt(
-            "Password environment variable (optional; - for hidden input)",
-            defaults["password_env"],
-            optional=True,
-        )
+        # The trusted origin is environment configuration; ask only when it's missing.
+        if not defaults["login_origin"]:
+            defaults["login_origin"] = prompt("Keycloak HTTPS origin")
     for name, value in defaults.items():
         args = args.with_options(**{name: value})
     if not args.username or not args.login_origin:

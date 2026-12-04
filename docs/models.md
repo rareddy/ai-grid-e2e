@@ -17,8 +17,8 @@ for each. Multiple selections are supported; nothing is selected by default. The
 are ACM ManagedCluster names, which may differ from local kubeconfig contexts.
 It also asks for an installed serving preset name when neither presets nor an image
 were supplied. A preset is an installed configuration name, not a container image;
-use `--image` for an image reference. Blank uses the platform's default vLLM
-configuration. It then previews the deployment and asks
+use `--image` for an image reference. Blank uses the platform's default NVIDIA vLLM
+image, which the GPU check below refuses on clusters without GPUs. It then previews the deployment and asks
 whether to apply it. `--dry-run` suppresses the apply question; `--apply` authorizes
 saving without that question. Interactive mode requires a terminal.
 
@@ -43,7 +43,12 @@ installed serving runtime; `--image` overrides the serving container image.
 Presets and runtime images are supplied explicitly, without a built-in catalog.
 They must exist and be compatible with every selected target. Without a preset or
 image, KServe uses its default NVIDIA vLLM configuration; a small model does not
-imply CPU compatibility. Requests/limits accept common nonnegative Kubernetes
+imply CPU compatibility. In that case the command reads each target's ManagedCluster
+on the hub, read-only through the provider's hub context, and refuses the deployment
+if any target reports no allocatable `nvidia.com/gpu` (for example a CPU-only cluster)
+or if no hub context is available to check. Pass `--base-ref` with a CPU preset
+installed on the target, or `--image`. The check is the command's; `ag patch model`
+does not repeat it. Requests/limits accept common nonnegative Kubernetes
 quantities such as `2`, `500m`, and `8Gi`. Requests cannot exceed limits. Extended
 resources require integral quantities and equal requests/limits; a request such as
 `--request nvidia.com/gpu=1` supplies the matching limit automatically. The provider
@@ -151,11 +156,12 @@ version, and the provider's dependency checks. It does not bypass those protecti
 provide `--confirm-model NAME`. A terminal alone never enables prompts. `--dry-run` performs no deletion and
 never asks for confirmation. The deployment name is the only model input required;
 URI, serving settings, and healthy eligible inference targets are unnecessary.
-A missing catalog model is a successful no-op.
+A missing catalog model is an error (`model "NAME" not found`, exit 1); add
+`--ignore-not-found` to treat it as success (result `not-found`).
 
 The CLI locks deletion to the previewed catalog version, refuses concurrent edits,
 and does not retry failed mutations. It verifies absence using `Models/Get` and reports
-`catalog-entry-absent`. This does **not** establish live workload removal, traffic
+`model/NAME undeployed` (JSON `status`: `catalog-entry-absent`). This does **not** establish live workload removal, traffic
 withdrawal, or complete cleanup. Check Argo CD reconciliation and the affected clusters
 separately. Audit replay deliberately omits the destructive confirmation so replay
 requires fresh consent. Offline tests cover these guards; they do not execute the

@@ -4,17 +4,24 @@ Accepts a user token HTTP client or an isolated portal browser request context.
 It does not discover administrator credentials or choose a global current user.
 """
 
+import re
 import time
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from ai_grid_e2e.audit import AuditError, event, response_event
 from ai_grid_e2e.errors import AgError, ContractError, HttpStatusError, TransportError
 from ai_grid_e2e.responses import ApiResponse, safe_headers
 
 PORTAL_MODELS_PATH = "/maas-portal/gen-ai/api/v1/aaa/models?sources=maas"
+# The portal's Perses proxy (federation route /maas-portal/perses/api); only Loki reads.
+PORTAL_PERSES_PREFIX = "/maas-portal"
+_SEGMENT = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
+PORTAL_USAGE_QUERY = re.compile(
+    rf"/perses/api/proxy/projects/{_SEGMENT}/datasources/{_SEGMENT}/loki/api/v1/query(?:_range)?"
+)
 
 
 def portal_model_list(payload: Any) -> list[dict[str, Any]]:
@@ -197,6 +204,56 @@ class TenantAPI:
                 return None
             raise ContractError("Tenant API returned invalid JSON; response omitted.")
         return response.data
+
+    def monitoring_get(self, path: str, params: dict[str, str] | None = None) -> Any:
+        """Read usage logs through the portal's Perses proxy as the signed-in user.
+
+        maas-api's Loki proxy behind it restricts every query to the caller's
+        organization (and, for the user datasource, to the caller). Only Loki
+        query/query_range reads are allowed; the response is Loki's own JSON.
+        """
+        if not self.portal:
+            raise AgError("Tenant usage reads need a signed-in portal browser session.")
+        if not PORTAL_USAGE_QUERY.fullmatch(path):
+            raise AgError("Unsupported tenant usage operation.")
+        url = self.origin + PORTAL_PERSES_PREFIX + path
+        if params:
+            url += "?" + urlencode(params)
+        event("tenant_request_start", method="GET", path=PORTAL_PERSES_PREFIX + path)
+        response: Any = None
+        try:
+            response = self.http.fetch(url, method="GET", max_redirects=0, timeout=30000)
+            status = response.status
+            response_event(
+                "tenant_request", method="GET", path=PORTAL_PERSES_PREFIX + path, status=status
+            )
+            if status == 401:
+                raise TenantAuthenticationError(
+                    "Tenant usage read needs a signed-in session (HTTP 401); sign in again."
+                )
+            if not 200 <= status < 300:
+                raise HttpStatusError(
+                    f"Tenant usage read failed (HTTP {status}); check the user's organization "
+                    "membership and the portal's usage datasource. Response omitted.",
+                    service="tenant",
+                    status_code=status,
+                )
+            try:
+                return response.json()
+            except (ValueError, TypeError):
+                raise ContractError("Tenant usage read returned invalid JSON.") from None
+        except (AgError, AuditError):
+            raise
+        except Exception:
+            raise TransportError(
+                "Tenant usage read failed; response omitted. Check TLS, endpoint and session."
+            ) from None
+        finally:
+            if response is not None:
+                with suppress(Exception):
+                    dispose = getattr(response, "dispose", None)
+                    if dispose is not None:
+                        dispose()
 
     def authenticate(self) -> dict[str, Any]:
         identity = self.request("GET", "/whoami" if self.portal else "/me")

@@ -6,6 +6,7 @@ prove live GitOps convergence, or establish inference authorization.
 
 import copy
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -26,6 +27,9 @@ from ai_grid_e2e.subscriptions import (
     remove_subscription,
 )
 from tests.support.fakes import BASE, SHARED, ProviderServer
+
+# The provider appends a generated suffix; the fake numbers its creates.
+FINAL = "qe-standard-000001"
 
 PROVIDER_URL = "https://provider.test"
 ORG = "actual-generated-org-id"
@@ -113,32 +117,30 @@ def test_create_reuse_and_remove_pair_with_version_lock(catalog):
     server, kc, backend, provider = catalog
     result = apply_subscription(provider, options())
     assert result["status"] == "saved"
-    assert backend.subscriptions["qe-standard"]["metadata"]["annotations"][
+    assert backend.subscriptions[FINAL]["metadata"]["annotations"][
         SUBSCRIPTION_MARKER.key
     ].startswith("ag-subscription:")
-    assert backend.policies["qe-standard-policy"]["subjectGroups"] == [ORG + "/research"]
+    assert backend.policies[FINAL + "-policy"]["subjectGroups"] == [ORG + "/research"]
     writes = list(backend.writes)
     assert apply_subscription(provider, options())["status"] == "unchanged"
     assert backend.writes == writes
     result = remove_subscription(provider, options())
     assert result["status"] == "catalog-entry-absent"
-    assert backend.writes[-1] == ("Delete", {"id": "qe-standard", "resourceVersion": 1})
+    assert backend.writes[-1] == ("Delete", {"id": FINAL, "resourceVersion": 1})
     assert not backend.subscriptions and not backend.policies
     assert remove_subscription(provider, options())["completed_actions"] == []
     assert not server.writes
 
 
-@pytest.mark.parametrize("change", ["groups", "limits", "organization", "namespace", "guardrails"])
+@pytest.mark.parametrize("change", ["groups", "limits", "namespace", "guardrails"])
 def test_existing_differences_are_not_overwritten(catalog, change):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    existing = backend.subscriptions["qe-standard"]
+    existing = backend.subscriptions[FINAL]
     if change == "groups":
         existing["spec"]["owner"]["groups"] = ["engineering"]
     elif change == "limits":
         existing["spec"]["modelRefs"][0]["tokenRateLimits"][0]["limit"] = "2000"
-    elif change == "organization":
-        existing["spec"]["organization"]["id"] = "another-company"
     elif change == "namespace":
         existing["spec"]["modelRefs"][0].pop("modelId")
         existing["spec"]["modelRefs"][0]["namespace"] = "foreign-namespace"
@@ -150,10 +152,73 @@ def test_existing_differences_are_not_overwritten(catalog, change):
     assert not backend.writes
 
 
+def test_same_requested_name_in_another_organization_creates_a_separate_subscription(catalog):
+    _, kc, backend, provider = catalog
+    apply_subscription(provider, options())
+    backend.subscriptions[FINAL]["spec"]["organization"]["id"] = "another-company"
+    result = apply_subscription(provider, options())
+    assert result["subscription_id"] == "qe-standard-000002"
+    assert backend.subscriptions[FINAL]["spec"]["organization"]["id"] == "another-company"
+
+
+def test_create_uses_the_generated_id_and_reruns_find_it_by_requested_name(catalog):
+    _, kc, backend, provider = catalog
+    result = apply_subscription(provider, options())
+    assert result["status"] == "saved" and result["subscription_id"] == FINAL
+    created = backend.subscriptions[FINAL]
+    assert created["metadata"]["annotations"]["openshift.io/display-name"] == "qe-standard"
+    create = [payload for procedure, payload in backend.writes if procedure == "Create"][0]
+    assert create["object"]["id"] == "qe-standard"
+    assert re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+        create["requestToken"],
+    )
+    backend.writes.clear()
+    again = apply_subscription(provider, options())
+    assert again["status"] == "unchanged" and again["subscription_id"] == FINAL
+    assert not backend.writes
+    # Either the requested name or the final ID selects it for removal.
+    plan = plan_subscription(provider, replace(options(), name=FINAL), removing=True)
+    assert plan.state["existing"]["id"] == FINAL
+
+
+def test_lost_create_answer_is_recovered_through_the_ownership_marker(catalog):
+    _, kc, backend, provider = catalog
+    backend.lose_create_answer = True
+    result = apply_subscription(provider, options())
+    assert result["subscription_id"] == FINAL
+    assert [procedure for procedure, _ in backend.writes].count("Create") == 1
+
+
+def test_earlier_ag_subscription_without_display_name_is_found_by_requested_name(catalog):
+    _, kc, backend, provider = catalog
+    apply_subscription(provider, options())
+    del backend.subscriptions[FINAL]["metadata"]["annotations"]["openshift.io/display-name"]
+    backend.writes.clear()
+    assert apply_subscription(provider, options())["status"] == "unchanged"
+    assert not backend.writes
+
+
+def test_ambiguous_requested_name_asks_for_the_exact_id(catalog):
+    _, kc, backend, provider = catalog
+    apply_subscription(provider, options())
+    copy_ = dict(backend.subscriptions[FINAL], id="qe-standard-zzzzzz")
+    backend.subscriptions["qe-standard-zzzzzz"] = copy_
+    with pytest.raises(KeycloakError, match="use the exact subscription ID"):
+        plan_subscription(provider, options(), removing=True)
+
+
+def test_requested_name_is_limited_to_the_provider_base_length(catalog):
+    _, kc, backend, provider = catalog
+    with pytest.raises(KeycloakError, match="at most 49 characters"):
+        apply_subscription(provider, replace(options(), name="q" * 50))
+    assert not backend.writes
+
+
 def test_removal_never_crosses_organization_even_with_allow_unmanaged(catalog):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    backend.subscriptions["qe-standard"]["spec"]["organization"]["id"] = "other-company"
+    backend.subscriptions[FINAL]["spec"]["organization"]["id"] = "other-company"
     backend.writes.clear()
     with pytest.raises(KeycloakError, match="another organization"):
         remove_subscription(provider, options(), allow_unmanaged=True)
@@ -163,7 +228,7 @@ def test_removal_never_crosses_organization_even_with_allow_unmanaged(catalog):
 def test_reused_subscription_is_not_claimed_and_needs_unmanaged_removal(catalog):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    del backend.subscriptions["qe-standard"]["metadata"]["annotations"][SUBSCRIPTION_MARKER.key]
+    del backend.subscriptions[FINAL]["metadata"]["annotations"][SUBSCRIPTION_MARKER.key]
     backend.writes.clear()
     assert apply_subscription(provider, options())["status"] == "unchanged"
     assert not backend.writes
@@ -180,7 +245,7 @@ def test_concurrent_edit_aborts_deletion_without_retry(catalog):
     with pytest.raises(KeycloakError, match="HTTP 409"):
         remove_subscription(provider, options())
     assert len(backend.writes) == 1
-    assert "qe-standard" in backend.subscriptions
+    assert FINAL in backend.subscriptions
 
 
 @pytest.mark.parametrize("drop", ["drop_owner", "drop_policy"])
@@ -189,7 +254,7 @@ def test_partial_creation_is_reported_without_automatic_rollback(catalog, drop):
     setattr(backend, drop, True)
     with pytest.raises(KeycloakError, match="catalog"):
         apply_subscription(provider, options())
-    assert "qe-standard" in backend.subscriptions
+    assert FINAL in backend.subscriptions
     assert [procedure for procedure, _ in backend.writes] == ["Create"]
 
 
@@ -233,7 +298,7 @@ def test_unlimited_is_explicit_and_model_catalog_is_paginated(catalog):
         provider, options(models=("model-104",), unlimited=True, token_limit=None, window=None)
     )
     assert result["status"] == "saved"
-    model = backend.subscriptions["qe-standard"]["spec"]["modelRefs"][0]
+    model = backend.subscriptions[FINAL]["spec"]["modelRefs"][0]
     assert model["unlimited"] is True
     assert "tokenRateLimits" not in model
 
@@ -376,7 +441,7 @@ def test_html_404_is_not_mistaken_for_missing_subscription():
 def test_removal_requires_usable_version_even_when_unmanaged(catalog, version):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    backend.subscriptions["qe-standard"]["metadata"]["version"] = version
+    backend.subscriptions[FINAL]["metadata"]["version"] = version
     backend.writes.clear()
     with pytest.raises(KeycloakError, match="unlocked deletion"):
         remove_subscription(provider, options(), allow_unmanaged=True)
@@ -433,7 +498,7 @@ def test_subscription_removal_never_connects_to_keycloak(catalog, monkeypatch, t
         )
         == 0
     )
-    assert "qe-standard" not in backend.subscriptions
+    assert FINAL not in backend.subscriptions
 
 
 def test_cli_interactive_no_groups_stops_before_model_and_quota_prompts(
@@ -470,9 +535,9 @@ def test_cli_interactive_no_groups_stops_before_model_and_quota_prompts(
 def test_reuse_does_not_report_success_with_a_missing_or_mismatched_policy(catalog, change):
     _, kc, backend, provider = catalog
     apply_subscription(provider, options())
-    policy = backend.policies["qe-standard-policy"]
+    policy = backend.policies[FINAL + "-policy"]
     if change == "missing":
-        del backend.policies["qe-standard-policy"]
+        del backend.policies[FINAL + "-policy"]
     elif change == "models":
         policy["modelRefs"] = []
     elif change == "groups":
@@ -502,7 +567,7 @@ def test_flat_policy_verification_preserves_authorization_boundaries(catalog, ch
     _, _, backend, provider = catalog
     selected = options(identity_contract="flat")
     apply_subscription(provider, selected)
-    policy = backend.policies["qe-standard-policy"]
+    policy = backend.policies[FINAL + "-policy"]
     if change == "bare-group":
         policy["subjectGroups"] = ["research"]
     elif change == "foreign-org":
@@ -558,7 +623,7 @@ def test_library_accepts_group_list_without_directory_definitions(catalog, monke
     result = apply_subscription(provider, selected)
     assert result["status"] == "saved"
     assert result["groups"] == ["external-research", "external-engineering"]
-    assert backend.policies["qe-standard-policy"]["subjectGroups"] == [
+    assert backend.policies[FINAL + "-policy"]["subjectGroups"] == [
         ORG + "/" + group for group in sorted(selected.groups)
     ]
     assert not server.writes

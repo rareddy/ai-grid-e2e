@@ -143,9 +143,10 @@ Other resources have their own confirmation formats; organization deletion uses
 its server-assigned UUID from preview. Protected resources, ownership/dependency
 checks and cluster-change confirmation still apply. Files cannot authorize deletion.
 
-`-f` does not change output format. Use existing `-o json` where supported; there
-is no additional result envelope. Exit statuses remain 0 for success, 1 for
-operation/file failure, 2 for argument usage errors and 130 for interruption.
+`-f` does not change output format or exit codes; see
+[output and exit codes](automation.md#output-and-exit-codes). Exit codes are 0 for
+success, 1 for operation/file failure (including not found), 2 for argument usage
+errors and 130 for interruption.
 Sensitive local documents belong outside Git. Audit records retain file references
 and a content hash, excluding document contents and credentials. Resolved replay
 arguments still require fresh destructive consent.

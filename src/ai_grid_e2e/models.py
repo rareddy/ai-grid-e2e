@@ -1,11 +1,13 @@
 """Model deployment planning and verified Git catalog creation."""
 
+import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit
 
+from ai_grid_e2e.cluster_discovery import oc
 from ai_grid_e2e.errors import AgError, HttpStatusError
 from ai_grid_e2e.ownership import Annotation, OwnershipMarker, require_owned
 from ai_grid_e2e.provider import Provider
@@ -140,6 +142,58 @@ class ModelOptions:
         if main:
             spec["main"] = main
         return {"id": self.name, "metadata": {"name": self.name}, "spec": spec}
+
+
+GPU_RESOURCE = "nvidia.com/gpu"
+
+
+def gpu_capacity(cluster: str, context: str, kubeconfig: str | None = None) -> Decimal:
+    """Read a cluster's allocatable NVIDIA GPUs as ACM reports them on the hub."""
+    try:
+        document = json.loads(
+            oc(
+                ["get", "managedcluster", cluster, "-o", "json", "--request-timeout=30s"],
+                context,
+                kubeconfig,
+            )
+        )
+        allocatable = document.get("status", {}).get("allocatable") or {}
+        value = allocatable.get(GPU_RESOURCE, "0")
+    except (ValueError, AttributeError):
+        raise AgError(f"Hub returned unexpected ManagedCluster JSON for {cluster}.") from None
+    return quantity(str(value))
+
+
+def require_default_image_capacity(
+    options: "ModelOptions", context: str | None, kubeconfig: str | None = None
+) -> None:
+    """Refuse a deployment whose default NVIDIA vLLM image can't run on a target cluster.
+
+    Without presets or an image, KServe's default llm-template runs vLLM for NVIDIA
+    GPUs (provider backend model_type.proto, ModelContainer.image).
+    """
+    if options.base_refs or options.image:
+        return
+    remedy = (
+        "Add --base-ref with a serving preset installed on the target clusters "
+        "(for example a CPU LLMInferenceServiceConfig) or --image."
+    )
+    if not context:
+        raise AgError(
+            "No preset or image given, so the default NVIDIA vLLM image would apply, and "
+            "GPU capacity can't be checked without a hub context (--provider-context). " + remedy
+        )
+    missing = [
+        cluster
+        for cluster in sorted(options.clusters)
+        if gpu_capacity(cluster, context, kubeconfig) <= 0
+    ]
+    if missing:
+        raise AgError(
+            "No preset or image given, so the default NVIDIA vLLM image would apply, but "
+            f"these target clusters have no allocatable {GPU_RESOURCE}: {', '.join(missing)}. "
+            + remedy
+        )
 
 
 def placement_clusters(provider: Provider) -> list[str]:

@@ -11,7 +11,6 @@ or output.
 import base64
 import hashlib
 import json
-import re
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
@@ -23,6 +22,7 @@ from ai_grid_e2e.cluster_discovery import oc
 from ai_grid_e2e.connections import cluster_for_context
 from ai_grid_e2e.environment import Cluster, Environment, connect_cluster
 from ai_grid_e2e.errors import AgError, ConfigError
+from ai_grid_e2e.identity_providers import valid_secret_name
 from ai_grid_e2e.provider_access import ProviderOverrides, resolve_provider
 
 DEFAULT_NAMESPACE = "ai-grid-idp-secrets"
@@ -31,8 +31,6 @@ MANAGED_BY = ("app.kubernetes.io/managed-by", "ai-grid-e2e")
 KEYCLOAK_ANNOTATION = "ai-grid-e2e/keycloak-url"
 REALM_ANNOTATION = "ai-grid-e2e/realm"
 REALM_ID_ANNOTATION = "ai-grid-e2e/realm-id"
-# CPA's clientSecretSecretName rule (a DNS subdomain name).
-NAME = re.compile(r"[a-z0-9]([-a-z0-9.]*[a-z0-9])?")
 
 
 def default_secret_name(realm: str) -> str:
@@ -42,7 +40,7 @@ def default_secret_name(realm: str) -> str:
 def secret_name(realm: str, requested: str | None = None) -> str:
     """``requested``, else ``REALM-broker``; either must satisfy CPA's Secret-name rule."""
     name = requested or default_secret_name(realm)
-    if len(name) > 253 or not NAME.fullmatch(name):
+    if not valid_secret_name(name):
         raise AgError(
             f"Broker Secret name {name!r} is not a valid Kubernetes Secret name "
             "(lowercase letters, digits, '-' and '.'); choose one with --secret-name."

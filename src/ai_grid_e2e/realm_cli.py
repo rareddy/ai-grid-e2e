@@ -475,6 +475,13 @@ def execute_realm(args: argparse.Namespace, options: RealmOptions) -> None:
         execute_options(kc, args, options, warnings, broker_secret=hub)
 
 
+def existed(plan: Any) -> bool:
+    """Whether a create repairs an existing directory object rather than creating it."""
+    if isinstance(plan, CompanyPlan):
+        return bool(getattr(plan.remote, "state", {}).get("realm"))
+    return bool(plan.state.get("user") or plan.state.get("group"))
+
+
 def execute_options(
     kc: Keycloak,
     args: argparse.Namespace,
@@ -574,6 +581,9 @@ def execute_options(
         apply=apply_changes,
         replay_arguments=lambda execute: replay_arguments(args, options, apply=execute),
         render=show,
+        resource=args.kind,
+        name=options.username if isinstance(options, UserOptions) else options.name,
+        existed=existed(plan),
         reader=ask,
         changed=bool(plan.actions),
         confirmation=Confirmation(args.kind, target, getattr(args, "confirm_" + args.kind))

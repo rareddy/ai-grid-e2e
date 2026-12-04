@@ -190,10 +190,14 @@ def test_remove_cli_json_and_missing_realm_are_read_only(
     if apply:
         args.append("--apply")
     with patch("ai_grid_e2e.connections.httpx.Client", side_effect=client):
-        assert main(args) == 0
+        assert main(args) == 1
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert 'realm "qe-example" not found' in captured.err
+        assert main([*args, "--ignore-not-found"]) == 0
     captured = capsys.readouterr()
     result = json.loads(captured.out)
-    assert result["status"] == ("removed" if apply else "preview")
+    assert result["result"] == "not-found" and result["changed"] is False
     assert result["actions"] == []
     assert result["operation"] == "remove"
     assert "private-token" not in captured.out + captured.err

@@ -24,11 +24,11 @@ uv run --extra ui ag get model opt-125m --insecure
 uv run --extra ui ag get models --insecure --output json
 ```
 
-JSON output is an OpenAI-style `{"object":"list","data":[...]}` object preserving
-returned model metadata. Browser results retain the native fields and add `id`,
+JSON output is an array of the returned model objects (`get model ID` returns the
+single object), preserving returned model metadata. Browser results retain the native fields and add `id`,
 `ready`, `url` and `owned_by` for the CLI's common display. `Running`, `Stop` and
-`Unknown` map to true, false and unknown readiness. An empty successful response prints an explicit empty-list
-message (or an empty JSON array). An unavailable exact ID, rejected authentication,
+`Unknown` map to true, false and unknown readiness. An empty successful response prints `No resources found.` on
+stderr (or an empty JSON array) and exits 0. An unavailable exact ID, rejected authentication,
 HTTP 403, malformed response or partial response is an error, not an empty success.
 The utility preserves duplicate rows so it does not hide backend aggregation issues.
 

@@ -1,14 +1,14 @@
 """Read tenant subscription inventory through the signed-in user's connection."""
 
 import argparse
-import json
+from collections.abc import Sequence
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
 from ai_grid_e2e.cli_support import tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
-from ai_grid_e2e.rendering import table
+from ai_grid_e2e.rendering import Column, print_items
 from ai_grid_e2e.tenant import subscription_view
 from ai_grid_e2e.tenant_auth import (
     settings,
@@ -23,34 +23,37 @@ def subscription_list_arguments(command: argparse.ArgumentParser) -> None:
     add_common_arguments(command, "output")
 
 
-def print_subscriptions(subscriptions: list[dict[str, Any]], output: str) -> None:
-    if output == "json":
-        print(json.dumps(subscriptions, indent=2))
-        return
-    if not subscriptions:
-        print("No administered subscriptions available to the signed-in user.")
-        return
-    rows: list[tuple[str, ...]] = [
-        ("SUBSCRIPTION", "ORGANIZATION", "GROUPS", "MODELS / TOKEN LIMITS")
-    ]
-    for item in sorted((subscription_view(sub) for sub in subscriptions), key=lambda sub: sub.name):
-        models = []
-        for ref in item.model_refs:
-            limits = ", ".join(
-                f"{limit['limit']}/{limit['window']}" for limit in ref["token_rate_limits"]
-            )
-            if ref.get("unlimited") is True:
-                limits = "unlimited"
-            models.append(f"{ref['name']}: {limits or 'not returned'}")
-        rows.append(
-            (
-                item.name,
-                item.organization_id or "-",
-                ", ".join(item.groups) or "-",
-                "; ".join(models) or "-",
-            )
+def model_limits(refs: Sequence[dict[str, Any]]) -> str:
+    models = []
+    for ref in refs:
+        limits = ", ".join(
+            f"{limit['limit']}/{limit['window']}" for limit in ref.get("token_rate_limits", [])
         )
-    table(rows[1:], rows[0])
+        if ref.get("unlimited") is True:
+            limits = "unlimited"
+        models.append(f"{ref['name']}: {limits or 'not returned'}")
+    return "; ".join(models)
+
+
+SUBSCRIPTION_COLUMNS: tuple[Column, ...] = (
+    ("SUBSCRIPTION", lambda item: subscription_view(item).name),
+    ("ORGANIZATION", lambda item: subscription_view(item).organization_id),
+    ("GROUPS", lambda item: list(subscription_view(item).groups)),
+    ("MODELS / TOKEN LIMITS", lambda item: model_limits(subscription_view(item).model_refs)),
+)
+
+
+def print_subscriptions(
+    subscriptions: list[dict[str, Any]], output: str, exact: str | None = None
+) -> None:
+    print_items(
+        subscriptions,
+        output,
+        kind="subscription",
+        columns=SUBSCRIPTION_COLUMNS,
+        name=lambda item: subscription_view(item).name,
+        exact=exact,
+    )
 
 
 def tenant_subscriptions_command(args: argparse.Namespace) -> None:
@@ -69,4 +72,4 @@ def tenant_subscriptions_command(args: argparse.Namespace) -> None:
             count=len(subscriptions),
             tls_verification=not args.insecure,
         )
-        print_subscriptions(subscriptions, args.output)
+        print_subscriptions(subscriptions, args.output, args.name)

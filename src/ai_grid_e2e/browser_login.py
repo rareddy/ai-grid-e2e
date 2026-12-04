@@ -66,6 +66,7 @@ class KeycloakLoginPage:
         self.page = page
         self.origin = login_origin(trusted_origin)
         self.deadline = time.monotonic() + timeout_seconds
+        self.stage = "login page"
 
     def remaining(self) -> int:
         remaining = int((self.deadline - time.monotonic()) * 1000)
@@ -89,38 +90,49 @@ class KeycloakLoginPage:
             "textbox",
             name=re.compile(r"^(Username|Username or email|Email|Email address)\s*\*?$", re.I),
         )
-        secret = self.page.get_by_label(re.compile(r"^Password\s*\*?$", re.I))
+        secret = self.page.get_by_label(re.compile(r"^\s*Password\s*\*?\s*$", re.I))
         submit = self.page.get_by_role(
             "button", name=re.compile(r"^(Sign in|Log in|Continue|Next)$", re.I)
         )
         # At most one identity-discovery screen followed by the company login form.
-        for _ in range(2):
+        for step in range(2):
+            self.stage = "username field" if step == 0 else "company login form"
             user.wait_for(state="visible", timeout=self.remaining())
             self.check_target(user)
             user.fill(username, timeout=self.remaining())
             if secret.is_visible():
+                self.stage = "password field"
                 self.check_target(secret)
                 secret.fill(password, timeout=self.remaining())
                 self.check_target(secret)
                 submit.click(timeout=self.remaining())
                 return
+            # Identity-first page (shared realm discovery by email domain): wait for the
+            # browser to leave it before looking for the company realm's password form.
+            self.stage = "email discovery"
+            before = self.page.url
             submit.click(timeout=self.remaining())
+            self.page.wait_for_url(lambda url, left=before: url != left, timeout=self.remaining())
+            self.page.wait_for_load_state("domcontentloaded", timeout=self.remaining())
         raise AgError(
             "No supported password form; check company discovery and login prerequisites."
         )
 
 
 def automatic_login(page: Any, api: Any, credentials: dict[str, str], *, timeout: int) -> None:
+    form = KeycloakLoginPage(page, credentials["origin"], timeout_seconds=timeout)
     try:
-        form = KeycloakLoginPage(page, credentials["origin"], timeout_seconds=timeout)
         form.submit(credentials["username"], credentials["password"])
+        form.stage = "return to the portal"
         wait_for_login(page, api, timeout_seconds=max(1, form.remaining() // 1000))
-    except Exception:
-        # Playwright errors contain locator values, including passwords passed to fill().
+    except Exception as error:
+        # Playwright errors contain locator values, including passwords passed to fill():
+        # report only the step and the error type, or ag's own message.
+        cause = str(error) if isinstance(error, AgError) else type(error).__name__
         raise AgError(
-            "Automatic Keycloak login failed. Check credentials, login origin/company IdP, "
-            "verified email and required actions; MFA/CAPTCHA need a separate login flow. "
-            "Browser details omitted."
+            f"Automatic Keycloak login failed at the {form.stage} step ({cause}). "
+            "Check credentials, login origin, verified email and required actions; "
+            "MFA/CAPTCHA need a separate login flow. Browser details omitted."
         ) from None
 
 

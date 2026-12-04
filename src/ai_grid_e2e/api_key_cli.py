@@ -1,15 +1,13 @@
 """Tenant API-key commands: user SSO, never cluster-admin authentication."""
 
 import argparse
-import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.api_keys import key_receipts, mint, revoke
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.cli_support import tenant_replay_arguments
+from ai_grid_e2e.cli_support import choose_one, show_fields, tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError, ContractError
@@ -55,15 +53,6 @@ def api_key_arguments(command: argparse.ArgumentParser, *, creating: bool) -> No
         command.add_argument("--confirm-api-key", help="Exact key ID to confirm revocation for CI")
 
 
-def emit(value: dict[str, Any], output: str) -> None:
-    event("api_key_summary", summary=value)
-    print(
-        json.dumps(value, indent=2)
-        if output == "json"
-        else "\n".join(f"{key}: {item}" for key, item in value.items())
-    )
-
-
 def api_key_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     if not args.name and args.interactive:
@@ -99,11 +88,7 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: ReceiptStore) -
         subscriptions = api.subscriptions()
         names = sorted({item["subscription_id_header"] for item in subscriptions})
         if not args.subscription and args.interactive:
-            print(
-                "Available subscriptions:\n" + "\n".join("  " + name for name in names),
-                file=sys.stderr,
-            )
-            args = args.with_options(subscription=input("Subscription: ").strip())
+            args = args.with_options(subscription=choose_one("subscription", names))
         if args.subscription not in names:
             raise AgError("Choose an accessible subscription with --subscription.")
         duration = re.fullmatch(r"([1-9][0-9]*)([smhd])", args.expires_in)
@@ -171,6 +156,7 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: ReceiptStore) -
             result = revoke(api, inventory, key)
         else:
             result = {"status": "absent-or-inaccessible", "name": args.name}
+        event("api_key_summary", summary=result)
         return result
 
     run_mutation(
@@ -178,7 +164,11 @@ def execute(args: argparse.Namespace, api: TenantAPI, inventory: ReceiptStore) -
         summary,
         apply=apply_changes,
         replay_arguments=lambda execute: resolved + ["--apply" if execute else "--dry-run"],
-        render=emit,
+        render=show_fields,
+        resource="api-key",
+        name=args.name,
+        existed=key is not None,
+        changed=(key is None) if creating else (key is not None),
         confirmation=Confirmation("api-key", key["id"], args.confirm_api_key)
         if not creating and key
         else None,

@@ -51,8 +51,9 @@ Provider reads use Connect JSON calls to `/ai_grid.v1.Models/List` or
 POST without mutating resources. All API pages are fetched with a bounded limit;
 the display has no paging. Reported inconsistent page totals fail rather than
 silently returning a partial inventory. JSON output is an array of native provider
-resource objects for both lists and exact lookups, preserving returned fields and
-duplicates. Exact lookups return only the resource object, not related policies or
+resource objects for lists and the single native object for an exact lookup,
+preserving returned fields and duplicates. A missing exact ID exits 1
+(`KIND "ID" not found`). Exact lookups return only the resource object, not related policies or
 model registrations in the `Get` envelope.
 Organization reads use `/ai_grid.v1.Tenants/List`, matching an optional exact name or
 UUID against the completed inventory. Resolved audit replay uses the selected UUID.

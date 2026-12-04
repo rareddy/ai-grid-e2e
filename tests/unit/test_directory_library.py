@@ -266,13 +266,15 @@ def test_cli_patch_preview_apply_and_inventory_match_library(
         "json",
     ]
     assert main(command) == 0
-    assert json.loads(capsys.readouterr().out) == expected
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["kind"] == "user" and preview["name"] == "bob"
+    assert {k: v for k, v in preview.items() if k in expected} == expected
     assert not server.writes
     assert main([*command, "--apply"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "saved"
     assert server.data[path]["enabled"] is False
     assert main(["get", "user", "bob", "--realm", "qe-example", "--url", BASE, "-o", "json"]) == 0
-    assert json.loads(capsys.readouterr().out) == [get_user(kc, "qe-example", "bob")]
+    assert json.loads(capsys.readouterr().out) == get_user(kc, "qe-example", "bob")
 
 
 def test_cli_apply_refuses_a_change_during_interactive_preview(
@@ -318,9 +320,9 @@ def test_cli_directory_reads_match_library(
     _, kc, _, _ = directory
     name = "qe-example" if resource == "realm" else "research"
     if resource == "realm":
-        expected = [get_realm(kc, name)] if exact else list_realms(kc)
+        expected = get_realm(kc, name) if exact else list_realms(kc)
     else:
-        expected = [get_group(kc, "qe-example", name)] if exact else list_groups(kc, "qe-example")
+        expected = get_group(kc, "qe-example", name) if exact else list_groups(kc, "qe-example")
     install_cli(directory, monkeypatch, tmp_path)
     assert (
         main(

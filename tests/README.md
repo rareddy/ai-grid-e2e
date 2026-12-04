@@ -63,7 +63,8 @@ case or `CPA-UI-09` (U-CPA/P1/Partial/OQ-9), reconciliation, or live inference.
 
 Undeploy checks cover exact-name consent (terminal and CI), ownership and explicit
 unmanaged selection, catalog version locking, concurrent edits, provider dependency
-rejection, absent-resource no-ops, readback failure, and replay without consent.
+rejection, absent-resource NotFound and `--ignore-not-found`, readback failure, and
+replay without consent.
 They do not establish live workload/route cleanup or `CPA-UI-10` acceptance.
 
 Current native identity fixtures come from GitOps `nov4` at `1a88249` (upstream main

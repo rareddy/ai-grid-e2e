@@ -45,7 +45,8 @@ sign-in waits up to five minutes; use `--login-timeout 600` to allow ten minutes
 A graphical desktop is required for this login mode.
 
 The command reads the signed-in identity and lists accessible subscription names.
-Type the exact subscription name, review the preview, then choose whether to create.
+If only one is available it is selected automatically; otherwise answer yes/no for each
+until you accept one (no typing). Review the preview, then choose whether to create.
 Expiration defaults to `30d`; `--expires-in 8h` changes it. The maximum comes from the
 running tenant API. The key is bound to one subscription and its current entitlements.
 
@@ -102,7 +103,9 @@ uv run ag create api-key alice-inference \
 ```
 
 Without `--apply`, commands preview only. `--interactive` offers to apply;
-`--dry-run` always prevents changes. JSON output is available with `--output json`.
+`--dry-run` always prevents changes. Applied text output is `api-key/NAME created` and
+the secret file path; `-o json|yaml|name` follow the
+[common output contract](automation.md#output-and-exit-codes).
 
 ## Remove a key
 
@@ -132,8 +135,9 @@ user are removable; there is no unmanaged-delete override. A tenant administrato
 ability to see other users' keys does not let this utility remove them.
 A repeated create reuses its active owned key and cannot recover its original secret.
 Names must be unique within the visible key inventory; use the exact ID when removing
-keys with duplicate names. Removal reports missing or inaccessible keys together;
-it does not claim that a key absent from the user's inventory is globally deleted.
+keys with duplicate names. Removing a key that is missing from, or inaccessible in,
+the user's inventory fails with `api-key "NAME" not found` (exit 1) unless
+`--ignore-not-found` is given; it does not claim that such a key is globally deleted.
 
 Creation is not retried after a timeout: the server might already have created the
 key. The reserved output file remains, possibly empty. Inspect the portal's keys

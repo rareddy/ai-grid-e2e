@@ -86,6 +86,13 @@ def cpa(monkeypatch, tmp_path):
 
 
 def invoke(verb, name="qe-acme", *flags):
+    # CPA requires at least one domain on create; tests that check its absence pass "--".
+    if verb == "create" and "--domain" not in flags:
+        flags = (
+            (*flags, "--domain", "acme.test")
+            if "--" not in flags
+            else tuple(flag for flag in flags if flag != "--")
+        )
     return main([verb, "organization", name, "--provider-url", URL, "-o", "json", *flags])
 
 
@@ -228,9 +235,11 @@ def test_interactive_realm_inputs_are_preserved_for_unattended_replay(
     capsys,
 ):
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    answers = iter(["qe-company", "https://sso.test", "qe-client-secret"])
+    answers = iter(
+        ["qe-company", "acme.test, corp.acme.test", "https://sso.test", "qe-client-secret"]
+    )
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    assert invoke("create", "qe-acme", "-i", "--dry-run") == 0
+    assert invoke("create", "qe-acme", "--", "-i", "--dry-run") == 0
     assert not cpa["writes"]
     records = [
         json.loads(line)
@@ -240,6 +249,23 @@ def test_interactive_realm_inputs_are_preserved_for_unattended_replay(
     replay = [r for r in records if r["event"] == "execution"][-1]["replay_argv"]
     assert "--keycloak-url" in replay and "https://sso.test" in replay
     assert "qe-client-secret" in replay and "--interactive" not in replay
+    assert replay[replay.index("--domain") + 1] == "acme.test"
+    assert replay.count("--domain") == 2 and "corp.acme.test" in replay
+
+
+def test_interactive_domain_prompt_is_skipped_when_flags_supply_domains(cpa, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    prompts: list[str] = []
+    answers = iter([""])
+
+    def answer(label: str) -> str:
+        prompts.append(label)
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
+    assert invoke("create", "qe-acme", "-i", "--domain", "acme.test", "--dry-run") == 0
+    assert not any("domain" in label.lower() for label in prompts)
+    assert not cpa["writes"]
 
 
 def test_removal_refuses_existing_subscriptions(cpa, capsys):
@@ -289,12 +315,16 @@ def test_delete_conflict_fails_without_retry(cpa, capsys):
     assert len([method for method, _ in cpa["writes"] if method == "Delete"]) == 1
 
 
-def test_dry_run_is_read_only_and_missing_org_is_a_noop(cpa, capsys):
+def test_dry_run_is_read_only_and_missing_org_is_not_found(cpa, capsys):
     assert invoke("create", "qe-acme", "--dry-run") == 0
     assert not cpa["writes"]
     capsys.readouterr()
-    assert invoke("remove", "qe-missing", "--apply") == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "absent"
+    assert invoke("remove", "qe-missing", "--apply") == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and 'organization "qe-missing" not found' in captured.err
+    assert invoke("remove", "qe-missing", "--apply", "--ignore-not-found") == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["result"] == "not-found" and result["changed"] is False
     assert not cpa["writes"]
 
 
@@ -312,6 +342,16 @@ def test_invalid_idp_secret_value_is_not_sent_or_audited(cpa, tmp_path):
     assert "private-secret-value" not in "".join(
         p.read_text() for p in (tmp_path / ".logs").glob("*.log")
     )
+
+
+@pytest.mark.parametrize("secret", ["ai-grid-idp-secrets/qe-acme-broker", "QE_Broker"])
+def test_invalid_secret_name_is_refused_before_any_provider_call(cpa, capsys, secret):
+    flags = ["--issuer", "https://sso.test/realms/qe-acme", "--client-secret-name", secret]
+    assert invoke("create", "qe-acme", *flags, "--dry-run") == 1
+    error = capsys.readouterr().err
+    assert "must be a Kubernetes Secret name" in error
+    assert ("without a namespace prefix" in error) == ("/" in secret)
+    assert not cpa["calls"]
 
 
 def test_create_readback_failure_retains_the_owned_uuid(cpa, tmp_path, capsys):
@@ -354,3 +394,18 @@ def test_organization_deletion_audits_missing_wrong_and_accepted_consent(cpa, tm
     execution = [item for item in events if item["event"] == "execution"][-1]
     assert "--confirm-organization" not in execution["replay_argv"]
     assert [method for method, _ in cpa["writes"]] == ["Create", "Delete"]
+
+
+def test_create_without_a_domain_is_refused_before_any_provider_call(cpa, capsys):
+    assert invoke("create", "qe-acme", "--", "--dry-run") == 1
+    assert "at least one --domain" in capsys.readouterr().err
+    assert not cpa["calls"]
+
+
+def test_interactive_create_requires_a_domain(cpa, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    answers = iter(["", " "])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    assert invoke("create", "qe-acme", "--", "-i", "--dry-run") == 1
+    assert "at least one --domain" in capsys.readouterr().err
+    assert not cpa["writes"]
