@@ -1,6 +1,5 @@
-"""Shared fixture composition for unit checks, including historical setup data."""
+"""Shared fixture composition for unit checks."""
 
-import copy
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,10 +8,11 @@ from pathlib import Path
 import httpx
 import pytest
 
+from ai_grid_e2e.cluster_discovery import ClusterAccess
+from ai_grid_e2e.keycloak.company import apply_company_realm
 from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.transport import Keycloak
-from tests.support.fakes import BASE, SHARED, FakeBrokerSecret, Server, UserServer
-from tests.support.legacy_realm import apply_legacy_realm as apply_realm
+from tests.support.fakes import BASE, CompanyServer, FakeBrokerSecret, Server
 
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/security-contract.json").read_text())
 
@@ -24,7 +24,7 @@ def hub_secrets(monkeypatch) -> dict:
 
     @contextmanager
     def open_hub(environment, name, **kwargs):
-        yield FakeBrokerSecret(name, store, context="hub")
+        yield FakeBrokerSecret(name, store, access=ClusterAccess("hub", "hub"))
 
     monkeypatch.setattr("ai_grid_e2e.realm_cli.open_broker_secret", open_hub)
     return store
@@ -38,23 +38,28 @@ def environment() -> Iterator[tuple[Server, Keycloak]]:
 
 
 @pytest.fixture
-def users() -> Iterator[tuple[UserServer, Keycloak]]:
-    server = UserServer()
+def users() -> Iterator[tuple[CompanyServer, Keycloak]]:
+    """A native company realm made by ``ag create realm``, without directory groups."""
+    server = CompanyServer()
     with httpx.Client(base_url=BASE + "/", transport=httpx.MockTransport(server.handle)) as http:
         kc = Keycloak(http, token="secret-admin-token")
-        apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
+        apply_company_realm(kc, RealmOptions("qe-example"), groups=())
         server.writes.clear()
         server.requests.clear()
         yield server, kc
 
 
 @pytest.fixture
-def flat():
-    server = UserServer()
-    server.data[SHARED + "/clients/portal/protocol-mappers/models"] = copy.deepcopy(
-        FIXTURE["shared_mappers"]
-    )
-    server.data[SHARED + "/identity-provider/instances/existing/mappers"] = []
-    server.data[SHARED + "/users/profile"] = {"unmanagedAttributePolicy": "ADMIN_EDIT"}
-    with httpx.Client(base_url=BASE + "/", transport=httpx.MockTransport(server.handle)) as http:
-        yield server, Keycloak(http, token="secret-admin-token")
+def listed_contexts():
+    """Every context the environment lists verifies without a real kubeconfig."""
+    from unittest.mock import patch
+
+    from ai_grid_e2e.cluster_discovery import ClusterAccess
+
+    with patch(
+        "ai_grid_e2e.environment.verified_access",
+        side_effect=lambda cluster, kubeconfig: ClusterAccess(
+            cluster.name, cluster.context, kubeconfig
+        ),
+    ):
+        yield

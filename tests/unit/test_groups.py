@@ -108,7 +108,7 @@ def test_user_joins_defined_group_and_receives_maas_claims(users) -> None:
     user_path = COMPANY + "/users/" + result["user_id"]
     assert server.data[user_path]["emailVerified"] is True
     assert [group["id"] for group in server.data[user_path + "/groups"]] == [group_id]
-    assert result["maas_groups"] == ["actual-generated-org-id/research"]
+    assert result["maas_groups"] == ["research"]
     writes = list(server.writes)
     apply_user(kc, options)
     assert server.writes == writes

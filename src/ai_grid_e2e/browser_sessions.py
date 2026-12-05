@@ -168,12 +168,10 @@ def _open_worker(spec: SessionSpec, *, start: bool, secret_env: str | None) -> s
             return _connect(spec)
         except OSError:
             raise AgError(
-                "No live browser session; configure username/password-env under "
-                "tenant.identities."
+                "No live browser session, and tenant.identities."
                 + spec.name
-                + " for automated login, or run ag login --session "
-                + spec.name
-                + " --interactive for portal SSO."
+                + " has no username/password-env for automated login; "
+                "portal SSO needs an interactive login."
             ) from None
     private_directory(spec.root)
     private_directory(spec.socket_path.parent)
@@ -298,9 +296,8 @@ class BrowserSession:
                 exc
             ) == "Browser request is outside the selected session's tenant API.":
                 raise AgError(
-                    "Browser worker predates this endpoint. "
-                    "Run ag logout for this session, then ag login with the same session and TLS "
-                    "settings to load the updated worker."
+                    "Browser worker predates this endpoint; "
+                    "the session must be signed in again to load the updated worker."
                 ) from None
             raise
         return BrowserResponse(
@@ -363,7 +360,7 @@ def managed_browser_session(
         if (automatic or spec.network_id != "direct") and result.get("protocol") != 3:
             raise AgError(
                 "Browser worker predates automatic login/network support; "
-                "run ag logout for this session, then retry."
+                "the session must be signed in again."
             )
         event(
             "browser_session_verified",
@@ -748,11 +745,13 @@ def session_inventory(
         )
         state = "closed"
         ages: dict[str, Any] = {}
+        stopped = False
         try:
             connection = _connect(selected)
         except OSError:
             pass
         else:
+            stopped = stop
             connection.settimeout(35 if stop else 5)
             client = BrowserSession(connection)
             try:
@@ -781,6 +780,7 @@ def session_inventory(
                 "session": record["session"],
                 "subject": record.get("subject"),
                 "state": state,
+                **({"stopped": True} if stopped else {}),
                 "tls_verification": not record["insecure"],
                 "last_verified": record.get("last_verified"),
                 **ages,

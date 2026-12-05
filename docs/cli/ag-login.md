@@ -6,7 +6,7 @@
 
 Open or reuse an isolated tenant browser session.
 
-Uses the selected tenant identity, never a provider administrator. Reuses a verified named browser session or signs in using configured credentials. Browser authentication requires the ui extra and installed browser; see the authentication guides. Automated username/password login requires a configured trusted Keycloak origin and a password environment-variable reference. Interactive federation can complete Google/MFA login. ag login requires persistent browser sessions and does not accept --user-token-env or --ephemeral.
+Uses the selected tenant identity, never a provider administrator. Reuses a verified named browser session or signs in using configured credentials. Browser authentication requires the ui extra and installed browser; see the authentication guides. Automated username/password login requires a configured trusted Keycloak origin and a password environment-variable reference. Interactive federation can complete Google/MFA login. ag login requires persistent browser sessions and does not accept --user-token-env or --ephemeral. It acts immediately without --apply and reports session/NAME signed-in, or unchanged when the session was already signed in; -o json adds the verified subject.
 
 Without -i, a new session needs a matching tenant.identities entry (username and
 password-env), or explicit --username/--password-env options, and the referenced

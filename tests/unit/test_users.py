@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from ai_grid_e2e.cli import main
+from ai_grid_e2e.keycloak.groups import GroupOptions, apply_group
 from ai_grid_e2e.keycloak.transport import Keycloak, KeycloakError
 from ai_grid_e2e.keycloak.users import (
     USER_MARKER,
@@ -20,20 +21,27 @@ from ai_grid_e2e.keycloak.users import (
 from tests.support.fakes import BASE, COMPANY, SHARED, UserServer
 
 
+def define(kc: Keycloak, *names: str) -> None:
+    for name in names:
+        apply_group(kc, GroupOptions("qe-example", name))
+
+
 def test_preview_needs_no_password_or_writes(users: tuple[UserServer, Keycloak]) -> None:
     server, kc = users
+    define(kc, "ai-grid-users")
+    server.writes.clear()
     result = plan_user(kc, UserOptions("qe-example", "qe-bob", groups=("ai-grid-users",))).summary()
-    assert result["organization_id"] == "actual-generated-org-id"
-    assert result["maas_groups"] == ["actual-generated-org-id/ai-grid-users"]
+    assert "organization_id" not in result
+    assert result["maas_groups"] == ["ai-grid-users"]
     assert result["maas_roles"] == ["users"]
     assert not server.writes
 
 
-def test_admin_groups_preserve_broker_and_do_not_require_portal_client(
+def test_admin_groups_preserve_broker_and_do_not_touch_shared_realm(
     users: tuple[UserServer, Keycloak],
 ) -> None:
     server, kc = users
-    server.data[SHARED + "/clients"] = []  # No dependency on a client named tenant-demo.
+    define(kc, "ai-grid-users", "ai-grid-admins")
     result = apply_user(
         kc,
         UserOptions(
@@ -46,10 +54,7 @@ def test_admin_groups_preserve_broker_and_do_not_require_portal_client(
         ),
         password="new-user-secret",
     )
-    assert result["maas_groups"] == [
-        "actual-generated-org-id/ai-grid-admins",
-        "actual-generated-org-id/ai-grid-users",
-    ]
+    assert result["maas_groups"] == ["ai-grid-admins", "ai-grid-users"]
     assert result["maas_roles"] == ["admins"]
     created = next(
         body for method, path, body in server.writes if method == "POST" and path.endswith("/users")
@@ -63,6 +68,7 @@ def test_admin_groups_preserve_broker_and_do_not_require_portal_client(
 
 def test_repeat_and_add_groups_never_reset_password(users: tuple[UserServer, Keycloak]) -> None:
     server, kc = users
+    define(kc, "ai-grid-users", "ai-grid-admins")
     basic = UserOptions("qe-example", "qe-bob", groups=("ai-grid-users",))
     apply_user(kc, basic, password="initial-secret")
     writes = len(server.writes)
@@ -70,10 +76,8 @@ def test_repeat_and_add_groups_never_reset_password(users: tuple[UserServer, Key
     assert len(server.writes) == writes
     apply_user(kc, UserOptions("qe-example", "qe-bob", groups=("ai-grid-admins",)))
     later = server.writes[writes:]
-    assert len(later) == 1
-    assert later[0][0] == "PUT"
-    assert "credentials" not in later[0][2]
-    assert len([w for w in server.writes if w[0] == "POST"]) == 1
+    assert [(method, "/groups/" in path) for method, path, _ in later] == [("PUT", True)]
+    assert len([w for w in server.writes if w[:2] == ("POST", COMPANY + "/users")]) == 1
 
 
 def test_missing_password_fails_before_writes(users: tuple[UserServer, Keycloak]) -> None:
@@ -105,17 +109,6 @@ def test_missing_ownership_readback_is_reported_as_partial(
     # It is not safe to silently claim ownership on retry or deletion.
     with pytest.raises(KeycloakError, match="no utility ownership"):
         remove_user(kc, UserOptions("qe-example", "qe-bob"))
-
-
-def test_foreign_org_grants_rejected_before_update(users: tuple[UserServer, Keycloak]) -> None:
-    server, kc = users
-    apply_user(kc, UserOptions("qe-example", "qe-bob"), password="initial-secret")
-    user = server.data[COMPANY + "/users"][0]
-    user["attributes"]["maas_groups"] = ["another-org/ai-grid-users"]
-    writes = len(server.writes)
-    with pytest.raises(KeycloakError, match="another organization"):
-        apply_user(kc, UserOptions("qe-example", "qe-bob", groups=("ai-grid-users",)))
-    assert len(server.writes) == writes
 
 
 def test_email_collision_and_identity_change_are_rejected(
@@ -188,7 +181,8 @@ def test_cli_password_audit_and_confirmed_removal(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    server, _ = users
+    server, kc = users
+    define(kc, "ai-grid-users")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
     monkeypatch.setenv("AI_GRID_USER_PASSWORD", "super-private-new-user-password")
@@ -260,10 +254,7 @@ def test_interactive_user_picker_preview_collects_access_without_password_or_rol
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "preview"
     assert result["maas_roles"] == expected_roles
-    assert result["maas_groups"] == [
-        "actual-generated-org-id/engineering",
-        "actual-generated-org-id/research",
-    ]
+    assert result["maas_groups"] == ["engineering", "research"]
     assert not server.writes
 
 
@@ -271,18 +262,13 @@ def test_custom_groups_are_independent_and_do_not_infer_admin_role(
     users: tuple[UserServer, Keycloak],
 ) -> None:
     _, kc = users
+    define(kc, "research", "ai-grid-admins")
     result = apply_user(
         kc,
-        UserOptions(
-            "qe-example", "qe-bob", groups=("research", "engineering/inference", "ai-grid-admins")
-        ),
+        UserOptions("qe-example", "qe-bob", groups=("research", "ai-grid-admins")),
         password="initial-secret",
     )
-    assert result["maas_groups"] == [
-        "actual-generated-org-id/ai-grid-admins",
-        "actual-generated-org-id/engineering/inference",
-        "actual-generated-org-id/research",
-    ]
+    assert result["maas_groups"] == ["ai-grid-admins", "research"]
     assert result["maas_roles"] == ["users"]
 
 
@@ -291,39 +277,11 @@ def test_hundreds_of_groups_can_be_assigned_without_extra_groups(
 ) -> None:
     _, kc = users
     groups = tuple(f"team-{i:03d}" for i in range(250))
+    define(kc, *groups)
     result = apply_user(
         kc, UserOptions("qe-example", "qe-bob", groups=groups), password="initial-secret"
     )
-    assert result["maas_groups"] == ["actual-generated-org-id/" + name for name in groups]
-
-
-def test_group_discovery_does_not_use_existing_assignments_as_available_definitions(
-    users: tuple[UserServer, Keycloak],
-) -> None:
-    server, kc = users
-    server.data[COMPANY + "/users"] = [
-        {
-            "id": "company-user",
-            "attributes": {
-                "maas_groups": ["actual-generated-org-id/research", "foreign-org/do-not-offer"]
-            },
-        }
-    ]
-    member = {
-        "id": "brokered-user",
-        "attributes": {
-            "maas_groups": [
-                "actual-generated-org-id/engineering/inference",
-                "actual-generated-org-id/research",
-            ]
-        },
-    }
-    server.data[SHARED + "/organizations/actual-generated-org-id/members"] = [member]
-    options = UserOptions("qe-example", "qe-bob")
-    assert discover_user_groups(kc, options) == ()
-    member["attributes"]["maas_groups"].append("actual-generated-org-id/new-team")
-    assert discover_user_groups(kc, options) == ()
-    assert not server.writes
+    assert result["maas_groups"] == list(groups)
 
 
 def test_new_company_has_no_synthetic_group_choices(users: tuple[UserServer, Keycloak]) -> None:
@@ -350,12 +308,12 @@ def test_group_discovery_includes_unassigned_company_directory_groups(
     assert not server.writes
 
 
-def test_group_discovery_reads_children_and_excludes_foreign_organization_trees(
+def test_group_discovery_reads_children_and_excludes_uuid_organization_trees(
     users: tuple[UserServer, Keycloak],
 ) -> None:
     server, kc = users
     server.data[COMPANY + "/groups"] = [
-        {"id": "org", "name": "actual-generated-org-id", "subGroupCount": 2},
+        {"id": "org", "name": "company", "subGroupCount": 2},
         {
             "id": "foreign",
             "name": "42c3e46f-2477-44d7-a85b-d3b43f6b31fa",
@@ -374,6 +332,7 @@ def test_group_discovery_reads_children_and_excludes_foreign_organization_trees(
     assert discover_user_groups(kc, UserOptions("qe-example", "qe-bob")) == (
         "ai-grid-admins",
         "ai-grid-users",
+        "company",
     )
     assert not server.writes
 
@@ -388,7 +347,7 @@ def test_directory_discovery_reads_all_root_groups_and_nested_paths(
         {"id": "eng", "name": "engineering", "subGroups": [{"id": "inf", "name": "inference"}]}
     )
     assert discover_user_groups(kc, UserOptions("qe-example", "qe-bob")) == tuple(
-        sorted([*names, "engineering", "engineering/inference"])
+        sorted([*names, "engineering", "inference"])
     )
 
 

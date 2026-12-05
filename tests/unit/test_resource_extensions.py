@@ -134,7 +134,7 @@ def test_provider_preview_apply_and_dry_run(updates, capsys):
     assert all(not path.endswith("/Update") for path, _ in updates["calls"])
     with pytest.raises(SystemExit) as error:
         patch_model("--apply", "--dry-run")
-    assert error.value.code == 2
+    assert error.value.code == 1
 
 
 def test_provider_apply_locks_and_reads_back(updates):

@@ -2,7 +2,6 @@
 
 import argparse
 import json
-from contextlib import ExitStack
 from dataclasses import FrozenInstanceError
 from unittest.mock import Mock
 
@@ -17,14 +16,21 @@ from ai_grid_e2e.errors import AgError
 
 @pytest.mark.parametrize("directory_first", [True, False])
 def test_provider_and_directory_resolution_order_cannot_rewrite_parser_input(
-    tmp_path, monkeypatch, directory_first
+    tmp_path, monkeypatch, directory_first, listed_contexts
 ):
     monkeypatch.chdir(tmp_path)
+    environment = tmp_path / "environment.yaml"
+    environment.write_text(
+        "apiVersion: ai-grid.io/v1alpha1\nkind: Config\ncurrent-context: grid\n"
+        "contexts: [{name: grid, context: {clusters: [directory-host, provider-host]}}]\n"
+    )
     raw = parser().parse_args(
         [
             "create",
             "subscription",
             "acme-standard",
+            "-e",
+            str(environment),
             "--organization",
             "acme-corp",
             "--context",
@@ -39,21 +45,20 @@ def test_provider_and_directory_resolution_order_cannot_rewrite_parser_input(
     )
     before = vars(raw).copy()
     selected = invocation(raw)
-    with ExitStack() as stack:
 
-        def directory():
-            directory_cli.resolve_target(selected, stack)
+    def directory():
+        directory_cli.resolve_target(selected)
 
-        def provider():
-            provider_cli.resolve_provider_target(selected, directory_selection=True)
+    def provider():
+        provider_cli.resolve_provider_target(selected, directory_selection=True)
 
-        for resolve in (directory, provider) if directory_first else (provider, directory):
-            resolve()
-        assert selected.state.provider_target.context == "provider-host"
-        assert selected.state.directory_target.context == "directory-host"
-        assert "provider-host" in selected.replay_flags("provider")
-        assert "directory-host" in selected.replay_flags("directory")
-        assert "https://login.acme.corp" in selected.replay_flags("directory")
+    for resolve in (directory, provider) if directory_first else (provider, directory):
+        resolve()
+    assert selected.state.provider_target.context == "provider-host"
+    assert selected.state.directory_target.context == "directory-host"
+    assert "provider-host" in selected.replay_flags("provider")
+    assert "directory-host" in selected.replay_flags("directory")
+    assert "https://login.acme.corp" in selected.replay_flags("directory")
     assert vars(raw) == before
 
 

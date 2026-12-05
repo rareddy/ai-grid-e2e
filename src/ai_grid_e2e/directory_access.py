@@ -3,13 +3,12 @@
 import os
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict, dataclass, replace
-from pathlib import Path
+from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
-from ai_grid_e2e.cluster_discovery import verify_route
-from ai_grid_e2e.connections import cluster_for_context, http_client, tls_context
-from ai_grid_e2e.environment import Environment, connect_cluster
+from ai_grid_e2e.cluster_discovery import ClusterAccess, verify_route
+from ai_grid_e2e.connections import http_client, tls_context
+from ai_grid_e2e.environment import Environment, cluster_access
 from ai_grid_e2e.errors import AuthenticationRequired, ConfigError
 from ai_grid_e2e.keycloak import discovery
 from ai_grid_e2e.keycloak.target import Target, find_targets
@@ -26,9 +25,7 @@ class DirectoryOverrides:
     url: str | None = None
     namespace: str | None = None
     route: str | None = None
-    kubeconfig: str | None = None
     shared_realm: str | None = None
-    app_client: str | None = None
     admin_secret: str | None = None
     deployment: str | None = None
     ca_file: str | None = None
@@ -45,9 +42,10 @@ class DirectoryTarget(DirectoryOverrides):
     namespace: str = "maas-db"
     route: str = "keycloak"
     shared_realm: str = "saas"
-    app_client: str = "tenant-demo"
     admin_secret: str = "keycloak-secrets"
     deployment: str = "keycloak"
+    # Verified access to the hosting context, when ``context`` is set.
+    access: ClusterAccess | None = field(default=None, repr=False, compare=False)
 
 
 class DirectorySelectionRequired(ConfigError):
@@ -66,13 +64,10 @@ class DirectoryCredentialsRequired(AuthenticationRequired):
 
 
 def resolve_directory(
-    environment: Environment | None,
-    overrides: DirectoryOverrides,
-    stack: ExitStack,
+    environment: Environment | None, overrides: DirectoryOverrides
 ) -> DirectoryTarget:
-    """Resolve without mutating inputs; the caller owns discovered cluster connections.
-
-    Selection errors carry candidates; the CLI alone implements prompts.
+    """Resolve without mutating inputs. Selection errors carry candidates; the CLI
+    alone implements prompts. A hosting context must be listed in the environment.
     """
     if isinstance(overrides, DirectoryTarget):
         return overrides
@@ -80,56 +75,39 @@ def resolve_directory(
     target = overrides
     namespace = target.namespace or configured.get("namespace")
     route = target.route or configured.get("route")
-    kubeconfig = str(Path(target.kubeconfig).expanduser().resolve()) if target.kubeconfig else None
-    if kubeconfig and not Path(kubeconfig).is_file():
-        raise ConfigError("The selected kubeconfig file does not exist.")
-    target = replace(target, kubeconfig=kubeconfig)
     if target.cluster and (not environment or target.context or target.url):
         raise ConfigError(
             "keycloak.cluster needs an environment and excludes an explicit context/URL.",
             field="keycloak.cluster",
         )
-    if environment and kubeconfig:
-        environment = replace(
-            environment,
-            clusters=[replace(cluster, kubeconfig=kubeconfig) for cluster in environment.clusters],
-        )
     if not target.context and not target.url and environment:
         targets = find_targets(
-            environment, stack, cluster_name=target.cluster, namespace=namespace, route=route
+            environment, cluster_name=target.cluster, namespace=namespace, route=route
         )
         selected = targets[0] if len(targets) == 1 else None
         if len(targets) > 1:
             raise DirectorySelectionRequired(targets)
         if selected:
-            target = replace(
-                target,
-                context=selected.connection.context,
-                kubeconfig=selected.connection.kubeconfig,
-                url=selected.url,
-            )
+            target = replace(target, context=selected.access.context, url=selected.url)
             namespace, route = selected.namespace, selected.route
         else:
             raise DirectorySelectionRequired([])
     if not target.context and not target.url:
         raise DirectorySelectionRequired([])
-    if target.context and target.kubeconfig is None and environment:
-        cluster = cluster_for_context(environment, target.context)
-        if cluster:
-            connection = stack.enter_context(
-                connect_cluster(cluster, environment.network)
-                if environment.network
-                else connect_cluster(cluster)
-            )
-            target = replace(target, kubeconfig=connection.kubeconfig)
-    values = {key: value for key, value in asdict(target).items() if value is not None}
-    for key in ("shared_realm", "app_client", "admin_secret", "deployment", "ca_file"):
+    values = {
+        item.name: getattr(target, item.name)
+        for item in fields(target)
+        if item.name != "access" and getattr(target, item.name) is not None
+    }
+    for key in ("shared_realm", "admin_secret", "deployment", "ca_file"):
         if getattr(target, key) is None and key in configured:
             values[key] = configured[key]
     if namespace:
         values["namespace"] = namespace
     if route:
         values["route"] = route
+    if target.context:
+        values["access"] = cluster_access(environment, target.context)
     return DirectoryTarget(**values)
 
 
@@ -168,12 +146,9 @@ def directory_credentials(
         if not username or not password:
             raise ConfigError("Set both administrator username and password environment variables.")
         return {"username": username, "password": password}
-    if target.context:
+    if target.access:
         username, password = discovery.bootstrap_credentials(
-            target.context,
-            target.namespace,
-            target.admin_secret,
-            target.kubeconfig,
+            target.access, target.namespace, target.admin_secret
         )
         return {"username": username, "password": password}
     raise DirectoryCredentialsRequired(
@@ -200,24 +175,20 @@ def open_directory(
             stack.enter_context(protection_scope(environment.protected))
         target = overrides or DirectoryOverrides()
         if not isinstance(target, DirectoryTarget):
-            target = resolve_directory(environment, target, stack)
+            target = resolve_directory(environment, target)
+        if target.context and target.access is None:
+            target = replace(target, access=cluster_access(environment, target.context))
         warnings: list[str] = []
-        if target.context:
+        if target.access:
             url = verify_route(
-                target.context,
+                target.access,
                 target.namespace,
                 target.route,
-                target.kubeconfig,
                 target.url,
-                field="keycloak.url",
+                setting="keycloak.url",
                 read_route=discovery.discover_url,
             )
-            warning = discovery.startup_warning(
-                target.context,
-                target.namespace,
-                target.deployment,
-                target.kubeconfig,
-            )
+            warning = discovery.startup_warning(target.access, target.namespace, target.deployment)
             if warning:
                 warnings.append(warning)
         else:

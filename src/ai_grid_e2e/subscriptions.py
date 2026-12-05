@@ -106,7 +106,6 @@ class SubscriptionOptions:
     description: str | None = None
     realm: str | None = None
     shared_realm: str = "saas"
-    identity_contract: str = "flat"
 
     def __post_init__(self) -> None:
         if isinstance(self.groups, (str, bytes)) or not isinstance(self.groups, Sequence):
@@ -114,8 +113,6 @@ class SubscriptionOptions:
         if any(not isinstance(group, str) for group in self.groups):
             raise AgError("Groups must contain only group names.")
         object.__setattr__(self, "groups", tuple(self.groups))
-        if self.identity_contract not in ("flat", "legacy"):
-            raise AgError("Identity contract must be flat or legacy.")
 
     def validate(self, *, removing: bool = False) -> None:
         if not re.fullmatch(DNS_NAME, self.name):
@@ -178,9 +175,7 @@ class SubscriptionOptions:
         }
 
 
-def comparable(
-    subscription: dict[str, Any], org_id: str, *, plain_groups: bool = False
-) -> dict[str, Any]:
+def comparable(subscription: dict[str, Any]) -> dict[str, Any]:
     spec = subscription.get("spec", {})
     refs = []
     for model in spec.get("modelRefs", []):
@@ -199,12 +194,7 @@ def comparable(
         )
     return {
         "organization": spec.get("organization", {}).get("id"),
-        "groups": sorted(
-            set(
-                group if plain_groups else group.removeprefix(org_id + "/")
-                for group in spec.get("owner", {}).get("groups", [])
-            )
-        ),
+        "groups": sorted(set(spec.get("owner", {}).get("groups", []))),
         "users": sorted(spec.get("owner", {}).get("users", [])),
         "models": sorted(refs, key=lambda ref: ref["id"]),
         "priority": spec.get("priority", 0),
@@ -239,11 +229,7 @@ class SubscriptionPlan:
             "organization_id": org["id"],
             "realm": self.state.get("realm"),
             "groups": list(self.options.groups),
-            "identity_contract": self.state.get("identity_contract"),
-            "maas_groups": [
-                group if self.state.get("identity_contract") == "flat" else org["id"] + "/" + group
-                for group in sorted(set(self.options.groups))
-            ],
+            "maas_groups": sorted(set(self.options.groups)),
             "policy_groups": [
                 org["id"] + "/" + group for group in sorted(set(self.options.groups))
             ],
@@ -265,7 +251,6 @@ def plan_subscription(
 ) -> SubscriptionPlan:
     options.validate(removing=removing)
     context = organization_context(provider, options.organization)
-    context["identity_contract"] = options.identity_contract
     context["realm"] = options.realm
     org_id = context["organization"]["id"]
     response = find_subscription(provider, options.name, org_id)
@@ -314,10 +299,7 @@ def plan_subscription(
     desired = options.desired(org_id)
     plan.state["desired"] = desired
     if existing:
-        plain_groups = context["identity_contract"] == "flat"
-        if comparable(existing, org_id, plain_groups=plain_groups) != comparable(
-            desired, org_id, plain_groups=plain_groups
-        ):
+        if comparable(existing) != comparable(desired):
             raise AgError(
                 "Existing subscription differs; create will not overwrite its groups/models/limits."
             )

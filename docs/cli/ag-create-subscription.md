@@ -23,7 +23,7 @@ Repeat --model as needed. Supply --token-limit/--window or explicit --unlimited.
 
 CPA takes bare group names plus the organization UUID and qualifies its internal
 managed-policy subjects as ORGANIZATION_UUID/group-name. Readback validates those
-exact subjects independently of the token identity contract, along with model
+exact subjects, along with model
 references and the subscription settings. Matching existing entries are reused
 without writes; catalog verification does not establish live entitlement.
 

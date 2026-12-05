@@ -3,14 +3,13 @@
 import os
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
-from pathlib import Path
+from dataclasses import dataclass
 
 from ai_grid_e2e import cluster_discovery as discovery
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.cluster_discovery import base_url, verify_route
-from ai_grid_e2e.connections import cluster_for_context, http_client, tls_context
-from ai_grid_e2e.environment import Cluster, Environment, connect_cluster
+from ai_grid_e2e.connections import http_client, tls_context
+from ai_grid_e2e.environment import Environment, cluster_access
 from ai_grid_e2e.errors import ConfigError
 from ai_grid_e2e.policy import protection_scope
 from ai_grid_e2e.provider import Provider
@@ -27,7 +26,6 @@ class ProviderOverrides:
     route: str | None = None
     ca_file: str | None = None
     token_env: str | None = None
-    kubeconfig: str | None = None
     identity: str | None = None
 
 
@@ -39,7 +37,6 @@ class ProviderTarget:
     route: str
     token_env: str
     ca_file: str | None = None
-    kubeconfig: str | None = None
     identity: str | None = None
 
 
@@ -89,10 +86,7 @@ def resolve_provider(
                 "provider.cluster requires an environment and excludes an explicit host.",
                 field="provider.cluster",
             )
-        matches = [c for c in environment.clusters if c.name == overrides.cluster]
-        if len(matches) != 1:
-            raise ConfigError("Select a hosting provider cluster from the environment file.")
-        context = matches[0].context
+        context = environment.cluster(name=overrides.cluster).context
     context = context or configured.get("context")
     if not context and not url and environment:
         hubs = [c for c in environment.clusters if c.role == "hub"]
@@ -114,7 +108,6 @@ def resolve_provider(
             )
     return ProviderTarget(
         context=context,
-        kubeconfig=str(overrides.kubeconfig) if overrides.kubeconfig else None,
         url=base_url(url) if url else None,
         namespace=overrides.namespace or configured.get("namespace", "ai-grid-provider-console"),
         route=overrides.route or configured.get("route", "ai-grid-provider-console"),
@@ -137,27 +130,15 @@ def open_provider(
     with ExitStack() as stack:
         if environment is not None:
             stack.enter_context(protection_scope(environment.protected))
-        context, kubeconfig, url = target.context, target.kubeconfig, target.url
-        if context:
-            cluster = cluster_for_context(environment, context) or Cluster(context, None, context)
-            if target.kubeconfig:
-                cluster = replace(
-                    cluster, kubeconfig=str(Path(target.kubeconfig).expanduser().resolve())
-                )
-            connection = stack.enter_context(
-                connect_cluster(cluster, environment.network)
-                if environment and environment.network
-                else connect_cluster(cluster)
-            )
-            kubeconfig = connection.kubeconfig
-        if context:
+        url = target.url
+        access = cluster_access(environment, target.context) if target.context else None
+        if access:
             url = verify_route(
-                context,
+                access,
                 target.namespace,
                 target.route,
-                kubeconfig,
                 url,
-                field="provider.url",
+                setting="provider.url",
                 read_route=discovery.discover_url,
             )
         if not url:
@@ -167,15 +148,15 @@ def open_provider(
         if not token and (variable != "AI_GRID_PROVIDER_TOKEN" or target.identity):
             # A named identity never falls back to the hosting context's own login.
             raise ConfigError(f"Set provider token environment variable {variable}.")
-        if not token and context:
-            token = discovery.oc(["whoami", "--show-token"], context, kubeconfig)
+        if not token and access:
+            token = discovery.oc(["whoami", "--show-token"], access)
         if not token:
             raise ConfigError(f"Set {variable} to an OpenShift provider-console token.")
         verify = tls_context(target.ca_file, label="trusted provider")
         event(
             "provider_target",
             provider_url=url,
-            context=context,
+            context=target.context,
             namespace=target.namespace,
             identity=target.identity,
         )

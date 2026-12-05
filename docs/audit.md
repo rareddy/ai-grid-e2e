@@ -53,8 +53,7 @@ interactive inputs and target settings. Preview commands retain `--dry-run`; app
 commands retain `--apply`. Exact-target consent is logged separately for lifecycle removals and disruptive
 cluster patches, including missing or incorrect consent. Replay commands omit all
 `--confirm-*` flags so destructive operations must be confirmed again. Credentials must still be available through the configured
-environment variables, kubeconfig, or bootstrap Secret. Temporary login kubeconfig
-paths are not embedded in the replay command. Configuration and referenced files must
+environment variables, kubeconfig, or bootstrap Secret. Configuration and referenced files must
 remain available; rerun from the recorded working directory.
 
 To display replay commands, if `jq` is available:
@@ -71,8 +70,8 @@ of the old environment; replay repeats CLI intent rather than restoring previous
 
 Subscription audit events also record the provider target and Connect API procedure
 paths, with bodies and authentication omitted. Resolved replay commands pin the
-organization UUID and selected groups/models/limits; provider tokens and temporary
-login kubeconfigs are never included.
+organization UUID and selected groups/models/limits; provider tokens are never
+included.
 
 Tenant API-key commands record the server-authenticated user subject, gateway,
 subscription, key ID and request method/path/status. They exclude SSO tokens, browser

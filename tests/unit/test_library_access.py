@@ -1,6 +1,6 @@
 """Library factories resolve identities and scope configured mutation protections."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -8,13 +8,14 @@ import pytest
 
 from ai_grid_e2e import directory_access, tenant_auth, tenant_connection
 from ai_grid_e2e.cli import parser
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.directory_access import (
     DirectoryOverrides,
     DirectoryTarget,
     open_directory,
     resolve_directory,
 )
-from ai_grid_e2e.environment import Connection, Environment, load_environment
+from ai_grid_e2e.environment import Environment, load_environment
 from ai_grid_e2e.errors import AgError, ConfigError
 from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.target import Target
@@ -167,44 +168,43 @@ def test_tenant_resolution_rejects_invalid_identity_without_transport(
         resolve_tenant(env, overrides)
 
 
-def test_directory_custom_kubeconfig_leaves_inputs_unchanged(environment, tmp_path, monkeypatch):
+def test_directory_resolution_leaves_inputs_unchanged(environment, listed_contexts, monkeypatch):
     env, _ = environment
-    kubeconfig = tmp_path / "kubeconfig"
-    kubeconfig.touch()
-    overrides = DirectoryOverrides(kubeconfig=str(kubeconfig))
-
-    def find(selected, stack, **kwargs):
-        assert selected.clusters[0].kubeconfig == str(kubeconfig)
-        return [
-            Target(
-                Connection("hub", "hub-context", str(kubeconfig)),
-                "identity",
-                "keycloak",
-                "https://keycloak.test",
-            )
-        ]
-
-    monkeypatch.setattr(directory_access, "find_targets", find)
-    with ExitStack() as stack:
-        target = resolve_directory(env, overrides, stack)
-        assert target.namespace == "identity"
-        assert target.context == "hub-context"
-    assert env.clusters[0].kubeconfig is None
+    overrides = DirectoryOverrides()
+    hub = env.access(context="hub-context")
+    monkeypatch.setattr(
+        directory_access,
+        "find_targets",
+        lambda *a, **kw: [Target(hub, "identity", "keycloak", "https://keycloak.test")],
+    )
+    target = resolve_directory(env, overrides)
+    assert (target.namespace, target.context, target.access) == ("identity", "hub-context", hub)
     assert overrides.context is None
 
 
 def test_directory_ambiguity_fails_without_prompting(environment, monkeypatch):
     env, _ = environment
     targets = [
-        Target(Connection(name, name), "identity", "keycloak", f"https://{name}.test")
+        Target(ClusterAccess(name, name), "identity", "keycloak", f"https://{name}.test")
         for name in ("one", "two")
     ]
     monkeypatch.setattr(directory_access, "find_targets", lambda *a, **kw: targets)
-    with ExitStack() as stack, pytest.raises(ConfigError, match="Multiple Keycloak Routes"):
-        resolve_directory(env, DirectoryOverrides(), stack)
+    with pytest.raises(ConfigError, match="Multiple Keycloak Routes"):
+        resolve_directory(env, DirectoryOverrides())
 
 
-def test_directory_endpoint_mismatch_stops_before_credentials(environment, monkeypatch):
+def test_directory_refuses_unlisted_context_before_cluster_access(environment, monkeypatch):
+    env, _ = environment
+    monkeypatch.setattr(
+        "ai_grid_e2e.environment.oc", Mock(side_effect=AssertionError("No oc expected"))
+    )
+    with pytest.raises(ConfigError, match="not listed"):
+        resolve_directory(env, DirectoryOverrides(context="someone-elses-context"))
+
+
+def test_directory_endpoint_mismatch_stops_before_credentials(
+    environment, listed_contexts, monkeypatch
+):
     env, _ = environment
     monkeypatch.setattr(
         directory_access.discovery, "discover_url", lambda *a: "https://actual.test"

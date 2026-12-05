@@ -84,14 +84,21 @@ prompt report that nothing was changed. JSON stdout stays a single object.
 
 ## Clusters and provider discovery
 
-`--context` selects a hosting kubeconfig context; `--cluster` selects an environment
-cluster name. `--environment-context` selects a whole Grid. Model `--target-cluster`
-is deployment placement, separate from the provider host.
+The environment file is the boundary of cluster access: `ag` uses only the
+kubeconfig contexts its selected Grid lists. `--context`, `--provider-context`,
+`provider.context`, `tenant.discovery-context` and `keycloak.cluster` must name a
+listed context or cluster; anything else in the kubeconfig is refused before `oc`
+runs, and nothing falls back to the kubeconfig's `current-context`. Without an
+environment file, commands work only from explicit URLs and token references.
+`--cluster` selects an environment cluster name. `--environment-context` selects a
+whole Grid. Model `--target-cluster` is deployment placement, separate from the
+provider host.
 
-`oc` resolves servers, CAs and credentials from `KUBECONFIG` or `~/.kube/config`;
-`--kubeconfig FILE` overrides that location. Existing token, client-certificate and
-exec-plugin authentication remain handled by `oc`. An optional top-level inventory
-can map aliases and provide cluster-login references:
+Access to those contexts is prepared outside `ag` (for example `oc login`, a CI
+credential or a mounted ServiceAccount kubeconfig). `oc` reads them from
+`KUBECONFIG` or `~/.kube/config`; `--kubeconfig FILE` selects one file for every
+listed context. `ag` never logs in to a cluster and keeps no cluster credentials.
+An optional top-level inventory maps aliases to contexts and pins API servers:
 
 ```yaml
 clusters:
@@ -100,17 +107,18 @@ clusters:
     kube-context: ai-grid-hub
     role: hub
     server: https://api.hub.example.test:6443
-    username: kubeadmin
-    password-env: AI_GRID_HUB_PASSWORD
 # In contexts[].context, use clusters: [hub] for this inventory alias.
 ```
 
-A `server` without login fields checks API-server identity. Password/token login
-uses private temporary kubeconfigs and preserves the normal kubeconfig. Password
-login requires a challenging-flow OpenShift IdP; browser-only federation needs an
-existing authenticated context or token. `token-env` is also supported. Inline
-`password`/`token` requires file mode 0600 or stricter. CA paths in YAML resolve
-relative to the file; CLI CA paths resolve from the working directory.
+Before first use in a run, `ag` checks that the context exists, that its server
+matches `server` when set, and that it does not disable TLS verification. Cluster
+login settings (`username`, `password`, `token`, `password-env`, `token-env`,
+`kubeconfig`, `certificate-authority`) are refused. CA paths elsewhere in the YAML
+resolve relative to the file; CLI CA paths resolve from the working directory.
+
+In a container, mount the environment file (with its CA files) and a kubeconfig
+holding the listed contexts, set `KUBECONFIG` or pass `--kubeconfig`, and point the
+writable state, log and secret directories at volumes.
 
 Provider commands use `provider.context`, an explicit host, or a single configured
 hub/sole cluster. Route and namespace default to `ai-grid-provider-console`.
@@ -299,7 +307,7 @@ prompts, previews shown before applying, notices, warnings and errors go to stde
 `get KIND NAME` returns the single object; an empty list prints `No resources found.`
 on stderr and exits 0. Change results carry `kind`, `name`, `result`, `changed` and
 `dry_run`. Exit codes: 0 success (including unchanged, preview and empty lists), 1
-error (including not found), 2 invalid command line, 130 interrupted. `remove` and
+error (including not found and an invalid command line), 130 interrupted. `remove` and
 `undeploy` fail on a missing target unless `--ignore-not-found` is given. `ag query`
 always prints the OpenAI-compatible JSON response. See
 [output and exit codes](../automation.md#output-and-exit-codes).

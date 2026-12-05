@@ -1,5 +1,6 @@
 import base64
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
@@ -7,8 +8,11 @@ import pytest
 
 from ai_grid_e2e import cluster_discovery
 from ai_grid_e2e.cli import collect, credentials, main, parser
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.keycloak import discovery
 from ai_grid_e2e.keycloak.transport import Keycloak, KeycloakError
+
+HUB = ClusterAccess("hub", "hub")
 
 
 @pytest.fixture(autouse=True)
@@ -39,7 +43,6 @@ def test_interactive_asks_only_missing_inputs() -> None:
     ):
         options = collect(args)
     assert options.name == "qe-example"
-    assert options.connect_to_grid is False
     assert prompt.call_count == 1
 
 
@@ -58,8 +61,8 @@ def test_discovery_uses_hosting_context_and_preserves_path() -> None:
         patch.object(cluster_discovery, "oc", return_value="false"),
         patch.object(cluster_discovery, "get", return_value=route) as get,
     ):
-        assert discovery.discover_url("hub", "maas-db", "keycloak") == "https://keycloak.test/auth"
-    get.assert_called_once_with("hub", "maas-db", "route", "keycloak", None)
+        assert discovery.discover_url(HUB, "maas-db", "keycloak") == "https://keycloak.test/auth"
+    get.assert_called_once_with(HUB, "maas-db", "route", "keycloak")
 
 
 def test_bootstrap_credentials_are_decoded_only_in_memory() -> None:
@@ -130,8 +133,13 @@ def test_service_account_authentication() -> None:
 
 
 def test_mismatching_explicit_url_prevents_credential_reads(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, listed_contexts: None
 ) -> None:
+    environment = tmp_path / "environment.yaml"
+    environment.write_text(
+        "apiVersion: ai-grid.io/v1alpha1\nkind: Config\ncurrent-context: grid\n"
+        "contexts: [{name: grid, context: {clusters: [hub]}}]\n"
+    )
     with (
         patch.object(discovery, "discover_url", return_value="https://expected.test"),
         patch(
@@ -141,7 +149,8 @@ def test_mismatching_explicit_url_prevents_credential_reads(
     ):
         assert (
             main(
-                ["create", "realm", "qe-example", "--context", "hub", "--url", "https://wrong.test"]
+                ["create", "realm", "qe-example", "-e", str(environment), "--context", "hub"]
+                + ["--url", "https://wrong.test"]
             )
             == 1
         )

@@ -22,8 +22,8 @@ errors go to stderr, so `ag ... -o json | jq` always reads one clean document.
 | `name` | `KIND/NAME` per line. | `KIND/NAME`. |
 
 `RESULT` is `preview`, `created`, `configured` (an existing resource was repaired
-or updated), `unchanged`, `patched`, `deployed`, `removed`, `undeployed` or, with
-`--ignore-not-found`, `not-found`. `changed` is true only when the applied
+or updated), `unchanged`, `patched`, `deployed`, `removed`, `undeployed`,
+`signed-in`, `logged-out` or, with `--ignore-not-found`, `not-found`. `changed` is true only when the applied
 operation changed something. Use it for Ansible's `changed_when`. Usage reports
 are one object (window, filters and `rows`); text shows the rows as a table, and
 `-o name` is refused. `ag query` keeps the OpenAI-compatible JSON response as its
@@ -38,19 +38,22 @@ JSON), and succeeds.
 | Code | Meaning |
 | --- | --- |
 | 0 | Success, including an empty list, an unchanged resource, a preview, a dry run, a declined prompt, and a missing target with `--ignore-not-found`. |
-| 1 | Any operational error: not found, authentication, permission, conflict, validation, missing confirmation, partial failure. The message is on stderr. |
-| 2 | Invalid command line (unknown command or option, missing argument). |
+| 1 | Any error, as in kubectl: an invalid command line (unknown command or option, missing or conflicting arguments, a `-f` document that does not match the command), not found, authentication, permission, conflict, validation, missing confirmation, partial failure. The message is on stderr. |
 | 130 | Interrupted (Ctrl-C or end of input at a prompt). |
 
 **Not found.** `get KIND NAME` for a missing resource exits 1 with
 `Error: KIND "NAME" not found.` `remove`/`undeploy` of a missing target also exits
-1, even with `--dry-run`. Add `--ignore-not-found` to make a missing target exit 0
+1, even with `--dry-run`, and so does `ag logout` of a missing session (`logout --all`
+with no sessions is an empty result). Add `--ignore-not-found` to make a missing target exit 0
 with result `not-found` and `changed: false` (nothing on stdout in text mode).
 
 **Idempotency.** Repeating `create`/`deploy` of an identical resource reports
 `unchanged` and exits 0; repeating a removal needs `--ignore-not-found`. Changes
 need `--apply` (and the exact `--confirm-KIND` value for destructive changes);
-without it the command previews and exits 0 without changing anything.
+without it the command previews and exits 0 without changing anything. `ag login`
+and `ag logout` act immediately without `--apply`: they report
+`session/NAME signed-in` / `logged-out`, or `unchanged` for a session that was
+already signed in or already closed.
 
 Ansible example:
 
@@ -309,7 +312,7 @@ configures HTTPX and Playwright proxies, with credentials resolved from referenc
 TLS uses the configured CA or Python/OpenSSL default trust, including its default
 CA environment settings. Browser connections use Chromium's independent trust
 store and receive the explicit proxy at launch. Tenant/inference callers may explicitly opt out of verification;
-provider, directory and cluster-login callers always verify.
+provider and directory callers always verify.
 
 ## Provider lifecycle and patches from Python
 

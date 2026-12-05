@@ -89,7 +89,6 @@ class Invocation(argparse.Namespace):
             "route",
             "ca_file",
             "shared_realm",
-            "app_client",
             "token_env",
             "client_id",
             "client_secret_env",

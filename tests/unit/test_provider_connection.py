@@ -1,13 +1,14 @@
 """Provider discovery uses explicit contexts and keeps token values out of logs."""
 
-from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
+import yaml
 
 from ai_grid_e2e import connections
 from ai_grid_e2e.cli import parser
-from ai_grid_e2e.environment import Cluster, Connection, Environment
+from ai_grid_e2e.cluster_discovery import ClusterAccess
+from ai_grid_e2e.environment import Cluster, Environment
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.provider_cli import provider_connection, resolve_provider_target
 
@@ -27,8 +28,26 @@ def isolate(monkeypatch, tmp_path):
     monkeypatch.delenv("CUSTOM_PROVIDER_TOKEN", raising=False)
 
 
-def test_default_provider_route_uses_hosting_context_token():
-    args = arguments("--context", "hub")
+def hub_environment(tmp_path, *contexts):
+    """An environment file listing one cluster per kubeconfig context."""
+    path = tmp_path / "environment.yaml"
+    clusters = [{"name": c, "cluster": {"role": "hub", "kube-context": c}} for c in contexts]
+    path.write_text(
+        yaml.safe_dump(
+            {
+                "apiVersion": "ai-grid.io/v1alpha1",
+                "kind": "Config",
+                "current-context": "grid",
+                "clusters": clusters,
+                "contexts": [{"name": "grid", "context": {"clusters": list(contexts)}}],
+            }
+        )
+    )
+    return str(path)
+
+
+def test_default_provider_route_uses_hosting_context_token(tmp_path, listed_contexts):
+    args = arguments("-e", hub_environment(tmp_path, "hub"), "--context", "hub")
     with (
         patch(
             "ai_grid_e2e.provider_access.discovery.discover_url",
@@ -38,15 +57,32 @@ def test_default_provider_route_uses_hosting_context_token():
     ):
         with provider_connection(args) as provider:
             assert provider.base == "https://provider.test"
-    discover.assert_called_once_with(
-        "hub", "ai-grid-provider-console", "ai-grid-provider-console", None
+    hub = ClusterAccess("hub", "hub")
+    discover.assert_called_once_with(hub, "ai-grid-provider-console", "ai-grid-provider-console")
+    oc.assert_called_once_with(["whoami", "--show-token"], hub)
+
+
+def test_unlisted_context_is_refused_before_cluster_access(tmp_path):
+    args = arguments("-e", hub_environment(tmp_path, "hub"), "--context", "other")
+    with patch("ai_grid_e2e.environment.oc", side_effect=AssertionError("No oc expected")):
+        with pytest.raises(KeycloakError, match="not listed"):
+            with provider_connection(args):
+                pass
+    args = arguments("--context", "hub")  # no environment file at all
+    with pytest.raises(KeycloakError, match="needs an environment file"):
+        with provider_connection(args):
+            pass
+
+
+def test_mismatched_provider_url_stops_before_reading_token(tmp_path, listed_contexts):
+    args = arguments(
+        "-e",
+        hub_environment(tmp_path, "hub"),
+        "--context",
+        "hub",
+        "--provider-url",
+        "https://wrong.test",
     )
-    assert oc.call_args_list[-1].args == (["whoami", "--show-token"], "hub", None)
-    assert len(oc.call_args_list) == 2  # Hosting API identity is verified first.
-
-
-def test_mismatched_provider_url_stops_before_reading_token():
-    args = arguments("--context", "hub", "--provider-url", "https://wrong.test")
     with (
         patch(
             "ai_grid_e2e.provider_access.discovery.discover_url",
@@ -54,11 +90,7 @@ def test_mismatched_provider_url_stops_before_reading_token():
         ),
         patch(
             "ai_grid_e2e.provider_access.discovery.oc",
-            side_effect=lambda arguments, *a: (
-                "https://api.test\nfalse"
-                if arguments[0] == "config"
-                else pytest.fail("Must not read token")
-            ),
+            side_effect=AssertionError("Must not read token"),
         ),
     ):
         with pytest.raises(KeycloakError, match="differs"):
@@ -86,25 +118,18 @@ def test_direct_provider_url_uses_separate_environment_credential(monkeypatch):
             assert provider.base == "https://provider.test"
 
 
-def test_separate_provider_context_uses_its_own_connection(monkeypatch, tmp_path):
+def test_separate_provider_context_uses_its_own_connection(tmp_path, listed_contexts):
     file = tmp_path / "environment.yaml"
     file.touch()
     environment = Environment(
-        [Cluster("provider", "hub", "provider-hub")],
+        [Cluster("provider", "hub", "provider-hub"), Cluster("keycloak", "ingress", "kc-host")],
         provider={"context": "provider-hub", "namespace": "console", "route": "provider"},
     )
-    args = arguments("-e", str(file), "--context", "keycloak-host")
-    args.kubeconfig = tmp_path / "keycloak-session-config"
-    args.kubeconfig.touch()
-
-    @contextmanager
-    def connect(cluster):
-        assert cluster.context == "provider-hub"
-        yield Connection("provider", "provider-hub", "/tmp/provider-session-config")
-
+    kubeconfig = tmp_path / "kubeconfig"
+    kubeconfig.touch()
+    args = arguments("-e", str(file), "--context", "kc-host", "--kubeconfig", str(kubeconfig))
     with (
         patch("ai_grid_e2e.configuration.Environment.load", return_value=environment),
-        patch("ai_grid_e2e.provider_access.connect_cluster", connect),
         patch(
             "ai_grid_e2e.provider_access.discovery.discover_url",
             return_value="https://provider.test",
@@ -114,12 +139,9 @@ def test_separate_provider_context_uses_its_own_connection(monkeypatch, tmp_path
         selected = resolve_provider_target(args, directory_selection=True)
         with provider_connection(selected):
             pass
-    discover.assert_called_once_with(
-        "provider-hub", "console", "provider", "/tmp/provider-session-config"
-    )
-    oc.assert_called_once_with(
-        ["whoami", "--show-token"], "provider-hub", "/tmp/provider-session-config"
-    )
+    hub = ClusterAccess("provider", "provider-hub", str(kubeconfig.resolve()))
+    discover.assert_called_once_with(hub, "console", "provider")
+    oc.assert_called_once_with(["whoami", "--show-token"], hub)
 
 
 def test_library_resolves_environment_without_namespace_or_mutating_inputs():

@@ -299,7 +299,7 @@ def test_older_worker_reports_reload_without_closing_identity(monkeypatch):
             )
         ),
     )
-    with pytest.raises(KeycloakError, match="worker predates.*Run ag logout"):
+    with pytest.raises(KeycloakError, match="worker predates.*signed in again"):
         client.fetch(ORIGIN + "/maas-portal/gen-ai/api/v1/aaa/models?sources=maas", method="GET")
     client.connection.close.assert_not_called()
 
@@ -351,7 +351,7 @@ def test_stopped_session_cannot_start_without_interaction(config):
     with pytest.raises(KeycloakError, match="No live browser session") as exc:
         open_worker(SessionSpec.from_config(config), start=False)
     assert "tenant.identities.acme-alice" in str(exc.value)
-    assert "ag login --session acme-alice --interactive" in str(exc.value)
+    assert "interactive login" in str(exc.value)
 
 
 def test_real_worker_protocol_status_and_shutdown_across_processes(config):
@@ -390,7 +390,7 @@ def test_named_session_flags_share_the_tenant_connection_options(tmp_path):
 
 def test_session_management_commands_are_registered():
     for command in (["login"], ["logout"], ["get", "sessions"], ["list", "sessions"]):
-        assert parser().parse_args(command).kind == "browser-session"
+        assert parser().parse_args(command).kind == "session"
 
 
 def test_shared_connection_uses_selected_managed_identity(config, monkeypatch):
@@ -453,7 +453,7 @@ def test_session_list_never_authenticates_or_launches_browser(config, monkeypatc
     monkeypatch.setattr(session_cli, "session_inventory", inventory)
     session_cli.session_command(parser().parse_args(["get", "sessions", "--output", "json"]))
     assert json.loads(capsys.readouterr().out)[0]["session"] == "acme-alice"
-    assert inventory.call_args.kwargs == {"stop": False, "all_sessions": True}
+    assert inventory.call_args.kwargs == {"all_sessions": True}
 
 
 def test_session_list_without_session_lists_all_after_real_settings(monkeypatch, tmp_path, capsys):
@@ -470,11 +470,11 @@ def test_session_list_without_session_lists_all_after_real_settings(monkeypatch,
     session_cli.session_command(
         parser().parse_args(["get", "sessions", "--environment", str(path)])
     )
-    assert inventory.call_args.kwargs == {"stop": False, "all_sessions": True}
+    assert inventory.call_args.kwargs == {"all_sessions": True}
     session_cli.session_command(
         parser().parse_args(["get", "sessions", "--session", "x", "--environment", str(path)])
     )
-    assert inventory.call_args.kwargs == {"stop": False, "all_sessions": False}
+    assert inventory.call_args.kwargs == {"all_sessions": False}
 
 
 def test_login_and_logout_cli_use_shared_session(config, monkeypatch, capsys):
@@ -690,3 +690,50 @@ def test_closing_a_connection_the_worker_ended_does_not_raise():
     pipe = _Pipe(broken_close=True)
     browser_sessions.BrowserSession(pipe).close()
     assert pipe.closed
+
+
+def run_session(monkeypatch, config, inventory, *argv):
+    monkeypatch.setattr(session_cli, "settings", lambda _: dict(config))
+    monkeypatch.setattr(session_cli, "session_inventory", Mock(side_effect=inventory))
+    session_cli.session_command(parser().parse_args(list(argv)))
+
+
+def test_logout_reports_change_results_and_missing_session_is_not_found(
+    config, monkeypatch, capsys
+):
+    closed = [{"session": "acme-alice", "subject": "a", "state": "closed", "stopped": True}]
+    run_session(monkeypatch, config, [closed], "logout", "-o", "json")
+    result = json.loads(capsys.readouterr().out)
+    assert {k: result[k] for k in ("kind", "name", "result", "changed")} == {
+        "kind": "session",
+        "name": "acme-alice",
+        "result": "logged-out",
+        "changed": True,
+    }
+    with pytest.raises(KeycloakError, match='session "acme-alice" not found'):
+        run_session(monkeypatch, config, [[]], "logout")
+    run_session(monkeypatch, config, [[]], "logout", "--ignore-not-found")
+    run_session(monkeypatch, config, [[]], "logout", "--all")
+    captured = capsys.readouterr()
+    assert captured.out == "" and "No resources found." in captured.err
+
+
+def test_login_reports_signed_in_then_unchanged(config, monkeypatch, capsys):
+    @contextmanager
+    def connection(*args, **kwargs):
+        yield SimpleNamespace(identity={"sub": "alice"})
+
+    monkeypatch.setattr(session_cli, "user_connection", connection)
+    run_session(monkeypatch, config, [[]], "login")
+    signed_in = [{"session": "acme-alice", "state": "authenticated"}]
+    run_session(monkeypatch, config, [signed_in], "login")
+    assert capsys.readouterr().out.splitlines() == [
+        "session/acme-alice signed-in",
+        "session/acme-alice unchanged",
+    ]
+
+
+def test_session_list_text_is_sorted_by_name(config, monkeypatch, capsys):
+    items = [{"session": name, "state": "closed"} for name in ("zed", "amy")]
+    run_session(monkeypatch, config, [items], "list", "sessions", "-o", "name")
+    assert capsys.readouterr().out.splitlines() == ["session/amy", "session/zed"]

@@ -41,7 +41,8 @@ flowchart LR
 
 Tests call reusable operations directly. CLI adapters add terminal interaction and
 command output; the mutation runner handles lifecycle/patch previews, consent,
-execution and replay. Functional/API and portal UI scenario suites are not currently
+execution and replay. The human preview/result layout (`cli_support.show`) is chosen
+by the result's `kind`, one explicit section list per resource in `LAYOUTS`. Functional/API and portal UI scenario suites are not currently
 implemented.
 
 | Responsibility | Main modules under `src/ai_grid_e2e/` |
@@ -122,8 +123,8 @@ creation receipts for one scope (API keys per gateway and user; organizations pe
 CPA endpoint). An `OwnershipMarker` writes a random `ag-<kind>:<hex>` token into the
 created resource itself: a CPA annotation for models and subscriptions, a Keycloak
 attribute for users and groups. `require_owned` is the single `--allow-unmanaged`
-policy for removals. Realm inventories keep their own record because they also
-distinguish created from reused realms.
+policy for removals. Realm inventories keep their own record on the realm, naming
+its shared realm.
 Company realm setup writes the client secret only to the CPA hub as the broker
 Secret (`broker_secrets`), with the hub context's own login; ownership annotations
 on the Secret identify its realm. It also saves the non-secret organization IdP

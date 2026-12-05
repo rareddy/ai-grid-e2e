@@ -33,7 +33,7 @@ def test_displays_whole_list_without_numbers_or_paging(capsys: CaptureFixture[st
 
 def test_empty_catalog_does_not_prompt(capsys: CaptureFixture[str]) -> None:
     assert choose([], []) == ()
-    assert "ag create group" in capsys.readouterr().err
+    assert "No groups defined" in capsys.readouterr().err
 
 
 def test_invalid_answer_reprompts_for_same_group() -> None:

@@ -10,6 +10,7 @@ from ai_grid_e2e.audit import event
 from ai_grid_e2e.cli_support import ask_yes_no
 from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import add_common_arguments
+from ai_grid_e2e.environment import cluster_access
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.models import (
     ModelOptions,
@@ -169,9 +170,12 @@ def model_command(args: argparse.Namespace) -> None:
             tuple(args.limit or []),
         )
         target = args.state.provider_target
-        require_default_image_capacity(
-            options, target.context if target else None, target.kubeconfig if target else None
+        hub = (
+            cluster_access(args.state.environment, target.context)
+            if target and target.context
+            else None
         )
+        require_default_image_capacity(options, hub)
         summary = plan_model(provider, options)
         event("plan", summary=summary)
 

@@ -27,10 +27,6 @@ class ValidationError(AgError):
     category = "validation_error"
 
 
-class ConfirmationError(AgError):
-    category = "confirmation_required"
-
-
 class TransportError(AgError):
     category = "transport_error"
 

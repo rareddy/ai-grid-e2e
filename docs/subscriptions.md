@@ -96,13 +96,10 @@ uv run ag create subscription acme-standard \
 
 Repeat `--group NAME` and `--model ID` for multiple selections. Models must exist in
 the provider catalog. Groups are supplied unchanged as bare names; nested paths are
-rejected. On the current flat-group contract, token groups and CPA owner-group
-input/readback use bare names, with the organization UUID stored separately.
-CPA internally qualifies managed-policy subjects as `ORGANIZATION_UUID/group-name`.
-The utility verifies those exact subjects for both flat and legacy connections;
-plain policy subjects are not interchangeable with flat token claims.
-Preview/results show `identity_contract`, expected
-`maas_groups` and `policy_groups`.
+rejected. Token groups and CPA owner-group input/readback use bare names, with the
+organization UUID stored separately. CPA internally qualifies managed-policy
+subjects as `ORGANIZATION_UUID/group-name`, and the utility verifies those exact
+subjects. Preview/results show the expected `maas_groups` and `policy_groups`.
 `--priority` defaults to `0`; `--description` is optional.
 
 Token limits must be between 1 and 1,000,000,000. Windows accept 1–9999 followed by
@@ -143,8 +140,7 @@ result = apply_subscription(provider, options)
 
 See [Python provider setup](automation.md#provider-environment-resolution) to obtain
 `provider`. `remove_subscription(provider, options)` uses the same CPA client.
-The optional CLI discovery is separate from these lifecycle functions; callers
-handling a legacy connection can explicitly select `identity_contract="legacy"`.
+The optional CLI discovery is separate from these lifecycle functions.
 
 ## Removal
 

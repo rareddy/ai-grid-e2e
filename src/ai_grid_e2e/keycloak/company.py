@@ -18,13 +18,12 @@ from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.identity_providers import oidc_identity_provider, realm_issuer
 from ai_grid_e2e.keycloak.groups import GroupOptions, apply_group, plan_group
 from ai_grid_e2e.keycloak.realm import (
-    FLAT_ORG_CLAIM,
     RealmOptions,
     RealmPlan,
     apply_realm,
+    broker_mappers,
     check_mapper,
     effective_mappers,
-    mapper_specs,
     one,
     plan_realm,
     realm_path,
@@ -34,6 +33,15 @@ from ai_grid_e2e.keycloak.roles import BROKER_ROLES, client_roles, verify_role_s
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
 from ai_grid_e2e.private_files import read_private, write_private
 
+# Keycloak client attribute behind "Valid post logout redirect URIs".
+POST_LOGOUT_ATTRIBUTE = "post.logout.redirect.uris"
+POST_LOGOUT_SEPARATOR = "##"
+
+
+def post_logout_uris(client: dict[str, Any]) -> list[str]:
+    value = (client.get("attributes") or {}).get(POST_LOGOUT_ATTRIBUTE) or ""
+    return [uri for uri in value.split(POST_LOGOUT_SEPARATOR) if uri]
+
 
 @dataclass
 class BrokerPlan:
@@ -41,11 +49,23 @@ class BrokerPlan:
     client: dict[str, Any] | None = field(repr=False)
     roles: list[str]
     mappers: list[dict[str, Any]] = field(repr=False)
+    # A new client gets the redirect at creation; the preview still lists it.
+    logout_missing: bool = True
+
+    @property
+    def logout_callback(self) -> str:
+        """Where the company realm returns the browser after the shared broker's logout."""
+        return self.callback + "/logout_response"
 
     @property
     def actions(self) -> list[str]:
         return (
             ([] if self.client else ["Create company saas-broker client"])
+            + (
+                ["Allow saas-broker post-logout redirect " + self.logout_callback]
+                if self.logout_missing
+                else []
+            )
             + ["Create saas-broker role " + name for name in self.roles]
             + ["Add broker mapper for " + mapper["config"]["claim.name"] for mapper in self.mappers]
         )
@@ -60,7 +80,7 @@ def plan_broker(kc: Keycloak, options: RealmOptions, realm: dict[str, Any] | Non
         + enc(options.name)
         + "/endpoint"
     )
-    mappers, _ = mapper_specs(FLAT_ORG_CLAIM, options.name, native=True)
+    mappers = broker_mappers()
     if realm is None:
         return BrokerPlan(callback, None, list(BROKER_ROLES), mappers)
     root = realm_path(options.name)
@@ -91,12 +111,14 @@ def plan_broker(kc: Keycloak, options: RealmOptions, realm: dict[str, Any] | Non
     verify_role_scope(kc, root, client)
     roles = client_roles(kc, root, client)
     existing = effective_mappers(kc, root, client)
-    return BrokerPlan(
+    plan = BrokerPlan(
         callback,
         client,
         [r for r in BROKER_ROLES if r not in roles],
         [m for m in mappers if check_mapper(existing, m)],
     )
+    plan.logout_missing = plan.logout_callback not in post_logout_uris(client)
+    return plan
 
 
 @dataclass(frozen=True)
@@ -189,6 +211,11 @@ class CompanyPlan:
             "actions": self.actions,
             "broker_client": "saas-broker",
             **({"broker_redirect_uri": self.broker.callback} if self.broker else {}),
+            **(
+                {"broker_post_logout_redirect_uri": self.broker.logout_callback}
+                if self.broker
+                else {}
+            ),
             **({"groups": list(self.groups)} if self.broker else {}),
             **(self.secret.summary() if self.secret else {}),
             **({"idp_config_file": str(self.idp.path)} if self.idp else {}),
@@ -273,6 +300,7 @@ def apply_company_realm(
                 "serviceAccountsEnabled": False,
                 "fullScopeAllowed": True,
                 "redirectUris": [broker.callback],
+                "attributes": {POST_LOGOUT_ATTRIBUTE: broker.logout_callback},
                 "defaultClientScopes": ["profile", "email"],
             },
         )
@@ -280,6 +308,14 @@ def apply_company_realm(
     if broker.client is None:
         raise AgError("Broker client creation readback failed; inspect before retrying.")
     path = root + "/clients/" + enc(broker.client["id"])
+    if broker.logout_missing:
+        # Repair clients created before this setting; keep any other allowed logout URIs.
+        uris = [*post_logout_uris(broker.client), broker.logout_callback]
+        attributes = {
+            **(broker.client.get("attributes") or {}),
+            POST_LOGOUT_ATTRIBUTE: POST_LOGOUT_SEPARATOR.join(uris),
+        }
+        kc.api(path, "PUT", {**broker.client, "attributes": attributes})
     for role in broker.roles:
         kc.api(path + "/roles", "POST", {"name": role})
     for mapper in broker.mappers:

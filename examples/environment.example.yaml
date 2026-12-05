@@ -1,5 +1,6 @@
 # Copy to .config/ai-grid.yaml (the entire .config/ directory is gitignored).
-# Servers, CAs and credentials come from these existing kubeconfig contexts.
+# ag uses only the kubeconfig contexts listed here; log in to them outside ag
+# (servers, CAs and credentials stay in the kubeconfig).
 apiVersion: ai-grid.io/v1alpha1
 kind: Config
 current-context: local

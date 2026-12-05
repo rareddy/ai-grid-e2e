@@ -3,6 +3,7 @@
 import json
 import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -49,19 +50,27 @@ def describe(arguments: list[str]) -> str:
     return text + (f" in namespace {namespace}" if namespace else "")
 
 
-def oc(
-    arguments: list[str],
-    context: str | None = None,
-    kubeconfig: str | None = None,
-    *,
-    stdin: str | None = None,
-) -> str:
+@dataclass(frozen=True)
+class ClusterAccess:
+    """One verified kubeconfig context that the environment file names.
+
+    Build it only with ``Environment.access``/``cluster_access``: ``ag`` reaches no
+    cluster context the environment file does not list. Access itself (the
+    kubeconfig's login) is prepared outside ``ag``.
+    """
+
+    name: str
+    context: str
+    kubeconfig: str | None = field(default=None, repr=False)
+
+    def flags(self) -> list[str]:
+        result = ["--context", self.context]
+        return result + (["--kubeconfig", self.kubeconfig] if self.kubeconfig else [])
+
+
+def oc(arguments: list[str], access: ClusterAccess, *, stdin: str | None = None) -> str:
     """Run oc; ``stdin`` carries documents (and any secret bytes) outside argv and audit."""
-    command = ["oc"]
-    if context:
-        command += ["--context", context]
-    if kubeconfig:
-        command += ["--kubeconfig", kubeconfig]
+    command = ["oc", *access.flags()]
     # Commands contain credential references only; never record stdin or command output.
     event("subprocess_start", argv=[*command, *arguments])
     try:
@@ -104,26 +113,13 @@ def oc(
             "connection": "the cluster may be briefly unreachable; retry",
         }.get(category, UNKNOWN_HINT)
         raise TransportError(
-            f"Cluster command failed ({category}) on context {context or 'current'}: "
+            f"Cluster command failed ({category}) on context {access.context}: "
             f"{describe(arguments)}; {hint}."
         )
     return result.stdout.strip()
 
 
-def current_context() -> str:
-    context = oc(["config", "current-context"])
-    if not context:
-        raise AgError("No current OpenShift context; configure a context or URL.")
-    return context
-
-
-def get(
-    context: str,
-    namespace: str,
-    kind: str,
-    name: str,
-    kubeconfig: str | None = None,
-) -> dict[str, Any]:
+def get(access: ClusterAccess, namespace: str, kind: str, name: str) -> dict[str, Any]:
     try:
         result = json.loads(
             oc(
@@ -137,8 +133,7 @@ def get(
                     "json",
                     "--request-timeout=30s",
                 ],
-                context,
-                kubeconfig,
+                access,
             )
         )
         if not isinstance(result, dict):
@@ -148,12 +143,7 @@ def get(
         raise AgError("Cluster returned unexpected resource JSON.") from None
 
 
-def discover_url(
-    context: str,
-    namespace: str,
-    route: str,
-    kubeconfig: str | None = None,
-) -> str:
+def discover_url(access: ClusterAccess, namespace: str, route: str) -> str:
     identity = oc(
         [
             "config",
@@ -162,12 +152,11 @@ def discover_url(
             "-o",
             "jsonpath={.clusters[0].cluster.insecure-skip-tls-verify}",
         ],
-        context,
-        kubeconfig,
+        access,
     )
     if identity.lower() == "true":
         raise AgError("The selected cluster context disables TLS verification; configure CA trust.")
-    resource = get(context, namespace, "route", route, kubeconfig)
+    resource = get(access, namespace, "route", route)
     spec = resource.get("spec", {})
     if not spec.get("tls") or not spec.get("host"):
         raise AgError("Route must have an HTTPS host and TLS configuration.")
@@ -175,11 +164,11 @@ def discover_url(
 
 
 def tenant_gateway(
-    context: str, *, read_routes: Callable[[list[str], str], str] | None = None
+    access: ClusterAccess, *, read_routes: Callable[[list[str], ClusterAccess], str] | None = None
 ) -> str | None:
     reader = read_routes or oc
     try:
-        routes = json.loads(reader(["get", "httproutes", "-A", "-o", "json"], context))
+        routes = json.loads(reader(["get", "httproutes", "-A", "-o", "json"], access))
         hosts = {
             host
             for item in routes["items"]
@@ -200,16 +189,17 @@ def tenant_gateway(
 
 
 def verify_route(
-    context: str,
+    access: ClusterAccess,
     namespace: str,
     route: str,
-    kubeconfig: str | None,
     expected_url: str | None,
     *,
-    field: str = "url",
-    read_route: Callable[[str, str, str, str | None], str] | None = None,
+    setting: str = "url",
+    read_route: Callable[[ClusterAccess, str, str], str] | None = None,
 ) -> str:
-    discovered = (read_route or discover_url)(context, namespace, route, kubeconfig)
+    discovered = (read_route or discover_url)(access, namespace, route)
     if expected_url and base_url(expected_url) != discovered:
-        raise ConfigError("Configured URL differs from the selected context's Route.", field=field)
+        raise ConfigError(
+            "Configured URL differs from the selected context's Route.", field=setting
+        )
     return discovered

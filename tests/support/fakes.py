@@ -10,59 +10,24 @@ import httpx
 
 from ai_grid_e2e.broker_secrets import KEY, MANAGED_BY, BrokerSecret
 from ai_grid_e2e.errors import AgError
-from ai_grid_e2e.keycloak.realm import mapper_specs, profile_update
+from ai_grid_e2e.keycloak.realm import importer_mappers
 from ai_grid_e2e.keycloak.users import USER_MARKER
 from ai_grid_e2e.subscriptions import SUBSCRIPTION_MARKER
 
 BASE = "https://keycloak.test/auth"
 COMPANY = "/admin/realms/qe-example"
 SHARED = "/admin/realms/saas"
+# Updated in place so the client listed under ``/clients`` sees the same change.
+CLIENT_RESOURCE = re.compile(r"/clients/[^/]+$")
 
 
 class Server:
     def __init__(self) -> None:
-        upstream, importers = mapper_specs(r"https://redhat\.com/maas/orgs", "existing")
-        final = copy.deepcopy(upstream)
-        for mapper in final:
-            mapper["config"]["access.token.claim"] = "true"
-        final[1]["config"]["jsonType.label"] = "JSON"
-        final += [
-            {
-                "name": "audience",
-                "protocolMapper": "oidc-audience-mapper",
-                "config": {
-                    "included.client.audience": "tenant-demo",
-                    "access.token.claim": "true",
-                },
-            },
-            {
-                "name": "token-purpose",
-                "protocolMapper": "oidc-hardcoded-claim-mapper",
-                "config": {
-                    "claim.name": "token_use",
-                    "claim.value": "access",
-                    "jsonType.label": "String",
-                    "access.token.claim": "true",
-                },
-            },
-        ]
         self.data: dict[str, Any] = {
             SHARED: {"realm": "saas", "organizationsEnabled": True},
-            SHARED + "/users/profile": profile_update({}),
-            SHARED + "/clients": [
-                {
-                    "id": "portal",
-                    "clientId": "tenant-demo",
-                    "redirectUris": [
-                        "https://portal.test/oauth2/callback",
-                    ],
-                }
-            ],
-            SHARED + "/clients/portal/protocol-mappers/models": final,
-            SHARED + "/clients/portal/default-client-scopes": [],
+            SHARED + "/users/profile": {"unmanagedAttributePolicy": "ADMIN_EDIT"},
             SHARED + "/organizations": [],
-            SHARED + "/identity-provider/instances": [{"alias": "existing"}],
-            SHARED + "/identity-provider/instances/existing/mappers": importers,
+            SHARED + "/identity-provider/instances": [],
         }
         self.writes: list[tuple[str, str, Any]] = []
         self.fail_path: str | None = None
@@ -157,7 +122,11 @@ class Server:
         elif path.endswith("/identity-providers"):
             self.data[path].append({"alias": payload})
         elif request.method == "PUT":
-            if path in (COMPANY, SHARED) or "/organizations/" in path:
+            if (
+                path in (COMPANY, SHARED)
+                or "/organizations/" in path
+                or CLIENT_RESOURCE.search(path)
+            ):
                 self.data[path].update(payload)
             else:
                 self.data[path] = payload
@@ -245,7 +214,9 @@ class UserServer(Server):
             and path.startswith(COMPANY + "/users/")
             and path.endswith("/groups")
         ):
-            return httpx.Response(200, json=self.data.get(path, []))
+            start = int(request.url.params.get("first", 0))
+            end = start + int(request.url.params.get("max", 100))
+            return httpx.Response(200, json=self.data.get(path, [])[start:end])
         if path in (COMPANY + "/users", SHARED + "/users"):
             if request.method == "GET":
                 users = self.data.get(path, [])
@@ -290,6 +261,50 @@ class UserServer(Server):
 
 PROVIDER_URL = "https://provider.test"
 ORG = "actual-generated-org-id"
+
+
+BROKER_SECRET = "private-broker-credential-123"
+CLIENT = COMPANY + "/clients/broker-id"
+
+
+class CompanyServer(UserServer):
+    def handle(self, request):
+        response = super().handle(request)
+        path = request.url.path.removeprefix("/auth")
+        if request.method == "GET" and path == COMPANY and response.is_success:
+            return httpx.Response(200, json={**response.json(), "id": "realm-id"})
+        if request.method == "POST" and path == COMPANY + "/clients" and response.is_success:
+            self.data[CLIENT + "/client-secret"] = {"value": BROKER_SECRET}
+        if (
+            request.method == "POST"
+            and path == CLIENT + "/protocol-mappers/models"
+            and response.is_success
+        ):
+            for mapper in self.data[path]:
+                if mapper["config"].get("usermodel.clientRoleMapping.rolePrefix") == "":
+                    mapper["config"].pop("usermodel.clientRoleMapping.rolePrefix")
+        return response
+
+
+ORGANIZATION = {"id": "actual-generated-org-id", "name": "qe-example", "alias": "qe-example"}
+IMPORTERS = SHARED + "/identity-provider/instances/qe-example/mappers"
+
+
+def onboard_organization(server: Server) -> None:
+    """The shared-realm organization and IdP CPA creates for the company realm."""
+    provider = {
+        "alias": "qe-example",
+        "providerId": "oidc",
+        "enabled": True,
+        "config": {"issuer": BASE + "/realms/qe-example", "clientId": "saas-broker"},
+    }
+    server.data[SHARED + "/organizations"] = [ORGANIZATION]
+    server.data[SHARED + "/organizations/" + ORGANIZATION["id"] + "/identity-providers"] = [
+        {"alias": "qe-example"}
+    ]
+    server.data[SHARED + "/identity-provider/instances"] = [provider]
+    server.data[SHARED + "/identity-provider/instances/qe-example"] = provider
+    server.data[IMPORTERS] = importer_mappers("qe-example", ORGANIZATION)
 
 
 class ProviderServer:

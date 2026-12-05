@@ -1,7 +1,6 @@
 """Preview, provision, and remove realm-local users without resetting existing passwords."""
 
 import copy
-import json
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -10,17 +9,14 @@ from typing import Any
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.groups import group_definitions
 from ai_grid_e2e.keycloak.realm import (
-    FLAT_ORG_CLAIM,
-    ORG_CLAIM,
+    ORGANIZATION_CLAIMS,
     RealmOptions,
+    broker_mappers,
     check_mapper,
     effective_mappers,
-    mapper_specs,
     normalized,
     one,
-    profile_update,
     realm_path,
-    verify_shared_profile,
 )
 from ai_grid_e2e.keycloak.roles import BROKER_ROLES, client_roles, verify_role_scope
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
@@ -55,7 +51,6 @@ class UserOptions:
     verify_test_email: bool = False  # Compatibility field; supplied emails are always verified.
     permanent_password: bool = True
     shared_realm: str = "saas"
-    organization_alias: str | None = None
     roles: tuple[str, ...] = ()
 
     def validate(self) -> None:
@@ -81,8 +76,6 @@ class UserOptions:
             validate_group(group)
         if any(role not in ("users", "admins") for role in self.roles):
             raise AgError("Organization roles must be users or admins.")
-        if self.organization_alias and not (self.groups or self.roles):
-            raise AgError("--organization-alias requires a selected --group or --role.")
 
 
 @dataclass
@@ -105,47 +98,24 @@ class UserPlan:
             "actions": self.actions,
             "warnings": self.warnings,
         }
-        if self.state.get("identity_contract"):
-            result.update(
-                {
-                    "identity_contract": self.state["identity_contract"],
-                    "maas_groups": self.state.get(
-                        "emitted_groups", self.state["attributes"].get("maas_groups", [])
-                    ),
-                    "maas_roles": self.state["roles"],
-                }
-            )
-        if self.state.get("organization"):
-            result.update(
-                organization_alias=self.state["organization"]["alias"],
-                organization_id=self.state["organization"]["id"],
-                idp_alias=self.state["idp_alias"],
-            )
+        if "roles" in self.state:
+            result.update(maas_groups=self.state["emitted_groups"], maas_roles=self.state["roles"])
         return result
 
 
-def native_company_broker(kc: Keycloak, options: UserOptions) -> dict[str, Any] | None:
-    """Validate native company claims locally; return None only for legacy transport."""
+def native_company_broker(kc: Keycloak, options: UserOptions) -> dict[str, Any]:
+    """Validate the company broker's native group/role claims locally."""
     root = realm_path(options.realm)
     broker = one(kc.api(root + "/clients?clientId=saas-broker"), "company broker client")
     if not broker or not broker.get("enabled", True) or broker.get("publicClient", True):
         raise AgError("The company broker client must exist, be enabled, and be confidential.")
     mappers = effective_mappers(kc, root, broker)
-    claims = {normalized(m.get("config", {}).get("claim.name")) for m in mappers}
-    native = "roles" in claims or any(
-        m.get("protocolMapper")
-        in ("oidc-group-membership-mapper", "oidc-usermodel-client-role-mapper")
-        for m in mappers
-    )
-    if ORG_CLAIM in claims and not native:
-        return None
-    if claims & {ORG_CLAIM, "org_id", "org_name"}:
+    if {normalized(m.get("config", {}).get("claim.name")) for m in mappers} & ORGANIZATION_CLAIMS:
         raise AgError(
             "Company broker must not transport organization identity upstream; "
-            "review legacy/foreign mappers."
+            "review foreign mappers."
         )
-    desired, _ = mapper_specs(FLAT_ORG_CLAIM, options.realm, native=True)
-    if any(check_mapper(mappers, spec) for spec in desired):
+    if any(check_mapper(mappers, spec) for spec in broker_mappers()):
         raise AgError("Company grant transport is incomplete; finish company realm setup first.")
     roles = client_roles(kc, root, broker)
     if any(name not in roles or roles[name].get("composite", False) for name in BROKER_ROLES):
@@ -154,189 +124,31 @@ def native_company_broker(kc: Keycloak, options: UserOptions) -> dict[str, Any] 
     return broker
 
 
-def company_access(kc: Keycloak, options: UserOptions) -> dict[str, Any]:
-    """Resolve the company organization through its exact same-server IdP issuer."""
-    RealmOptions(options.realm, shared_realm=options.shared_realm).validate()
-    root = realm_path(options.shared_realm)
-    issuer = kc.base + "/realms/" + enc(options.realm)
-    providers = {
-        p["alias"]: p
-        for p in kc.api(root + "/identity-provider/instances")
-        if p.get("config", {}).get("issuer") == issuer
-    }
-    matches = []
-    for org in kc.all(root + "/organizations?briefRepresentation=false"):
-        if options.organization_alias and org.get("alias") != options.organization_alias:
-            continue
-        links = kc.api(root + "/organizations/" + enc(org["id"]) + "/identity-providers")
-        for link in links:
-            if link["alias"] in providers:
-                matches.append({"organization": org, "idp_alias": link["alias"]})
-    found = one(matches, "company realm's organization/IdP connection")
-    if not found:
-        raise AgError("No organization in the shared realm is linked to this company realm.")
-    if not found["organization"].get("enabled", True):
-        raise AgError("The company's organization is disabled.")
-    return found
-
-
 def discover_user_groups(kc: Keycloak, options: UserOptions) -> tuple[str, ...]:
     """Offer available company directory groups, regardless of existing memberships."""
     # The interactive picker may run before a username is supplied. Full account
     # validation belongs to plan_user; realm protection applies to discovery too.
     RealmOptions(options.realm, shared_realm=options.shared_realm).validate()
-    if native_company_broker(kc, options) is not None:
-        return tuple(sorted(company_directory_groups(kc, options.realm, native=True)))
-    connection = company_access(kc, options)
-    profile = kc.api(realm_path(options.realm) + "/users/profile")
-    claim_name = validate_broker(
-        kc, options, connection["idp_alias"], profile, connection["organization"]
-    )
-    names = company_directory_groups(
-        kc, options.realm, connection["organization"]["id"], native=claim_name == FLAT_ORG_CLAIM
-    )
-    return tuple(sorted(names))
+    native_company_broker(kc, options)
+    return tuple(sorted(company_directory_groups(kc, options.realm)))
 
 
-def company_directory_groups(
-    kc: Keycloak, realm: str, organization_id: str | None = None, *, native: bool = False
-) -> dict[str, dict[str, Any]]:
-    """Map available names to definitions, excluding foreign UUID-qualified trees."""
+def company_directory_groups(kc: Keycloak, realm: str) -> dict[str, dict[str, Any]]:
+    """Map leaf names to definitions, excluding UUID-qualified organization trees."""
     groups: dict[str, dict[str, Any]] = {}
     for path, group in group_definitions(kc, realm).items():
-        qualifier = path.split("/", 1)[0]
-        if native or qualifier != organization_id:
-            try:
-                uuid.UUID(qualifier)
-            except ValueError:
-                pass
-            else:
-                continue
-        if path == organization_id:
+        try:
+            uuid.UUID(path.split("/", 1)[0])
+        except ValueError:
+            pass
+        else:
             continue
-        name = group["name"] if native else path.removeprefix(str(organization_id) + "/")
+        name = group["name"]
         validate_group(name)
         if name in groups:
             raise AgError("Multiple directory groups map to the same MaaS group name.")
         groups[name] = group
     return groups
-
-
-def validate_broker(
-    kc: Keycloak,
-    options: UserOptions,
-    alias: str,
-    profile: dict[str, Any],
-    organization: dict[str, Any] | None = None,
-) -> str:
-    """Verify company grant transport independently of any portal application client."""
-    company, shared = realm_path(options.realm), realm_path(options.shared_realm)
-    provider_path = shared + "/identity-provider/instances/" + enc(alias)
-    provider = kc.api(provider_path)
-    if (
-        provider.get("providerId") != "oidc"
-        or not provider.get("enabled", True)
-        or provider.get("config", {}).get("issuer") != kc.base + "/realms/" + enc(options.realm)
-    ):
-        raise AgError("The company OIDC provider must be enabled.")
-    client_id = provider.get("config", {}).get("clientId")
-    if not client_id:
-        raise AgError("The company IdP has no broker client ID.")
-    broker = one(kc.api(company + "/clients?clientId=" + enc(client_id)), "company broker client")
-    if not broker or not broker.get("enabled", True) or broker.get("publicClient", True):
-        raise AgError("The company broker client must exist, be enabled, and be confidential.")
-    mappers = effective_mappers(kc, company, broker)
-    importers = kc.api(provider_path + "/mappers")
-    flat = any(
-        m.get("config", {}).get("attribute") in ("maas_org_id", "maas_org_name")
-        or m.get("config", {}).get("user.attribute")
-        in ("maas_org_id", "maas_org_name", "maas_roles")
-        for m in importers
-    )
-    if flat:
-        verify_shared_profile(kc, options.shared_realm)
-        claim_name = FLAT_ORG_CLAIM
-        if any(
-            normalized(m.get("config", {}).get("claim.name")) in (ORG_CLAIM, "org_id", "org_name")
-            for m in mappers
-        ):
-            raise AgError(
-                "Company broker must not transport organization identity upstream; "
-                "review legacy/foreign mappers."
-            )
-        if not organization:
-            raise AgError("Organization binding is required to verify the broker contract.")
-    else:
-        org_mapper = one(
-            [m for m in mappers if normalized(m.get("config", {}).get("claim.name")) == ORG_CLAIM],
-            "company organization transport mapper",
-        )
-        if not org_mapper:
-            raise AgError(
-                "Company broker lacks its organization transport mapper or flat binding; "
-                "finish company realm setup first."
-            )
-        claim_name = org_mapper["config"]["claim.name"]
-    upstream, desired_importers = mapper_specs(claim_name, alias, organization, native=flat)
-    if (
-        any(check_mapper(mappers, spec) for spec in upstream)
-        or any(check_mapper(importers, spec, importer=True) for spec in desired_importers)
-        or (not flat and profile_update(profile, claim_name) is not None)
-    ):
-        raise AgError("Company grant transport is incomplete; finish company realm setup first.")
-    if flat:
-        roles = client_roles(kc, company, broker)
-        if any(name not in roles or roles[name].get("composite", False) for name in BROKER_ROLES):
-            raise AgError("Company broker requires non-composite users and admins client roles.")
-        verify_role_scope(kc, company, broker)
-    return claim_name
-
-
-def access_attributes(
-    user: dict[str, Any] | None,
-    organization_id: str,
-    groups: tuple[str, ...],
-    requested_roles: tuple[str, ...] = (),
-    *,
-    claim_name: str = ORG_CLAIM,
-) -> tuple[dict[str, Any], list[str]]:
-    attrs = copy.deepcopy((user or {}).get("attributes", {}))
-    if claim_name == FLAT_ORG_CLAIM:
-        raise AgError("Native grants require group memberships and broker client roles.")
-    existing_groups = attrs.get("maas_groups", [])
-    if not isinstance(existing_groups, list) or any(
-        not isinstance(g, str) or not g.startswith(organization_id + "/") for g in existing_groups
-    ):
-        raise AgError(
-            "Existing MaaS groups belong to another organization or have an invalid shape."
-        )
-    stored = attrs.get("maas_orgs_json", [])
-    try:
-        if not isinstance(stored, list) or len(stored) > 1:
-            raise ValueError()
-        grants = json.loads(stored[0]) if stored else []
-        if not isinstance(grants, list):
-            raise ValueError()
-        roles = set(requested_roles or ("users",))
-        for grant in grants:
-            if (
-                grant["organization_id"] != organization_id
-                or not isinstance(grant["roles"], list)
-                or any(not isinstance(role, str) for role in grant["roles"])
-            ):
-                raise ValueError()
-            roles.update(grant["roles"])
-    except (ValueError, TypeError, KeyError):
-        raise AgError(
-            "Existing MaaS grants are invalid or belong to another organization."
-        ) from None
-    attrs["maas_groups"] = sorted(
-        set(existing_groups) | {organization_id + "/" + g for g in groups}
-    )
-    attrs["maas_orgs_json"] = [
-        json.dumps([{"organization_id": organization_id, "roles": sorted(roles)}])
-    ]
-    return attrs, sorted(roles)
 
 
 def find_user(kc: Keycloak, realm: str, username: str) -> dict[str, Any] | None:
@@ -414,68 +226,24 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
     access: dict[str, Any] = {}
     if options.groups or options.roles:
         broker = native_company_broker(kc, options)
-        if broker is not None:
-            claim_name = FLAT_ORG_CLAIM
-        else:
-            access = company_access(kc, options)
-            claim_name = validate_broker(
-                kc, options, access["idp_alias"], profile, access["organization"]
-            )
-        access["identity_contract"] = "flat" if claim_name == FLAT_ORG_CLAIM else "legacy"
-        if claim_name == FLAT_ORG_CLAIM:
-            attrs = copy.deepcopy((user or {}).get("attributes", {}))
-            if any(
-                attrs.get(key)
-                for key in (
-                    "maas_orgs_json",
-                    "maas_org_id",
-                    "maas_org_name",
-                    "maas_groups",
-                    "maas_roles",
-                )
-            ):
-                raise AgError(
-                    "Existing company authorization attributes require explicit migration; "
-                    "no grants changed."
-                )
-            if broker is None:
-                raise AgError("Company broker client is missing; no grants changed.")
-            role_path = "/role-mappings/clients/" + enc(broker["id"])
-            assigned = (
-                kc.api(root + "/users/" + enc(user["id"]) + role_path + "/composite")
-                if user
-                else []
-            )
-            assigned_names = {role["name"] for role in assigned}
-            definitions = client_roles(kc, root, broker)
-            selected_roles = set(options.roles or ("users",))
-            access.update(
-                {
-                    "attributes": attrs,
-                    "roles": sorted(assigned_names | selected_roles),
-                    "role_assignments": [
-                        definitions[name] for name in sorted(selected_roles - assigned_names)
-                    ],
-                    "role_path": role_path,
-                }
-            )
-        else:
-            access["attributes"], access["roles"] = access_attributes(
-                user,
-                access["organization"]["id"],
-                options.groups,
-                options.roles,
-                claim_name=claim_name,
-            )
+        role_path = "/role-mappings/clients/" + enc(broker["id"])
+        assigned = (
+            kc.api(root + "/users/" + enc(user["id"]) + role_path + "/composite") if user else []
+        )
+        assigned_names = {role["name"] for role in assigned}
+        definitions = client_roles(kc, root, broker)
+        selected_roles = set(options.roles or ("users",))
+        access = {
+            "roles": sorted(assigned_names | selected_roles),
+            "role_assignments": [
+                definitions[name] for name in sorted(selected_roles - assigned_names)
+            ],
+            "role_path": role_path,
+        }
     memberships: list[dict[str, Any]] = []
     missing_definitions: list[str] = []
     if options.groups:
-        available = company_directory_groups(
-            kc,
-            options.realm,
-            (access.get("organization") or {}).get("id"),
-            native=access["identity_contract"] == "flat",
-        )
+        available = company_directory_groups(kc, options.realm)
         current = (
             {group["id"] for group in kc.all(root + "/users/" + enc(user["id"]) + "/groups")}
             if user
@@ -486,7 +254,7 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
                 missing_definitions.append(name)
             elif available[name]["id"] not in current:
                 memberships.append(available[name])
-    if access.get("identity_contract") == "flat":
+    if access:
         existing_groups = kc.all(root + "/users/" + enc(user["id"]) + "/groups") if user else []
         access["emitted_groups"] = sorted(
             {g["name"] for g in existing_groups} | set(options.groups)
@@ -507,8 +275,6 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
         actions.append("Mark user's email as verified")
     for group in memberships:
         actions.append("Join realm group " + group["name"])
-    if access and access["attributes"] != (user or {}).get("attributes", {}):
-        actions.append("Assign AI Grid Tenant User groups and organization roles")
     if access.get("role_assignments"):
         actions.append("Assign saas-broker client roles")
     warnings = (
@@ -519,21 +285,9 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
         if options.groups or options.roles
         else []
     )
-    if options.organization_alias and access.get("identity_contract") == "flat":
-        warnings.append(
-            "--organization-alias is a legacy connection selector and is ignored for native "
-            "company grants. Organization onboarding is separate."
-        )
-    if missing_definitions and access.get("identity_contract") == "flat":
-        raise AgError(
-            "Group definitions are missing; use ag create group first: "
-            + ", ".join(missing_definitions)
-        )
     if missing_definitions:
-        warnings.append(
-            "No realm group definition for these explicit names; assigning only MaaS claims: "
-            + ", ".join(missing_definitions)
-            + ". Use ag create group to define them first."
+        raise AgError(
+            "Group definitions are missing in this realm: " + ", ".join(missing_definitions)
         )
     return UserPlan(
         kc.base,
@@ -560,7 +314,6 @@ def apply_user(
                 "enabled": True,
                 "emailVerified": bool(options.email),
                 "requiredActions": [],
-                "attributes": dict(plan.state.get("attributes", {})),
                 "credentials": [
                     {
                         "type": "password",
@@ -580,10 +333,6 @@ def apply_user(
             kc.api(root + "/users", "POST", body)
         else:
             update: dict[str, Any] = {}
-            if (options.groups or options.roles) and plan.state["attributes"] != plan.state[
-                "user"
-            ].get("attributes", {}):
-                update["attributes"] = plan.state["attributes"]
             verify_email = bool(options.email or plan.state["user"].get("email"))
             if verify_email and not plan.state["user"].get("emailVerified", False):
                 update["emailVerified"] = True

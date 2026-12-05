@@ -1,45 +1,42 @@
-"""Local Grid topology and isolated cluster-admin connections."""
+"""Local Grid topology and the kubeconfig contexts ``ag`` may use."""
 
-import json
-import os
 import re
-import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
-import httpx
 import yaml
 
-from ai_grid_e2e.cluster_discovery import base_url
-from ai_grid_e2e.connections import http_client, tls_context
+from ai_grid_e2e.cluster_discovery import ClusterAccess, base_url, oc
 from ai_grid_e2e.errors import ConfigError
 from ai_grid_e2e.network import NetworkPolicy
 
 
 @dataclass(frozen=True)
 class Cluster:
+    """A Grid cluster and the kubeconfig context ``ag`` may use for it.
+
+    ``api_server``, when set, must match the context's server. Logging in to the
+    context is outside ``ag``.
+    """
+
     name: str
     role: str | None
     context: str
     api_server: str | None = None
-    ca_file: str | None = None
-    username: str | None = None
-    password: str | None = field(default=None, repr=False)
-    token: str | None = field(default=None, repr=False)
-    password_env: str | None = None
-    token_env: str | None = None
-    kubeconfig: str | None = field(default=None, repr=False)
 
 
-@dataclass(frozen=True)
-class Connection:
-    name: str
-    context: str
-    kubeconfig: str | None = field(default=None, repr=False)
+# Cluster settings that made ``ag`` log in or read another kubeconfig. Access is
+# prepared outside ``ag``; the environment file only names the contexts it may use.
+REMOVED_CLUSTER_SETTINGS = (
+    "username",
+    "password",
+    "token",
+    "password-env",
+    "token-env",
+    "kubeconfig",
+    "certificate-authority",
+)
 
 
 @dataclass
@@ -52,6 +49,36 @@ class Environment:
     protected: dict[str, tuple[str, ...]] = field(default_factory=dict)
     source: Path | None = None
     network: dict[str, Any] = field(default_factory=dict)
+    # The kubeconfig file holding the listed contexts (``--kubeconfig``); None uses
+    # oc's own default (KUBECONFIG or ~/.kube/config).
+    kubeconfig: str | None = None
+    _verified: dict[str, ClusterAccess] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def cluster(self, *, context: str | None = None, name: str | None = None) -> Cluster:
+        """The listed cluster for a kubeconfig context or cluster name; nothing else."""
+        matches = [
+            c
+            for c in self.clusters
+            if (context is None or c.context == context) and (name is None or c.name == name)
+        ]
+        if len(matches) > 1:
+            raise ConfigError("Context matches multiple environment clusters.", field="clusters")
+        if not matches:
+            raise ConfigError(
+                f"{'Context ' + context if context else 'Cluster ' + str(name)} is not listed "
+                "in the selected environment; ag only uses the contexts named there.",
+                field="clusters",
+            )
+        return matches[0]
+
+    def access(self, *, context: str | None = None, name: str | None = None) -> ClusterAccess:
+        """Verified access to a listed cluster: its context, server and TLS are checked once."""
+        cluster = self.cluster(context=context, name=name)
+        if cluster.name not in self._verified:
+            self._verified[cluster.name] = verified_access(cluster, self.kubeconfig)
+        return self._verified[cluster.name]
 
     @classmethod
     def load(cls, path: Path, context_name: str | None = None) -> "Environment":
@@ -81,23 +108,21 @@ class Environment:
             inventory = {entry["name"]: entry["cluster"] for entry in entries}
             if len(inventory) != len(entries):
                 raise ConfigError("Cluster names must be unique.")
-            if any(item.get("password") or item.get("token") for item in inventory.values()):
-                if path.stat().st_mode & 0o077:
+            for item in inventory.values():
+                removed = [key for key in REMOVED_CLUSTER_SETTINGS if key in item]
+                if removed:
                     raise ConfigError(
-                        "Environment files containing credentials need mode 0600 or stricter."
+                        "Cluster entries name a kubeconfig context (kube-context) and an "
+                        "optional server; ag no longer logs in to clusters or reads another "
+                        f"kubeconfig. Remove {', '.join(removed)} and log in to the context "
+                        "separately."
                     )
             names = context["clusters"]
             if not isinstance(names, list) or not names or len(set(names)) != len(names):
                 raise ConfigError(
                     "The selected Grid context needs a nonempty list of unique cluster names."
                 )
-            aliases = {
-                "kube-context": "context",
-                "server": "api_server",
-                "certificate-authority": "ca_file",
-                "password-env": "password_env",
-                "token-env": "token_env",
-            }
+            aliases = {"kube-context": "context", "server": "api_server"}
             clusters = []
             for name in names:
                 if not isinstance(name, str) or not name.strip():
@@ -110,23 +135,14 @@ class Environment:
                 item.setdefault("role", None)
                 if item.get("api_server"):
                     item["api_server"] = base_url(item["api_server"])
-                if item.get("ca_file"):
-                    item["ca_file"] = str((path.parent / item["ca_file"]).resolve())
                 cluster = Cluster(**item)
                 if cluster.role not in (None, "hub", "ingress", "inference", "combined"):
                     raise ConfigError("Cluster role must be hub, ingress, inference, or combined.")
-                if (cluster.password or cluster.password_env) and not cluster.username:
-                    raise ConfigError("Cluster password authentication requires username.")
-                if (
-                    cluster.password or cluster.password_env or cluster.token or cluster.token_env
-                ) and not cluster.api_server:
-                    raise ConfigError("Cluster login credentials require an explicit server.")
                 clusters.append(cluster)
             if not clusters or len({c.name for c in clusters}) != len(clusters):
                 raise ConfigError("Environment needs clusters with unique names.")
             keycloak_aliases = {
                 "shared-realm": "shared_realm",
-                "app-client": "app_client",
                 "admin-secret": "admin_secret",
                 "certificate-authority": "ca_file",
             }
@@ -277,6 +293,7 @@ class Environment:
                     "cluster",
                     "username",
                     "password_env",
+                    "kube-context",
                 }
                 else "required field"
             )
@@ -331,101 +348,35 @@ def load_environment(path: Path, context_name: str | None = None) -> Environment
     return Environment.load(path, context_name)
 
 
-def secret(value: str | None, variable: str | None) -> str | None:
-    if variable:
-        result = os.environ.get(variable)
-        if not result:
-            raise ConfigError(f"Set cluster credential environment variable {variable}.")
-        return result
-    return value
-
-
-def login_token(cluster: Cluster, network: dict[str, Any] | None = None) -> str:
-    """Exchange cluster-admin credentials via the trusted OpenShift OAuth endpoint."""
-    token = secret(cluster.token, cluster.token_env)
-    if token:
-        return token
-    password = secret(cluster.password, cluster.password_env)
-    if not cluster.username or not password or not cluster.api_server:
-        raise ConfigError("Cluster login needs a token or username/password and api_server.")
-    try:
-        verify = tls_context(cluster.ca_file)
-        with http_client(verify=verify, network=network) as http:
-            metadata = http.get(cluster.api_server + "/.well-known/oauth-authorization-server")
-            if not metadata.is_success:
-                raise ConfigError("Cannot discover OpenShift OAuth; check api_server and CA trust.")
-            endpoint = base_url(metadata.json()["authorization_endpoint"])
-            response = http.get(
-                endpoint,
-                params={"client_id": "openshift-challenging-client", "response_type": "token"},
-                auth=httpx.BasicAuth(cluster.username, password),
-                headers={"X-CSRF-Token": "ai-grid-e2e"},
-            )
-            if response.status_code not in (302, 303):
-                raise ConfigError(
-                    "Cluster-admin login failed; check credentials and identity-provider support."
-                )
-            fragment = parse_qs(urlsplit(response.headers.get("Location", "")).fragment)
-            tokens = fragment.get("access_token", [])
-            if len(tokens) != 1 or not isinstance(tokens[0], str) or not tokens[0]:
-                raise ConfigError("Cluster login returned no token; response omitted.")
-            return tokens[0]
-    except (httpx.HTTPError, OSError, ValueError, KeyError, TypeError):
+def verified_access(cluster: Cluster, kubeconfig: str | None) -> ClusterAccess:
+    """Check the context's server against the environment and refuse disabled TLS."""
+    access = ClusterAccess(cluster.name, cluster.context, kubeconfig)
+    identity = oc(
+        [
+            "config",
+            "view",
+            "--minify",
+            "-o",
+            'jsonpath={.clusters[0].cluster.server}{"\\n"}{.clusters[0].cluster.insecure-skip-tls-verify}',
+        ],
+        access,
+    ).splitlines()
+    if not identity or (cluster.api_server and identity[0].rstrip("/") != cluster.api_server):
         raise ConfigError(
-            "Cluster login failed; verify credentials, OAuth availability, and CA trust."
-        ) from None
+            f"Context {cluster.context} is missing from the kubeconfig or its API server "
+            "does not match the environment configuration."
+        )
+    if len(identity) > 1 and identity[1].lower() == "true":
+        raise ConfigError("Cluster context disables TLS verification; configure CA trust.")
+    return access
 
 
-@contextmanager
-def connect_cluster(
-    cluster: Cluster, network: dict[str, Any] | None = None
-) -> Iterator[Connection]:
-    """Keep login tokens out of command arguments and the user's kubeconfig."""
-    from ai_grid_e2e.cluster_discovery import oc
-
-    has_credentials = any(
-        (cluster.token, cluster.token_env, cluster.password, cluster.password_env)
-    )
-    if not has_credentials:
-        identity = oc(
-            [
-                "config",
-                "view",
-                "--minify",
-                "-o",
-                'jsonpath={.clusters[0].cluster.server}{"\\n"}{.clusters[0].cluster.insecure-skip-tls-verify}',
-            ],
-            cluster.context,
-            cluster.kubeconfig,
-        ).splitlines()
-        if not identity or (cluster.api_server and identity[0].rstrip("/") != cluster.api_server):
-            raise ConfigError(
-                "Cluster context API server does not match the environment configuration."
-            )
-        if len(identity) > 1 and identity[1].lower() == "true":
-            raise ConfigError("Cluster context disables TLS verification; configure CA trust.")
-        yield Connection(cluster.name, cluster.context, cluster.kubeconfig)
-        return
-    token = login_token(cluster, network) if network else login_token(cluster)
-    with tempfile.TemporaryDirectory(prefix="ai-grid-kube-") as directory:
-        path = Path(directory) / "config"
-        server: dict[str, Any] = {"server": cluster.api_server}
-        if cluster.ca_file:
-            server["certificate-authority"] = cluster.ca_file
-        config = {
-            "apiVersion": "v1",
-            "kind": "Config",
-            "current-context": cluster.context,
-            "clusters": [{"name": cluster.name, "cluster": server}],
-            "users": [{"name": "test-admin", "user": {"token": token}}],
-            "contexts": [
-                {
-                    "name": cluster.context,
-                    "context": {"cluster": cluster.name, "user": "test-admin"},
-                }
-            ],
-        }
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w") as stream:
-            json.dump(config, stream)
-        yield Connection(cluster.name, cluster.context, str(path))
+def cluster_access(environment: Environment | None, context: str) -> ClusterAccess:
+    """Access to ``context`` only when the selected environment file lists it."""
+    if environment is None:
+        raise ConfigError(
+            f"Context {context} needs an environment file that lists it; ag uses only "
+            "the cluster contexts named there.",
+            field="clusters",
+        )
+    return environment.access(context=context)

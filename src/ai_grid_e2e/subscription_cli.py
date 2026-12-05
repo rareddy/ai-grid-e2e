@@ -77,7 +77,7 @@ def collect_subscription(
     args = invocation(args)
     creating = args.verb == "create"
     context = organization_context(provider, args.organization)
-    context.update(realm=None, groups={}, identity_contract="flat")
+    context.update(realm=None, groups={})
     if creating and args.groups_from_keycloak:
         if kc is None:
             raise AgError("--groups-from-keycloak requires read-only Keycloak access.")
@@ -153,7 +153,6 @@ def collect_subscription(
         args.name,
         org["id"],
         groups=tuple(args.group or []),
-        identity_contract=context["identity_contract"],
         models=tuple(args.model or []),
         token_limit=args.token_limit,
         window=args.window,
@@ -178,7 +177,7 @@ def subscription_command(args: argparse.Namespace) -> None:
         kc = None
         warnings: list[str] = []
         if discover_groups:
-            resolve_target(args, stack)
+            resolve_target(args)
             kc, warnings = stack.enter_context(keycloak_connection(args, read_only=True))
         else:
             args = args.with_options(shared_realm=args.shared_realm or "saas")

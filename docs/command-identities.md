@@ -32,8 +32,7 @@ does not block organization removal and is not queried through CPA.
 Native company user/group provisioning and broker-role assignment use only the
 company realm and can precede organization onboarding. They must not depend on
 shared `saas` profile settings or IdP/organization lookup. Grid login and entitlement
-remain separate platform checks. Historical organization-JSON provisioning retains
-its legacy linked-organization checks.
+remain separate platform checks.
 
 Keycloak provisioning endpoints, subscription group discovery and controlled
 password-form automation are specific to the reference implementation. They do

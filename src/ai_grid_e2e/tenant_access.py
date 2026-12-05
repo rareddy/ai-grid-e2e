@@ -8,8 +8,8 @@ from typing import cast
 from urllib.parse import urlsplit
 
 from ai_grid_e2e.browser_login import login_origin
-from ai_grid_e2e.cluster_discovery import base_url, tenant_gateway
-from ai_grid_e2e.environment import Environment
+from ai_grid_e2e.cluster_discovery import ClusterAccess, base_url, tenant_gateway
+from ai_grid_e2e.environment import Environment, cluster_access
 from ai_grid_e2e.errors import ConfigError
 from ai_grid_e2e.tenant import TenantAPI
 from ai_grid_e2e.tenant_connection import user_connection
@@ -41,7 +41,7 @@ def resolve_tenant(
     environment: Environment | None,
     overrides: TenantOverrides | None = None,
     *,
-    read_routes: Callable[[list[str], str], str] | None = None,
+    read_routes: Callable[[list[str], ClusterAccess], str] | None = None,
 ) -> TenantTarget:
     """Resolve shared tenant defaults; discovery reads public routing only.
 
@@ -93,7 +93,9 @@ def resolve_tenant(
     if config.get("browser", "chromium") not in ("chrome", "chromium"):
         raise ConfigError("Tenant browser must be chrome or chromium.")
     if not config.get("url") and config.get("discovery_context"):
-        config["url"] = tenant_gateway(config["discovery_context"], read_routes=read_routes)
+        config["url"] = tenant_gateway(
+            cluster_access(environment, config["discovery_context"]), read_routes=read_routes
+        )
     if not config.get("url"):
         raise ConfigError(
             "Provide tenant.url in the environment configuration.", field="tenant.url"

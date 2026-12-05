@@ -66,90 +66,143 @@ def show_fields(summary: dict[str, Any], output: str) -> None:
             print(f"{label}: {value}")
 
 
-def show(summary: dict[str, Any], output: str) -> None:
-    """Human plan/result layout for lifecycle operations (text output only)."""
-    event("summary", summary=summary)
-    if summary.get("identity_contract"):
-        print("Identity contract: " + summary["identity_contract"])
-    if "keycloak_url" in summary:
-        print(f"Keycloak: {summary['keycloak_url']}")
-        print(f"Realm: {summary['realm']}")
-    if summary.get("model"):
-        print(f"Provider: {summary['provider_url']}")
-        print(f"Model: {summary['model']}")
-        if summary.get("desired"):
-            print_desired(summary["desired"])
-        if summary.get("confirmation_target"):
-            print("Deletion confirmation target: " + summary["confirmation_target"])
-    if summary.get("group"):
-        print(
-            f"Group: {summary['group']} (ID: {summary.get('group_id') or 'assigned on creation'})"
-        )
-    if summary.get("subscription"):
-        print(f"Provider: {summary['provider_url']}")
-        print(f"Organization: {summary['organization']} ({summary['organization_id']})")
-        print(f"Subscription: {summary['subscription']}")
-        if summary.get("subscription_id") and summary["subscription_id"] != summary["subscription"]:
-            print(f"Subscription ID: {summary['subscription_id']}")
-        if summary.get("maas_groups"):
-            print("MaaS groups: " + ", ".join(summary["maas_groups"]))
-        if summary.get("desired"):
-            print_desired(summary["desired"])
-        if summary.get("confirmation_target"):
-            print("Deletion confirmation target: " + summary["confirmation_target"])
-    elif summary.get("organization"):
-        organization_id = summary.get("organization_id") or "assigned on creation"
-        print(f"Organization: {summary['organization']} ({organization_id})")
-        print(f"Identity provider: {summary.get('idp_alias') or '-'}")
-        if summary.get("confirmation_target"):
-            print("Deletion confirmation target: " + summary["confirmation_target"])
-    if summary.get("username"):
-        print(
-            f"User: {summary['username']} (ID: {summary.get('user_id') or 'assigned on creation'})"
-        )
-        if summary.get("organization_id"):
-            print(
-                f"MaaS organization: {summary['organization_alias']} ({summary['organization_id']})"
-            )
-        if summary.get("maas_groups"):
-            print("AI Grid Tenant User groups: " + ", ".join(summary["maas_groups"]))
-        if summary.get("maas_roles"):
-            print("MaaS roles: " + ", ".join(summary["maas_roles"]))
-    if summary.get("context"):
-        print(f"Hosting context: {summary['context']} / namespace: {summary['namespace']}")
-    if "groups" in summary and summary.get("broker_client"):
+Summary = dict[str, Any]
+
+
+def print_confirmation_target(summary: Summary) -> None:
+    if summary.get("confirmation_target"):
+        print("Deletion confirmation target: " + summary["confirmation_target"])
+
+
+def show_keycloak(summary: Summary) -> None:
+    if "keycloak_url" not in summary:
+        return
+    print(f"Keycloak: {summary['keycloak_url']}")
+    print(f"Realm: {summary['realm']}")
+
+
+def show_model(summary: Summary) -> None:
+    print(f"Provider: {summary['provider_url']}")
+    print(f"Model: {summary['model']}")
+    if summary.get("desired"):
+        print_desired(summary["desired"])
+    print_confirmation_target(summary)
+
+
+def show_group(summary: Summary) -> None:
+    print(f"Group: {summary['group']} (ID: {summary.get('group_id') or 'assigned on creation'})")
+
+
+def show_subscription(summary: Summary) -> None:
+    print(f"Provider: {summary['provider_url']}")
+    print(f"Organization: {summary['organization']} ({summary['organization_id']})")
+    print(f"Subscription: {summary['subscription']}")
+    if summary.get("subscription_id") and summary["subscription_id"] != summary["subscription"]:
+        print(f"Subscription ID: {summary['subscription_id']}")
+    if summary.get("maas_groups"):
+        print("MaaS groups: " + ", ".join(summary["maas_groups"]))
+    if summary.get("desired"):
+        print_desired(summary["desired"])
+    print_confirmation_target(summary)
+
+
+def show_organization(summary: Summary) -> None:
+    organization_id = summary.get("organization_id") or "assigned on creation"
+    print(f"Organization: {summary['organization']} ({organization_id})")
+    print(f"Identity provider: {summary.get('idp_alias') or '-'}")
+    print_confirmation_target(summary)
+
+
+def show_user(summary: Summary) -> None:
+    print(f"User: {summary['username']} (ID: {summary.get('user_id') or 'assigned on creation'})")
+    if summary.get("maas_groups"):
+        print("AI Grid Tenant User groups: " + ", ".join(summary["maas_groups"]))
+    if summary.get("maas_roles"):
+        print("MaaS roles: " + ", ".join(summary["maas_roles"]))
+
+
+def show_hosting(summary: Summary) -> None:
+    if not summary.get("context"):
+        return
+    print(f"Hosting context: {summary['context']} / namespace: {summary['namespace']}")
+
+
+def show_directory_groups(summary: Summary) -> None:
+    if "groups" in summary:
         print("Directory groups: " + (", ".join(summary["groups"]) or "-"))
-    if summary.get("broker_secret"):
-        secret = summary["broker_secret"]
-        print(
-            f"CPA broker Secret: {secret['name']} (namespace {secret['namespace']}, "
-            f"key {secret['key']}, context {secret['context'] or '-'})"
-        )
-    if summary.get("idp_config_file"):
-        print(
-            "Organization IdP config (ag create organization --idp-config-file): "
-            + summary["idp_config_file"]
-        )
+
+
+def show_broker_secret(summary: Summary) -> None:
+    secret = summary.get("broker_secret")
+    if not secret:
+        return
+    print(
+        f"CPA broker Secret: {secret['name']} (namespace {secret['namespace']}, "
+        f"key {secret['key']}, context {secret['context'] or '-'})"
+    )
+
+
+def show_idp_file(summary: Summary) -> None:
+    if not summary.get("idp_config_file"):
+        return
+    print(
+        "Organization IdP config (ag create organization --idp-config-file): "
+        + summary["idp_config_file"]
+    )
+
+
+def show_changes(summary: Summary) -> None:
     for retained in summary.get("retained", []):
         print(f"Retain: {retained}")
     if "actions" in summary:
         print("Changes:" if summary["actions"] else "No changes needed.")
     for action in summary.get("actions", []):
         print(f"  - {action}")
-    if summary.get("status") == "configured":
-        print(
-            "Stored configuration verified. "
-            "Browser login and MaaS access require separate validation."
-        )
 
-    if summary.get("status") == "removed":
-        print("Owned resource cleanup verified.")
-    if summary.get("status") == "saved" and summary.get("model"):
+
+STATUS_LINES = {
+    "configured": (
+        "Stored configuration verified. Browser login and MaaS access require separate validation."
+    ),
+    "removed": "Owned resource cleanup verified.",
+    "saved": "Provider catalog verified. Live reconciliation/access/cleanup has not been verified.",
+    "catalog-entry-absent": (
+        "Provider catalog verified. Live reconciliation/access/cleanup has not been verified."
+    ),
+}
+
+
+def show_status(summary: Summary) -> None:
+    status = summary.get("status")
+    if status == "saved" and summary.get("model"):
         print(summary["message"])
-    elif summary.get("status") in ("saved", "catalog-entry-absent"):
-        print(
-            "Provider catalog verified. Live reconciliation/access/cleanup has not been verified."
-        )
+    elif status in STATUS_LINES:
+        print(STATUS_LINES[status])
+
+
+# Each resource kind's sections, in display order. Keycloak, hosting, Secret and
+# IdP-file sections print only when the summary carries those facts.
+LAYOUTS: dict[str, tuple[Callable[[Summary], None], ...]] = {
+    "model": (show_keycloak, show_model, show_hosting),
+    "group": (show_keycloak, show_group, show_hosting),
+    "subscription": (show_keycloak, show_subscription, show_hosting),
+    "organization": (show_keycloak, show_organization, show_hosting, show_idp_file),
+    "user": (show_keycloak, show_user, show_hosting),
+    "realm": (
+        show_keycloak,
+        show_hosting,
+        show_directory_groups,
+        show_broker_secret,
+        show_idp_file,
+    ),
+}
+
+
+def show(summary: Summary, output: str) -> None:
+    """Human plan/result layout for one lifecycle operation, chosen by its ``kind``."""
+    event("summary", summary=summary)
+    for section in (*LAYOUTS[summary["kind"]], show_changes, show_status):
+        section(summary)
 
 
 def require_interactive(args: argparse.Namespace) -> None:
@@ -185,18 +238,6 @@ def choose_one(label: str, choices: list[str], reader: Callable[[str], str] | No
         if ask_yes_no(f"Use {choice}?", reader):
             return choice
     raise AgError(f"No {label} selected.")
-
-
-def confirm_apply(
-    args: argparse.Namespace,
-    question: str = "Apply these changes?",
-    *,
-    reader: Callable[[str], str] | None = None,
-) -> bool:
-    args = invocation(args)
-    if args.dry_run:
-        return False
-    return bool(args.apply or args.interactive and ask_yes_no(question, reader))
 
 
 def tenant_replay_arguments(args: argparse.Namespace) -> list[str]:

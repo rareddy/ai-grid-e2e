@@ -110,10 +110,9 @@ and `sub`, not a username or email, identify the platform user
 ([shared broker behavior](users.md#shared-broker-behavior-at-first-sign-in)).
 CPA supplies the organization/IdP association and its claim
 bindings; the utility does not reproduce them. Existing LDAP federation stays
-in its company realm. The old `--idp-alias`, `--app-client`, `--trust-email` and
-Keycloak administrator flags are no longer organization options: CPA controls
-the supported IdP behavior. The API's create contract does not expose the old
-reuse-an-existing-IdP workflow. Organization names follow CPA's lowercase DNS
+in its company realm. CPA controls the supported IdP behavior; organization
+commands take no Keycloak administrator flags, and the API's create contract has no
+reuse-an-existing-IdP option. Organization names follow CPA's lowercase DNS
 name contract. At least one `--domain` is required (backend `3669f9b`): CPA finds a
 user's organization, and so its identity provider, by email domain. Repeat `--domain`
 for multiple domains. With `-i` and no `--domain`, the command asks for
@@ -148,10 +147,9 @@ command selects an organization by its name.
 
 Receipts are private non-secret files under gitignored `.state/organizations/`,
 scoped to the provider endpoint and server-assigned UUID. Keep that state for
-cleanup; `--state-dir` selects another private directory. Organizations created by
-the older direct-Keycloak utility do not have these CPA receipts and require the
-explicit unmanaged path. Legacy broker-client/mapping cleanup is not performed
-by this command; its cleanup scope is CPA's `Tenants/Delete` contract.
+cleanup; `--state-dir` selects another private directory. Organizations without a
+receipt require the explicit unmanaged path. Cleanup scope is CPA's `Tenants/Delete`
+contract.
 
 `AG_STATE_DIR/organizations` selects a stable default receipt location across
 working directories; `--state-dir` overrides it. Existing receipts are not moved.

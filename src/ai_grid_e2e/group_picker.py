@@ -14,7 +14,7 @@ def select_groups(catalog: list[str], ask: Callable[[str], str]) -> tuple[str, .
     print("AI Grid Tenant User groups", file=sys.stderr)
     if not names:
         print(
-            "No groups defined in this company realm. Create one with ag create group first.",
+            "No groups defined in this company realm.",
             file=sys.stderr,
         )
         return ()

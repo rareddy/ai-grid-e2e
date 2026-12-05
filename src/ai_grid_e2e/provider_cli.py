@@ -4,7 +4,6 @@ import argparse
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from pathlib import Path
 
 from ai_grid_e2e.cli_support import prompt
 from ai_grid_e2e.command_context import Invocation, invocation
@@ -55,11 +54,6 @@ def resolve_provider_target(
     cluster = None if separate_directory else args.options.get("cluster")
     if context and args.provider_context and context != args.provider_context:
         raise AgError("--context and --provider-context must identify the same provider host.")
-    kubeconfig = args.state.original_kubeconfig
-    if kubeconfig:
-        kubeconfig = str(Path(kubeconfig).expanduser().resolve())
-        if not Path(kubeconfig).is_file():
-            raise AgError("The selected kubeconfig file does not exist.")
     overrides = ProviderOverrides(
         context=args.provider_context or context,
         cluster=cluster,
@@ -69,7 +63,6 @@ def resolve_provider_target(
         ca_file=args.provider_ca_file,
         token_env=args.provider_token_env,
         identity=args.provider_identity,
-        kubeconfig=str(kubeconfig) if kubeconfig else None,
     )
     try:
         target = resolve_provider(environment, overrides)

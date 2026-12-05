@@ -2,20 +2,15 @@
 
 import base64
 
-from ai_grid_e2e.cluster_discovery import current_context as current_context
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.cluster_discovery import discover_url as discover_url
 from ai_grid_e2e.cluster_discovery import get as get
 from ai_grid_e2e.cluster_discovery import oc as oc
 from ai_grid_e2e.errors import AgError
 
 
-def bootstrap_credentials(
-    context: str,
-    namespace: str,
-    secret: str,
-    kubeconfig: str | None = None,
-) -> tuple[str, str]:
-    data = get(context, namespace, "secret", secret, kubeconfig).get("data", {})
+def bootstrap_credentials(access: ClusterAccess, namespace: str, secret: str) -> tuple[str, str]:
+    data = get(access, namespace, "secret", secret).get("data", {})
     try:
         username, password = [
             base64.b64decode(data[key], validate=True).decode()
@@ -30,14 +25,9 @@ def bootstrap_credentials(
         ) from None
 
 
-def startup_warning(
-    context: str,
-    namespace: str,
-    deployment: str,
-    kubeconfig: str | None = None,
-) -> str | None:
+def startup_warning(access: ClusterAccess, namespace: str, deployment: str) -> str | None:
     try:
-        resource = get(context, namespace, "deployment", deployment, kubeconfig)
+        resource = get(access, namespace, "deployment", deployment)
         containers = resource["spec"]["template"]["spec"]["containers"]
         startup = " ".join(
             str(value)

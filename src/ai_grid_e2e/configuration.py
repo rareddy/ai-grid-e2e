@@ -141,13 +141,23 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
         ("--discovery-context",),
         {"help": "Optional kube context for endpoint discovery only"},
     ),
-    "context": (("--context",), {"help": "Hosting kubeconfig context"}),
+    "context": (
+        ("--context",),
+        {"help": "Hosting kubeconfig context; must be listed in the environment file"},
+    ),
     "cluster": (("--cluster",), {"help": "Hosting cluster from the environment"}),
     "kubeconfig": (
         ("--kubeconfig",),
-        {"type": Path, "help": "Kubeconfig file; otherwise use KUBECONFIG or ~/.kube/config."},
+        {
+            "type": Path,
+            "help": "Kubeconfig file holding the environment's contexts; "
+            "otherwise KUBECONFIG or ~/.kube/config.",
+        },
     ),
-    "provider_context": (("--provider-context",), {"help": "Provider hosting kubeconfig context"}),
+    "provider_context": (
+        ("--provider-context",),
+        {"help": "Provider hosting kubeconfig context; must be listed in the environment"},
+    ),
     "provider_url": (
         ("--provider-url",),
         {"help": "HTTPS provider URL; otherwise discover its Route"},
@@ -269,6 +279,11 @@ def load_environment(args: argparse.Namespace) -> Environment | None:
         state.environment_loaded = True
         return None
     environment = read_environment(args.environment, args.environment_context)
+    if state.original_kubeconfig:
+        kubeconfig = Path(state.original_kubeconfig).expanduser().resolve()
+        if not kubeconfig.is_file():
+            raise ConfigError("The selected kubeconfig file does not exist.")
+        environment.kubeconfig = str(kubeconfig)
     protection_policy.set(getattr(environment, "protected", {}))
     state.environment = environment
     state.environment_loaded = True

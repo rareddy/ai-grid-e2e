@@ -5,15 +5,12 @@ provider-only requests, Secret references, private UUID receipts, subscription
 guards, directory-independent removal, versioned deletion and exact confirmation. Direct Keycloak and tenant
 connections are forbidden by those tests. Subscription checks resolve organization
 identity through CPA, retain the approved read-only directory group lookup and
-verify removal works without a Keycloak connection. Historical direct-Keycloak builders live only under `tests/support/`, outside the installed package.
-
-Organization checks cover independent realm/org lifetimes, existing realm/OIDC
-reuse, native UUID bindings, ownership receipts, retry after partial writes,
-membership/subscription/role guards, non-cascading realm deletion and exact consent.
-Historical MockTransport builders prepare old inventory for migration regression
-checks; they are never installed or invoked by the CLI. Provider `Tenants`
-listing uses cloud credentials only. These support CPA-GIT-13/RHAI-19925
-(U-CPA/P0/Partial), not CPA-UI-11 (P0/Partial/OQ-10) or live LDAP/SSO acceptance.
+verify removal works without a Keycloak connection. Realm checks cover creation,
+retry, protected names, ownership and non-cascading deletion that a linked IdP
+blocks. `tests/support/fakes.py` models the shared-realm organization and IdP that
+CPA creates (`onboard_organization`) for subscription group discovery. These support
+CPA-GIT-13/RHAI-19925 (U-CPA/P0/Partial), not CPA-UI-11 (P0/Partial/OQ-10) or live
+LDAP/SSO acceptance.
 
 Provider catalog checks exercise explicit provider/tenant API selection, provider
 credentials, aliases/exact IDs, full pagination, native JSON, metadata display,
@@ -28,9 +25,9 @@ or deletion, protected realms, and organization-member safeguards. These support
 checks do not establish passing product cases in the external test plan.
 Audit checks cover append/session behavior, resolved interactive replay inputs, private
 permissions, parse errors, API/subprocess metadata, and exclusion of credentials/bodies.
-User checks cover actual organization-ID resolution, MaaS grant attributes, password
-preservation, account collisions, ownership markers, and confirmed removal. They do not
-require a portal client named `tenant-demo` and do not establish a successful broker login.
+User checks run on a realm made by `ag create realm` and cover native group/role
+grants, password preservation, account collisions, ownership markers, and confirmed
+removal. They do not establish a successful broker login.
 Group checks cover creation/reuse, nested definitions, ownership, exact removal
 confirmation, and refusal to delete groups with members or children. User checks also
 cover directory membership plus MaaS claims, verified-email updates, and preservation
@@ -68,11 +65,11 @@ replay without consent.
 They do not establish live workload/route cleanup or `CPA-UI-10` acceptance.
 
 Current native identity fixtures come from GitOps `nov4` at `1a88249` (upstream main
-through `6309914`); historical attribute fixtures remain for migration conflict checks.
-Checks cover native membership/client-role transport, exact broker organization binding,
-role scope restrictions, explicit email trust, default user email verification, plain
-flat token/API groups with organization-qualified policy subjects, additive user reuse
-and protected cleanup. Company
+through `6309914`); the attribute-mapper fixtures check that such brokers are refused.
+Checks cover native membership/client-role transport, the organization binding read
+by subscription group discovery, role scope restrictions, default user email
+verification, plain token/API groups with organization-qualified policy subjects,
+additive user reuse and protected cleanup. Company
 profiles remain unchanged by native realm creation; user provisioning adds only its
 ownership field. These support `CPA-GIT-13` (U-CPA/P0/Partial)/`RHAI-19925` prerequisites.
 `CPA-UI-11` (P0/Partial/OQ-10), live rollout, login and inference remain unexecuted.

@@ -252,7 +252,13 @@ def run(argv: list[str]) -> int:
                         "Resource document/options do not match this command; see its help."
                     ) from None
         else:
-            args = root.parse_args(argv)
+            try:
+                args = root.parse_args(argv)
+            except SystemExit as error:
+                # argparse exits 2 for usage errors; kubectl exits 1 for every error.
+                if error.code == 2:
+                    raise SystemExit(1) from None
+                raise
         return dispatch(args, argv)
     except AgError as error:
         event("error", **error.as_dict())

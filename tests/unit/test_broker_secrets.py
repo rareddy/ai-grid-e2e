@@ -7,6 +7,7 @@ import pytest
 
 from ai_grid_e2e import broker_secrets
 from ai_grid_e2e.broker_secrets import BrokerSecret, SecretOwner, ensure_secret
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.environment import Cluster, Environment
 from ai_grid_e2e.errors import ConfigError
 
@@ -17,8 +18,8 @@ def test_secret_bytes_travel_only_on_stdin(monkeypatch):
     calls = []
     stored: dict = {}
 
-    def oc(arguments, context=None, kubeconfig=None, *, stdin=None):
-        calls.append((arguments, context, stdin))
+    def oc(arguments, access, *, stdin=None):
+        calls.append((arguments, access.context, stdin))
         if arguments[0] == "create":
             stored["secret"] = {**json.loads(stdin), "metadata": json.loads(stdin)["metadata"]}
             return ""
@@ -27,7 +28,7 @@ def test_secret_bytes_travel_only_on_stdin(monkeypatch):
         return ""
 
     monkeypatch.setattr(broker_secrets, "oc", oc)
-    target = BrokerSecret("acme-broker", "ai-grid-idp-secrets", "hub", None)
+    target = BrokerSecret("acme-broker", "ai-grid-idp-secrets", ClusterAccess("hub", "hub"))
     assert ensure_secret(target, SecretOwner("https://kc.test", "acme", "realm-id"), VALUE)
     create = next(call for call in calls if call[0][0] == "create")
     assert create[0] == ["create", "-f", "-", "--request-timeout=30s"]
@@ -50,14 +51,7 @@ def environment(provider: dict) -> Environment:
     )
 
 
-def test_hub_and_namespace_come_from_provider_configuration(monkeypatch):
-    from contextlib import contextmanager
-
-    @contextmanager
-    def connect(cluster, network=None):
-        yield type("Connection", (), {"context": cluster.context, "kubeconfig": None})()
-
-    monkeypatch.setattr(broker_secrets, "connect_cluster", connect)
+def test_hub_and_namespace_come_from_provider_configuration(listed_contexts):
     with broker_secrets.open_broker_secret(
         environment({"context": "hub-context", "idp_secret_namespace": "idp-secrets"}),
         "acme-broker",

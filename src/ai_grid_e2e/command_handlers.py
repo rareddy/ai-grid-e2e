@@ -14,7 +14,7 @@ HANDLERS = {
     "subscription": ("subscription_cli", "subscription_command"),
     "organization": ("organization_cli", "organization_command"),
     "model": ("model_cli", "model_command"),
-    "browser-session": ("session_cli", "session_command"),
+    "session": ("session_cli", "session_command"),
     "tenant-models": ("tenant_model_cli", "tenant_models_command"),
     "tenant-subscriptions": ("tenant_subscription_cli", "tenant_subscriptions_command"),
     "provider-organizations": ("catalog_cli", "provider_catalog_command"),

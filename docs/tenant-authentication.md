@@ -69,7 +69,8 @@ uv run ag logout --all
 ```
 
 Listing and logout apply to the selected environment/gateway. Listing does not open
-a browser. States include authenticated, expired, closed and busy/unavailable. Logout
+a browser and sorts sessions by name. Logout of a missing session exits 1 unless
+`--ignore-not-found` is given. States include authenticated, expired, closed and busy/unavailable. Logout
 closes the local context/window and worker; it does not revoke keys, end sessions in
 other browsers or perform server-wide SSO logout. A closed window can be reopened
 with interactive login as the same subject. Browser exit/reboot requires login again.

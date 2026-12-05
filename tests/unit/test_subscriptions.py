@@ -26,7 +26,7 @@ from ai_grid_e2e.subscriptions import (
     plan_subscription,
     remove_subscription,
 )
-from tests.support.fakes import BASE, SHARED, ProviderServer
+from tests.support.fakes import BASE, SHARED, ProviderServer, onboard_organization
 
 # The provider appends a generated suffix; the fake numbers its creates.
 FINAL = "qe-standard-000001"
@@ -38,6 +38,7 @@ ORG = "actual-generated-org-id"
 @pytest.fixture
 def catalog(users):
     server, kc = users
+    onboard_organization(server)
     apply_group(kc, GroupOptions("qe-example", "research"))
     apply_group(kc, GroupOptions("qe-example", "engineering"))
     server.writes.clear()
@@ -57,7 +58,6 @@ def options(**kwargs):
             models=("opt-125m",),
             token_limit=1000,
             window="1m",
-            identity_contract="legacy",
         ),
         **kwargs,
     )
@@ -105,7 +105,8 @@ def test_preview_has_no_mutations_and_uses_actual_organization(catalog):
     plan = plan_subscription(provider, options())
     summary = plan.summary()
     assert summary["organization_id"] == ORG
-    assert summary["maas_groups"] == [ORG + "/research"]
+    assert summary["maas_groups"] == ["research"]
+    assert summary["policy_groups"] == [ORG + "/research"]
     assert summary["desired"]["spec"]["modelRefs"] == [
         {"name": "opt-125m", "tokenRateLimits": [{"limit": "1000", "window": "1m"}]}
     ]
@@ -550,9 +551,9 @@ def test_reuse_does_not_report_success_with_a_missing_or_mismatched_policy(catal
     assert not backend.writes
 
 
-def test_flat_subscription_accepts_cpa_qualified_policy_and_reuses_without_writes(catalog):
+def test_subscription_accepts_cpa_qualified_policy_and_reuses_without_writes(catalog):
     _, _, backend, provider = catalog
-    selected = options(identity_contract="flat")
+    selected = options()
     result = apply_subscription(provider, selected)
     assert result["status"] == "saved"
     assert result["maas_groups"] == ["research"]
@@ -563,9 +564,9 @@ def test_flat_subscription_accepts_cpa_qualified_policy_and_reuses_without_write
 
 
 @pytest.mark.parametrize("change", ["bare-group", "foreign-org", "users", "model-namespace"])
-def test_flat_policy_verification_preserves_authorization_boundaries(catalog, change):
+def test_policy_verification_preserves_authorization_boundaries(catalog, change):
     _, _, backend, provider = catalog
-    selected = options(identity_contract="flat")
+    selected = options()
     apply_subscription(provider, selected)
     policy = backend.policies[FINAL + "-policy"]
     if change == "bare-group":
@@ -618,7 +619,7 @@ def test_library_accepts_group_list_without_directory_definitions(catalog, monke
 
     monkeypatch.setattr(kc, "api", forbidden)
     groups = ["external-research", "external-engineering"]
-    selected = options(groups=groups, identity_contract="flat")
+    selected = options(groups=groups)
     groups.append("unselected")
     result = apply_subscription(provider, selected)
     assert result["status"] == "saved"

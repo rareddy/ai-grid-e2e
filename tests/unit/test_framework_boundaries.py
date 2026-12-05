@@ -80,6 +80,21 @@ def test_library_and_command_imports_obey_layering():
     assert violations == []
 
 
+def test_cluster_access_is_built_only_from_listed_contexts():
+    """Only the environment gate builds ClusterAccess, and only oc() starts oc."""
+    package = Path(__file__).resolve().parents[2] / "src" / "ai_grid_e2e"
+    builders = sorted(
+        path.name
+        for path in package.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_text()))
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", getattr(node.func, "attr", None)) == "ClusterAccess"
+    )
+    assert builders == ["environment.py"]
+    runners = sorted(path.name for path in package.rglob("*.py") if '["oc"' in path.read_text())
+    assert runners == ["cluster_discovery.py"]
+
+
 def test_http_policy_ignores_proxy_environment_and_disables_redirects(monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://unexpected-proxy.test:8080")
     factory = Mock()

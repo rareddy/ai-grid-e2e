@@ -9,8 +9,7 @@ an enabled company realm, prepares its confidential `saas-broker` client, writes
 that client's secret to the CPA hub as the Kubernetes Secret CPA reads (the broker
 Secret), and saves an organization IdP config file. It does not create an
 organization or shared IdP. Connect the realm with the
-[organization utility](organizations.md), passing that file. The former
-`--connect-to-grid` and organization/IdP flags are no longer accepted.
+[organization utility](organizations.md), passing that file.
 
 ```bash
 uv run ag create realm acme-corp --interactive
@@ -92,15 +91,20 @@ The client enables confidential OIDC standard flow and disables implicit flow,
 direct password grants and service accounts. The callback is inferred as
 `KEYCLOAK_URL/realms/SHARED_REALM/broker/REALM_NAME/endpoint`; use the same name for
 the CPA organization. If a different company alias is needed, prepare its client
-callback explicitly before onboarding. `profile` and `email` are default scopes.
+callback explicitly before onboarding. The client's **Valid post logout redirect
+URIs** (`post.logout.redirect.uris`) include the shared broker's logout return,
+`KEYCLOAK_URL/realms/SHARED_REALM/broker/REALM_NAME/endpoint/logout_response`, so
+tenant logout returns through the broker instead of stopping at Keycloak's
+`Invalid redirect uri` page. `profile` and `email` are default scopes.
 The utility creates `users` and `admins` client roles and native group/client-role
-mappers for `groups` and `roles` in ID tokens and userinfo. It does not create
-directory groups, users, shared-realm importers or synthetic group choices.
+mappers for `groups` and `roles` in ID tokens and userinfo. Besides the
+[default directory groups](#default-directory-groups), it does not create users,
+shared-realm importers or synthetic group choices.
 
-Re-running `ag create realm` also prepares a realm created with the older utility.
-It preserves a compatible existing client and its secret; incompatible client,
-callback, scope or mapper settings are refused rather than overwritten. A reused
-realm does not acquire realm-deletion ownership automatically.
+Re-running `ag create realm` preserves a compatible existing client and its secret
+and adds a missing post-logout redirect URI, keeping any others; incompatible client,
+callback, scope or mapper settings are refused rather than overwritten. An existing
+realm the utility did not create does not acquire realm-deletion ownership.
 
 Keycloak may omit the roles mapper's empty role prefix when saving it. The utility
 accepts that as equivalent to an empty prefix; nonempty prefixes remain conflicts.
@@ -110,10 +114,6 @@ or printed. A repeated create reads it again (it is not regenerated) and verifie
 hub Secret. A rotated client secret is reported for inspection, not written over the
 Secret. An interrupted create can be resumed by running the same command. No
 automatic mutation retry or rollback is performed.
-
-Earlier versions saved the client secret under `.secrets/realms/` with receipts
-under `.state/realms/`. Those files are no longer used or cleaned up; delete them
-once the matching hub Secret exists.
 
 See [shared configuration](cli/configuration.md) for environment YAML, connection
 options, credential references, TLS and interactive defaults.
@@ -128,17 +128,13 @@ uv run ag remove realm acme-corp --cluster ai-grid-hub --apply --confirm-realm a
 ```
 
 Removal deletes only the selected realm and its contents. It never deletes shared
-organizations or IdPs, including those created by the earlier combined command.
-Remove the [organization connection](organizations.md) first. An IdP using the realm's
-issuer or a pending local organization receipt blocks realm deletion, even with
-`--allow-unmanaged`. `saas`, `main`, `master`, the selected shared realm and seeded
+organizations or IdPs. Remove the [organization connection](organizations.md) first.
+An IdP using the realm's issuer blocks realm deletion, even with `--allow-unmanaged`. `saas`, `main`, `master`, the selected shared realm and seeded
 company realms are protected.
 
 The realm's `ai-grid-e2e.ownership` receipt establishes utility ownership. For a
 manually created realm, preview `--allow-unmanaged` explicitly. This bypasses the
 ownership requirement only; dependency and protected-realm guards still apply.
-An older inventory that says a realm was reused also requires this explicit override
-before the realm itself can be deleted.
 After confirmed realm absence it removes the owned CPA broker Secret
 ([CPA broker Secret](#cpa-broker-secret)) and the unchanged organization IdP config
 file. This also works if the realm was already deleted. `--allow-unmanaged` doesn't
@@ -149,8 +145,7 @@ later additions. A reviewed deletion always requires exact realm-name confirmati
 use `--confirm-realm NAME` for automation, or opt into the typed prompt with `-i`.
 Attaching a terminal alone does not enable prompts.
 
-Realm removal checks reconciled shared-realm organization/IdP dependencies and local
-receipts through Keycloak. It does not query CPA. A CPA organization whose IdP has not
+Realm removal checks reconciled shared-realm IdP dependencies through Keycloak. It does not query CPA. A CPA organization whose IdP has not
 reconciled yet may therefore be invisible to this guard; finish or remove pending
 onboarding before realm removal. Keeping realm-only removal independent of CPA
 credentials/availability is an accepted limitation.
@@ -159,9 +154,7 @@ Python callers use `keycloak.company.plan_company_realm`/`apply_company_realm` a
 `plan_company_removal`/`remove_company_realm`, with `RealmOptions` and optional
 `broker_secret` (from `broker_secrets.open_broker_secret`) and `idp_file`. The
 lower-level `keycloak.realm` helpers remain available for bare directory setup
-without a broker. Connected
-options are rejected by realm creation. The older combined builders are isolated under `tests/support/` for historical
-inventory regression coverage; current commands never select cascade cleanup.
+without a broker. Realm removal never cascades into organizations or IdPs.
 
 Readback verifies stored realm configuration/deletion. It does not prove broker
 login, model access or restart persistence. Existing runtime realms require the

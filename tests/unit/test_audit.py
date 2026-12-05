@@ -10,6 +10,7 @@ import pytest
 
 from ai_grid_e2e.audit import Audit, AuditError, active, safe_argv
 from ai_grid_e2e.cli import main
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak import discovery
 from ai_grid_e2e.keycloak.transport import Keycloak
@@ -77,8 +78,8 @@ def test_interactive_inputs_become_noninteractive_replay(monkeypatch: pytest.Mon
 def test_parse_failures_and_help_are_audited() -> None:
     with pytest.raises(SystemExit) as error:
         main(["--password=do-not-save-this"])
-    assert error.value.code == 2
-    assert entries()[-1]["exit_code"] == 2
+    assert error.value.code == 1
+    assert entries()[-1]["exit_code"] == 1
     with pytest.raises(SystemExit) as error:
         main(["--help"])
     assert error.value.code == 0
@@ -114,7 +115,7 @@ def test_internal_oc_commands_are_logged_without_output() -> None:
             run.return_value.returncode = 0
             run.return_value.stdout = "private-secret-content"
             assert (
-                discovery.oc(["get", "secret", "keycloak-secrets"], "hub")
+                discovery.oc(["get", "secret", "keycloak-secrets"], ClusterAccess("hub", "hub"))
                 == "private-secret-content"
             )
     finally:
@@ -184,7 +185,7 @@ def test_failed_oc_command_names_operation_context_and_hint_without_stderr() -> 
                     "json",
                     "--request-timeout=30s",
                 ],
-                "hub",
+                ClusterAccess("hub", "hub"),
             )
     message = str(raised.value)
     assert message.startswith("Cluster command failed (unknown) on context hub: ")
@@ -198,4 +199,4 @@ def test_timed_out_oc_command_suggests_retry() -> None:
         run.return_value.returncode = 1
         run.return_value.stderr = "Unable to connect to the server: i/o timeout"
         with pytest.raises(AgError, match=r"\(timeout\) on context hub: oc get route x; .*retry"):
-            discovery.oc(["get", "route", "x"], "hub")
+            discovery.oc(["get", "route", "x"], ClusterAccess("hub", "hub"))

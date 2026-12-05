@@ -183,7 +183,7 @@ def test_readback_failure_reports_accepted_write_without_retry(catalog):
 def test_plain_submission_reports_verification_boundary(catalog, capsys):
     from ai_grid_e2e.cli_support import show
 
-    show(apply_model(catalog[1], options()), "plain")
+    show({**apply_model(catalog[1], options()), "kind": "model"}, "plain")
     output = capsys.readouterr().out
     assert "submitted" in output
     assert "readiness and inference have not been verified" in output

@@ -12,15 +12,13 @@ import base64
 import hashlib
 import json
 from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, replace
-from pathlib import Path
+from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.cluster_discovery import oc
-from ai_grid_e2e.connections import cluster_for_context
-from ai_grid_e2e.environment import Cluster, Environment, connect_cluster
+from ai_grid_e2e.cluster_discovery import ClusterAccess, oc
+from ai_grid_e2e.environment import Environment, cluster_access
 from ai_grid_e2e.errors import AgError, ConfigError
 from ai_grid_e2e.identity_providers import valid_secret_name
 from ai_grid_e2e.provider_access import ProviderOverrides, resolve_provider
@@ -50,12 +48,20 @@ def secret_name(realm: str, requested: str | None = None) -> str:
 
 @dataclass(frozen=True)
 class BrokerSecret:
-    """Where the Secret lives: hub context/kubeconfig, namespace and name."""
+    """Where the Secret lives: name, namespace and the hub's verified access."""
 
     name: str
     namespace: str = DEFAULT_NAMESPACE
-    context: str | None = None
-    kubeconfig: str | None = None
+    access: ClusterAccess | None = None
+
+    @property
+    def context(self) -> str | None:
+        return self.access.context if self.access else None
+
+    def hub(self) -> ClusterAccess:
+        if self.access is None:
+            raise AgError("Broker Secret has no hub cluster access.")
+        return self.access
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -78,8 +84,7 @@ class BrokerSecret:
                 "--ignore-not-found",
                 "--request-timeout=30s",
             ],
-            self.context,
-            self.kubeconfig,
+            self.hub(),
         )
         if not raw:
             return None
@@ -106,8 +111,7 @@ class BrokerSecret:
         }
         oc(
             ["create", "-f", "-", "--request-timeout=30s"],
-            self.context,
-            self.kubeconfig,
+            self.hub(),
             stdin=json.dumps(document),
         )
         event(
@@ -129,8 +133,7 @@ class BrokerSecret:
                 "--wait=true",
                 "--request-timeout=30s",
             ],
-            self.context,
-            self.kubeconfig,
+            self.hub(),
         )
         event(
             "broker_secret_deleted",
@@ -286,17 +289,4 @@ def open_broker_secret(
         raise missing
     configured = environment.provider if environment else {}
     namespace = configured.get("idp_secret_namespace", DEFAULT_NAMESPACE)
-    with ExitStack() as stack:
-        cluster = cluster_for_context(environment, target.context) or Cluster(
-            target.context, None, target.context
-        )
-        if target.kubeconfig:
-            cluster = replace(
-                cluster, kubeconfig=str(Path(target.kubeconfig).expanduser().resolve())
-            )
-        connection = stack.enter_context(
-            connect_cluster(cluster, environment.network)
-            if environment and environment.network
-            else connect_cluster(cluster)
-        )
-        yield BrokerSecret(name, namespace, connection.context, connection.kubeconfig)
+    yield BrokerSecret(name, namespace, cluster_access(environment, target.context))

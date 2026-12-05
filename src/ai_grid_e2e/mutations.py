@@ -122,7 +122,7 @@ def details(summary: Summary) -> list[str]:
     return lines
 
 
-def emit(value: Summary, output: str, render: Renderer) -> None:
+def emit(value: Summary, output: str, render: Renderer | None = None) -> None:
     """One result on stdout: a document, a KIND/NAME line, or a short text result."""
     from ai_grid_e2e.rendering import DOCUMENT_FORMATS, dump
 
@@ -132,11 +132,41 @@ def emit(value: Summary, output: str, render: Renderer) -> None:
         print(f"{value['kind']}/{value['name']}")
     elif value["result"] == "preview":
         print(f"{value['kind']}/{value['name']} (preview)")
-        render(value, "text")
+        if render is not None:
+            render(value, "text")
     else:
         print(f"{value['kind']}/{value['name']} {value['result']}")
         for line in details(value):
             print(line)
+
+
+def missing_target(
+    args: argparse.Namespace,
+    summary: Summary,
+    *,
+    resource: str,
+    name: str,
+    render: Renderer | None = None,
+) -> None:
+    """A removal whose target is absent: NotFound (exit 1) unless ``--ignore-not-found``."""
+    from ai_grid_e2e.errors import NotFoundError
+
+    if not getattr(args, "ignore_not_found", False):
+        raise NotFoundError(f'{resource} "{name}" not found.')
+    event("not_found_ignored", resource=resource, target=name)
+    if args.output not in ("text", "name"):
+        emit(
+            document(
+                summary,
+                resource=resource,
+                name=name,
+                result="not-found",
+                changed=False,
+                dry_run=bool(getattr(args, "dry_run", False)),
+            ),
+            args.output,
+            render,
+        )
 
 
 def run_mutation(
@@ -165,29 +195,13 @@ def run_mutation(
     ``--ignore-not-found``. Destructive interactive consent is the exact-target
     prompt; ordinary changes use yes/no. A replay always omits consent.
     """
-    from ai_grid_e2e.errors import NotFoundError
     from ai_grid_e2e.rendering import warn
 
     args = invocation(args)
     verbose = bool(getattr(args, "verbose", 0))
     event("mutation_plan", summary=summary)
     if args.verb in REMOVAL_VERBS and not changed:
-        if not getattr(args, "ignore_not_found", False):
-            raise NotFoundError(f'{resource} "{name}" not found.')
-        event("not_found_ignored", resource=resource, target=name)
-        if args.output not in ("text", "name"):
-            emit(
-                document(
-                    summary,
-                    resource=resource,
-                    name=name,
-                    result="not-found",
-                    changed=False,
-                    dry_run=bool(args.dry_run),
-                ),
-                args.output,
-                render,
-            )
+        missing_target(args, summary, resource=resource, name=name, render=render)
         return
     requested = not args.dry_run and (args.apply or args.interactive and changed)
     preview = document(
@@ -231,7 +245,7 @@ def run_mutation(
         warn(w for w in result.get("warnings", []) if w not in summary.get("warnings", []))
         if verbose:
             with redirect_stdout(sys.stderr):
-                render(result, "text")
+                render({**result, "kind": resource}, "text")
         emit(
             document(
                 result,

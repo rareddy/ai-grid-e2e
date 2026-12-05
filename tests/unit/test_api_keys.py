@@ -17,6 +17,7 @@ from ai_grid_e2e import api_key_cli, connections, tenant_auth
 from ai_grid_e2e.api_keys import TenantAPI, key_receipts, mint
 from ai_grid_e2e.audit import Audit, active, safe_argv
 from ai_grid_e2e.cli import parser, run
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.environment import Environment
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.tenant_auth import settings, user_connection
@@ -549,12 +550,12 @@ def test_audit_contains_no_key_secret(monkeypatch, tmp_path, tenant):
     assert "--subscription" in logs
 
 
-def test_config_and_discovery_use_public_routes_only(monkeypatch, tmp_path):
+def test_config_and_discovery_use_public_routes_only(monkeypatch, tmp_path, listed_contexts):
     args = parser().parse_args(["create", "api-key", "qe-key", "--discovery-context", "ingress"])
     args.environment = tmp_path / "missing"
     args.environment.write_text(
         "apiVersion: ai-grid.io/v1alpha1\nkind: Config\ncurrent-context: test\n"
-        "contexts: [{name: test, context: {clusters: [hub]}}]\n"
+        "contexts: [{name: test, context: {clusters: [hub, ingress]}}]\n"
     )
     oc = Mock(
         return_value=json.dumps(
@@ -572,7 +573,10 @@ def test_config_and_discovery_use_public_routes_only(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(tenant_auth, "oc", oc)
     assert settings(args)["url"] == ORIGIN
-    assert oc.call_args.args == (["get", "httproutes", "-A", "-o", "json"], "ingress")
+    assert oc.call_args.args == (
+        ["get", "httproutes", "-A", "-o", "json"],
+        ClusterAccess("ingress", "ingress"),
+    )
 
 
 def test_tenant_config_reads_env_references_only(tmp_path):

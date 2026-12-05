@@ -30,9 +30,7 @@ Uses Keycloak administration credentials. Keycloak is the maintained reference c
 Native group/client-role provisioning uses only the company realm and can run
 before Grid organization onboarding. It validates local broker mappers and role
 scope without reading or changing shared saas settings. The result does not prove
-Grid login or entitlement. --organization-alias is a legacy selector; native
-provisioning ignores it with a warning. Historical organization-JSON transport
-retains its linked-organization checks. See the
+Grid login or entitlement. Selected groups must already exist in the realm. See the
 [provisioning boundary](../users.md#shared-realm-prerequisite).
 
 New user passwords are always permanent (`temporary: false`); no first-login

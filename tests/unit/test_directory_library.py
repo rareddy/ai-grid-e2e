@@ -21,7 +21,6 @@ from ai_grid_e2e.keycloak.inventory import (
     list_users,
     require_realm,
 )
-from ai_grid_e2e.keycloak.realm import RealmOptions
 from ai_grid_e2e.keycloak.transport import Keycloak
 from ai_grid_e2e.keycloak.users import (
     UserOptions,
@@ -31,13 +30,11 @@ from ai_grid_e2e.keycloak.users import (
 )
 from ai_grid_e2e.policy import protection_scope
 from tests.support.fakes import BASE, COMPANY
-from tests.support.legacy_realm import apply_legacy_realm
 
 
 @pytest.fixture
-def directory(flat):
-    server, kc = flat
-    apply_legacy_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
+def directory(users):
+    server, kc = users
     for name in ("research", "engineering"):
         apply_group(kc, GroupOptions("qe-example", name))
     result = apply_user(

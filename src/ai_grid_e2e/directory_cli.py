@@ -5,7 +5,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
 
@@ -50,80 +50,75 @@ DIRECTORY_ERROR_FLAGS = {
 def directory_command(args: argparse.Namespace) -> None:
 
     args = invocation(args)
-    with ExitStack() as stack:
-        resolve_target(args, stack)
-        with keycloak_connection(args) as (kc, _warnings):
-            target = args.state.directory_target
-            if target is None:
-                raise AgError("Directory target was not resolved.")
-            if args.resource != "realm" and not args.realm:
-                if args.interactive:
-                    args = args.with_options(realm=input("Company realm: ").strip())
-                if not args.realm:
-                    raise AgError("Provide --realm.")
-            if args.resource != "realm":
-                require_realm(kc, args.realm)
-            if args.kind == "directory-patch":
-                if not args.name:
-                    raise AgError("Provide the username.")
-                try:
-                    raw = args.patch_file.read_text() if args.patch_file else args.patch
-                    patch = json.loads(raw)
-                except (OSError, ValueError):
-                    raise AgError("Cannot read valid JSON patch.") from None
-                plan = plan_user_patch(
-                    kc, UserOptions(args.realm, args.name, shared_realm=target.shared_realm), patch
-                )
-                run_mutation(
-                    args,
-                    plan.summary(),
-                    apply=lambda: apply_user_patch(kc, plan),
-                    replay_arguments=lambda execute: [
-                        "patch",
-                        "user",
-                        args.name,
-                        "--realm",
-                        args.realm,
-                        *args.replay_flags("directory"),
-                        "--shared-realm",
-                        target.shared_realm,
-                        *(
-                            ["--patch-file", str(args.patch_file)]
-                            if args.patch_file
-                            else ["--patch", args.patch]
-                        ),
-                        "--apply" if execute else "--dry-run",
-                    ],
-                    render=show_fields,
-                    resource="user",
-                    name=args.name,
-                    question="Apply user grants/state?",
-                    before_apply=lambda: event(
-                        "directory_patch",
-                        realm=args.realm,
-                        user=args.name,
-                        fields=sorted(patch),
-                        patch_sha256=hashlib.sha256(raw.encode()).hexdigest(),
+    resolve_target(args)
+    with keycloak_connection(args) as (kc, _warnings):
+        target = args.state.directory_target
+        if target is None:
+            raise AgError("Directory target was not resolved.")
+        if args.resource != "realm" and not args.realm:
+            if args.interactive:
+                args = args.with_options(realm=input("Company realm: ").strip())
+            if not args.realm:
+                raise AgError("Provide --realm.")
+        if args.resource != "realm":
+            require_realm(kc, args.realm)
+        if args.kind == "directory-patch":
+            if not args.name:
+                raise AgError("Provide the username.")
+            try:
+                raw = args.patch_file.read_text() if args.patch_file else args.patch
+                patch = json.loads(raw)
+            except (OSError, ValueError):
+                raise AgError("Cannot read valid JSON patch.") from None
+            plan = plan_user_patch(
+                kc, UserOptions(args.realm, args.name, shared_realm=target.shared_realm), patch
+            )
+            run_mutation(
+                args,
+                plan.summary(),
+                apply=lambda: apply_user_patch(kc, plan),
+                replay_arguments=lambda execute: [
+                    "patch",
+                    "user",
+                    args.name,
+                    "--realm",
+                    args.realm,
+                    *args.replay_flags("directory"),
+                    "--shared-realm",
+                    target.shared_realm,
+                    *(
+                        ["--patch-file", str(args.patch_file)]
+                        if args.patch_file
+                        else ["--patch", args.patch]
                     ),
-                )
-                return
-            items: list[dict[str, Any]]
-            if args.resource == "realm":
-                items = [get_realm(kc, args.name)] if args.name else list_realms(kc)
-            elif args.resource == "user":
-                items = (
-                    [get_user(kc, args.realm, args.name)]
-                    if args.name
-                    else list_users(kc, args.realm)
-                )
-            else:
-                items = (
-                    [get_group(kc, args.realm, args.name)]
-                    if args.name
-                    else list_groups(kc, args.realm)
-                )
-            kind, columns, name = DIRECTORY_VIEWS[args.resource]
-            print_items(items, args.output, kind=kind, columns=columns, name=name, exact=args.name)
+                    "--apply" if execute else "--dry-run",
+                ],
+                render=show_fields,
+                resource="user",
+                name=args.name,
+                question="Apply user grants/state?",
+                before_apply=lambda: event(
+                    "directory_patch",
+                    realm=args.realm,
+                    user=args.name,
+                    fields=sorted(patch),
+                    patch_sha256=hashlib.sha256(raw.encode()).hexdigest(),
+                ),
+            )
+            return
+        items: list[dict[str, Any]]
+        if args.resource == "realm":
+            items = [get_realm(kc, args.name)] if args.name else list_realms(kc)
+        elif args.resource == "user":
+            items = (
+                [get_user(kc, args.realm, args.name)] if args.name else list_users(kc, args.realm)
+            )
+        else:
+            items = (
+                [get_group(kc, args.realm, args.name)] if args.name else list_groups(kc, args.realm)
+            )
+        kind, columns, name = DIRECTORY_VIEWS[args.resource]
+        print_items(items, args.output, kind=kind, columns=columns, name=name, exact=args.name)
 
 
 DIRECTORY_VIEWS: dict[str, tuple[str, tuple[Column, ...], Callable[[dict[str, Any]], object]]] = {
@@ -189,7 +184,7 @@ def credentials(args: argparse.Namespace) -> dict[str, Any]:
     return {"username": username, "password": password}
 
 
-def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
+def resolve_target(args: argparse.Namespace) -> None:
     """CLI prompting adapter around the explicit directory resolver."""
     args = invocation(args)
     if args.state.directory_target is not None:
@@ -198,7 +193,7 @@ def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
 
     def choose(targets: list[Target]) -> Target:
         choices = {
-            target.connection.name + "/" + target.namespace + "/" + target.route: target
+            target.access.name + "/" + target.namespace + "/" + target.route: target
             for target in targets
         }
         print("Keycloak deployments:\n" + "\n".join(choices), file=sys.stderr)
@@ -219,7 +214,7 @@ def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
 
     overrides = directory_overrides(args)
     try:
-        target = resolve_directory(environment, overrides, stack)
+        target = resolve_directory(environment, overrides)
     except DirectorySelectionRequired as error:
         if not args.interactive:
             raise
@@ -228,9 +223,8 @@ def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
             overrides = replace(
                 overrides,
                 cluster=None,
-                context=selected.connection.context,
+                context=selected.access.context,
                 url=selected.url,
-                kubeconfig=selected.connection.kubeconfig,
                 namespace=selected.namespace,
                 route=selected.route,
             )
@@ -244,7 +238,7 @@ def resolve_target(args: argparse.Namespace, stack: ExitStack) -> None:
                 namespace=entered.namespace,
                 route=entered.route,
             )
-        target = resolve_directory(environment, overrides, stack)
+        target = resolve_directory(environment, overrides)
     command_context(args).directory_target = target
     command_context(args).environment = environment
 

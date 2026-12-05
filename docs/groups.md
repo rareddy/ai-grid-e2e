@@ -86,8 +86,7 @@ deletion one atomic operation. A failed creation may leave a group behind; previ
 before retrying. Reused groups are never claimed as utility-owned.
 
 Removing a directory definition does not revoke custom MaaS claims, change subscriptions
-or policies, remove brokered accounts, or revoke issued keys. Legacy claims may exist
-without native membership, so an empty group is not proof that no MaaS resource refers
-to its name. Review those resources separately. See [user access mapping](users.md).
+or policies, remove brokered accounts, or revoke issued keys. An empty group is not
+proof that no MaaS resource refers to its name. Review those resources separately. See [user access mapping](users.md).
 
 Offline tests validate utility contracts, not live portal login or inference acceptance.

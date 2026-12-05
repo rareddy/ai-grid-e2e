@@ -29,7 +29,9 @@ def test_every_command_but_query_offers_all_formats(verb, kind, command):
         return
     assert output is not None and tuple(output.choices) == OUTPUT_FORMATS
     assert output.default == "text"
-    assert (option(command, "--ignore-not-found") is not None) == (verb in ("remove", "undeploy"))
+    assert (option(command, "--ignore-not-found") is not None) == (
+        verb in ("remove", "undeploy", "logout")
+    )
 
 
 COLUMNS = (("NAME", lambda item: item["id"]), ("TAGS", lambda item: item.get("tags")))
@@ -62,7 +64,7 @@ def test_empty_list_reports_on_stderr_only(capsys):
     assert captured.out == "" and captured.err == "No resources found.\n"
 
 
-def test_invalid_command_line_exits_two(capsys):
+def test_invalid_command_line_exits_one_like_kubectl(capsys):
     with pytest.raises(SystemExit) as raised:
         main(["get", "bogus"])
-    assert raised.value.code == 2
+    assert raised.value.code == 1

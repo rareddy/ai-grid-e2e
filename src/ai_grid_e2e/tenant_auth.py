@@ -51,7 +51,7 @@ def settings(args: argparse.Namespace) -> TenantTarget:
         return args.state.tenant_target
     environment = load_environment(args)
     config = dict(environment.tenant) if environment else {}
-    management = getattr(args, "kind", None) == "browser-session" and args.verb != "login"
+    management = getattr(args, "kind", None) == "session" and args.verb != "login"
     if args.session and args.user_token_env:
         raise AgError("Select a browser --session or --user-token-env, not both.")
     if args.session and args.ephemeral:

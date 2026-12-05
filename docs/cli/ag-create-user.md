@@ -11,9 +11,7 @@ Uses Keycloak administration credentials. Keycloak is the maintained reference c
 Native group/client-role provisioning uses only the company realm and can run
 before Grid organization onboarding. It validates local broker mappers and role
 scope without reading or changing shared saas settings. The result does not prove
-Grid login or entitlement. --organization-alias is a legacy selector; native
-provisioning ignores it with a warning. Historical organization-JSON transport
-retains its linked-organization checks. See the
+Grid login or entitlement. Selected groups must already exist in the realm. See the
 [provisioning boundary](../users.md#shared-realm-prerequisite).
 
 New user passwords are always permanent (`temporary: false`); no first-login
@@ -25,9 +23,8 @@ actions are preserved.
 ```text
 ag create user [-h] [--apply | --dry-run] [--realm REALM] [--email EMAIL]
                       [--first-name FIRST_NAME] [--last-name LAST_NAME] [--group NAME | --no-groups]
-                      [--role {users,admins}] [--organization-alias ORGANIZATION_ALIAS]
-                      [--password-env PASSWORD_ENV] [--permanent-password] [--verify-test-email]
-                      [-f FILENAME]
+                      [--role {users,admins}] [--password-env PASSWORD_ENV] [--permanent-password]
+                      [--verify-test-email] [-f FILENAME]
                       [name] [shared configuration options]
 ag create -f FILE [operation flags] [shared configuration options]
 ```
@@ -82,7 +79,6 @@ The file example previews the operation. Replace `--dry-run` with `--apply` to e
 | `--group` | NAME | `—` | AI Grid Tenant User group name/path; repeat for each group Repeatable. |
 | `--no-groups` | flag | `false` | Skip AI Grid Tenant User group selection |
 | `--role` | string | `—` | Organization role, separate from groups; defaults to users Repeatable. Choices: `users`, `admins`. |
-| `--organization-alias` | string | `—` | Legacy organization/IdP selector; ignored for native realm-local grants |
 | `--password-env` | string | `AI_GRID_USER_PASSWORD` | Environment variable holding a new user's initial password |
 | `--permanent-password` | flag | `true` | Compatibility flag; new user passwords are always permanent |
 | `--verify-test-email` | flag | `false` | Compatibility flag; supplied user emails are verified by default |

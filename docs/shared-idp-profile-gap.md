@@ -72,8 +72,7 @@ The native company provisioning utility now avoids shared-profile and linked-IdP
 checks entirely. User creation, membership/role assignment and group selection
 operate on the external company realm, including before Grid onboarding. This
 resolves the reported local provisioning blocker without changing `saas`. The
-platform contract investigation below remains separate from that fix; historical
-organization-JSON provisioning still performs legacy connection checks.
+platform contract investigation below remains separate from that fix.
 
 1. Confirm and document the supported shared-profile contract. Reproduce first
    and repeated broker logins with the observed undeclared-attribute profile;

@@ -9,7 +9,7 @@ from ai_grid_e2e.errors import ConfigError
 from ai_grid_e2e.network import NetworkPolicy
 
 if TYPE_CHECKING:
-    from ai_grid_e2e.environment import Cluster, Environment
+    pass
 
 
 def tls_context(
@@ -43,10 +43,3 @@ def http_client(
         proxy=policy.proxy if "*" not in policy.bypass else None,
         mounts=policy.mounts() if policy.proxy and "*" not in policy.bypass else None,
     )
-
-
-def cluster_for_context(environment: "Environment | None", context: str) -> "Cluster | None":
-    matches = [c for c in environment.clusters if c.context == context] if environment else []
-    if len(matches) > 1:
-        raise ConfigError("Context matches multiple environment clusters.", field="clusters")
-    return matches[0] if matches else None

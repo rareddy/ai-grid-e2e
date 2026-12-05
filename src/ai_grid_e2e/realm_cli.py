@@ -79,7 +79,7 @@ def replay_arguments(
     if isinstance(options, UserOptions):
         result += ["--realm", options.realm]
         if args.verb == "create":
-            for flag in ("email", "first_name", "last_name", "organization_alias"):
+            for flag in ("email", "first_name", "last_name"):
                 value = getattr(options, flag)
                 if value is not None:
                     result += ["--" + flag.replace("_", "-"), value]
@@ -153,7 +153,6 @@ def realm_arguments(
     elif kind == "organization":
         organization_arguments(realm, creating=creating)
     elif kind == "group":
-        realm.set_defaults(app_client=None)
         realm.add_argument("--realm", help="Company realm containing the group")
         if not creating and not reading and not patching:
             realm.add_argument(
@@ -165,7 +164,6 @@ def realm_arguments(
                 help="Allow deletion of an empty group without a utility ownership marker",
             )
     elif kind == "user":
-        realm.set_defaults(app_client=None)
         realm.add_argument("--realm", help="Realm containing the user")
         if creating:
             for flag in ("email", "first-name", "last-name"):
@@ -185,10 +183,6 @@ def realm_arguments(
                 action="append",
                 choices=("users", "admins"),
                 help="Organization role, separate from groups; defaults to users",
-            )
-            realm.add_argument(
-                "--organization-alias",
-                help="Legacy organization/IdP selector; ignored for native realm-local grants",
             )
             realm.add_argument(
                 "--password-env",
@@ -254,14 +248,6 @@ def realm_arguments(
                 action="store_true",
                 help="Delete a reviewed untracked realm; preserves organizations/IdPs",
             )
-        realm.set_defaults(
-            organization_alias=None,
-            app_client=None,
-            display_name=None,
-            idp_alias=None,
-            domain=None,
-            trust_email=None,
-        )
     add_common_arguments(
         realm,
         "admin_secret",
@@ -276,7 +262,6 @@ def realm_arguments(
 
 
 def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) -> None:
-    command.set_defaults(app_client=None)
     command.add_argument(
         "--organization",
         help="Exact organization name, alias, or ID; collected first interactively",
@@ -340,98 +325,78 @@ def collect(args: argparse.Namespace) -> RealmOptions:
         if not args.interactive:
             raise AgError("Provide a realm NAME or use --interactive.")
         args = args.with_options(name=prompt("Company realm name"))
-    options = RealmOptions(
-        args.name,
-        shared_realm=args.shared_realm or "saas",
-        app_client=args.app_client or "tenant-demo",
-        organization_alias=args.organization_alias if args.verb == "create" else None,
-        display_name=args.display_name,
-        idp_alias=args.idp_alias,
-        domain=args.domain,
-        trust_email=args.trust_email,
-    )
+    options = RealmOptions(args.name, shared_realm=args.shared_realm or "saas")
     options.validate()
     return options
 
 
 def realm_command(args: argparse.Namespace) -> None:
     args = invocation(args)
-    with ExitStack() as stack:
-        resolve_target(args, stack)
-        options = collect(args)
-        execute_realm(args, options)
+    resolve_target(args)
+    options = collect(args)
+    execute_realm(args, options)
 
 
 def user_command(args: argparse.Namespace) -> None:
     args = invocation(args)
-    with ExitStack() as stack:
-        resolve_target(args, stack)
-        if not args.name:
-            if not args.interactive:
-                raise AgError("Provide a username or use --interactive.")
-            args = args.with_options(name=prompt("Username"))
-        if not args.realm:
-            if not args.interactive:
-                raise AgError("Provide --realm or use --interactive.")
-            args = args.with_options(realm=prompt("Company realm"))
-        options = UserOptions(args.realm, args.name, shared_realm=args.shared_realm)
-        options.validate()
-        with keycloak_connection(args) as (kc, warnings):
-            require_realm(kc, args.realm)
-            if args.verb == "create":
-                if args.interactive:
-                    if not find_user(kc, args.realm, args.name):
-                        for flag, label in (
-                            ("email", "Email"),
-                            ("first_name", "First name"),
-                            ("last_name", "Last name"),
-                        ):
-                            if getattr(args, flag) is None:
-                                args = args.with_options(
-                                    **{flag: ask(label + " (optional): ").strip() or None}
-                                )
-                    if args.group is None and not args.no_groups:
-                        discovery_options = replace(
-                            options, organization_alias=args.organization_alias
-                        )
-                        args = args.with_options(
-                            group=list(
-                                select_groups(
-                                    list(discover_user_groups(kc, discovery_options)), ask
-                                )
+    resolve_target(args)
+    if not args.name:
+        if not args.interactive:
+            raise AgError("Provide a username or use --interactive.")
+        args = args.with_options(name=prompt("Username"))
+    if not args.realm:
+        if not args.interactive:
+            raise AgError("Provide --realm or use --interactive.")
+        args = args.with_options(realm=prompt("Company realm"))
+    options = UserOptions(args.realm, args.name, shared_realm=args.shared_realm)
+    options.validate()
+    with keycloak_connection(args) as (kc, warnings):
+        require_realm(kc, args.realm)
+        if args.verb == "create":
+            if args.interactive:
+                if not find_user(kc, args.realm, args.name):
+                    for flag, label in (
+                        ("email", "Email"),
+                        ("first_name", "First name"),
+                        ("last_name", "Last name"),
+                    ):
+                        if getattr(args, flag) is None:
+                            args = args.with_options(
+                                **{flag: ask(label + " (optional): ").strip() or None}
                             )
-                        )
-                options = replace(
-                    options,
-                    email=args.email,
-                    first_name=args.first_name,
-                    last_name=args.last_name,
-                    groups=tuple(args.group or []),
-                    verify_test_email=args.verify_test_email,
-                    permanent_password=args.permanent_password,
-                    organization_alias=args.organization_alias,
-                    roles=tuple(args.role or []),
-                )
-            execute_options(kc, args, options, warnings)
+                if args.group is None and not args.no_groups:
+                    args = args.with_options(
+                        group=list(select_groups(list(discover_user_groups(kc, options)), ask))
+                    )
+            options = replace(
+                options,
+                email=args.email,
+                first_name=args.first_name,
+                last_name=args.last_name,
+                groups=tuple(args.group or []),
+                verify_test_email=args.verify_test_email,
+                permanent_password=args.permanent_password,
+                roles=tuple(args.role or []),
+            )
+        execute_options(kc, args, options, warnings)
 
 
 def group_command(args: argparse.Namespace) -> None:
     args = invocation(args)
-    with ExitStack() as stack:
-        resolve_target(args, stack)
-        if not args.name:
-            if not args.interactive:
-                raise AgError("Provide a group NAME or use --interactive.")
-            args = args.with_options(name=prompt("Group name/path"))
-        if not args.realm:
-            if not args.interactive:
-                raise AgError("Provide --realm or use --interactive.")
-            args = args.with_options(realm=prompt("Company realm"))
-        options = GroupOptions(args.realm, args.name, args.shared_realm)
-        options.validate()
-        with keycloak_connection(args) as (kc, warnings):
-            require_realm(kc, args.realm)
-            execute_options(kc, args, options, warnings)
+    resolve_target(args)
+    if not args.name:
+        if not args.interactive:
+            raise AgError("Provide a group NAME or use --interactive.")
+        args = args.with_options(name=prompt("Group name/path"))
+    if not args.realm:
+        if not args.interactive:
+            raise AgError("Provide --realm or use --interactive.")
+        args = args.with_options(realm=prompt("Company realm"))
+    options = GroupOptions(args.realm, args.name, args.shared_realm)
+    options.validate()
+    with keycloak_connection(args) as (kc, warnings):
+        require_realm(kc, args.realm)
+        execute_options(kc, args, options, warnings)
 
 
 def user_password(args: argparse.Namespace) -> str:

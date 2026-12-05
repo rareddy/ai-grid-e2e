@@ -122,7 +122,7 @@ ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}' --dry-run
 
 Every command except `ag query` prints human-readable tables or `KIND/NAME RESULT`
 lines by default and accepts `-o json|yaml|name`; exit codes follow kubectl (0
-success, 1 error including not found, 2 invalid command line). See
+success, 1 any error including not found and an invalid command line). See
 [output and exit codes](docs/automation.md#output-and-exit-codes).
 
 See [resource files](docs/resource-files.md) for kinds, fields, stdin examples and
@@ -165,7 +165,8 @@ Install browser support for tenant login:
 uv sync --frozen --extra dev --extra ui
 ```
 
-Use an existing authenticated cluster-admin kubeconfig for provisioning. The
+Log in to the cluster contexts named in `.config/ai-grid.yaml` beforehand (for
+example `oc login`); `ag` uses only those contexts and never logs in itself. The
 provider context must identify the CPA host; Keycloak discovery searches the
 clusters in the selected Grid context. If several Keycloak deployments are found,
 use its shared placement options to select the intended one.

@@ -109,26 +109,21 @@ role scope mappings when **Full Scope Allowed** is disabled.
 These client roles do not grant Keycloak directory administration. The optional
 `realm-management` delegation in the guide must be assigned separately by an administrator.
 
-For native grants, the tool validates only the company broker's outgoing group/role
-mappers, role definitions and scope. It does not look up an organization or assert
-Grid access. Results include the expected groups/roles, without an inferred
-organization UUID or shared IdP alias. This does not require a portal client named
-`tenant-demo`.
+The tool validates only the company broker's outgoing group/role mappers, role
+definitions and scope. It does not look up an organization or assert Grid access.
+Results include the expected groups/roles, without an organization UUID or shared IdP
+alias. Selected groups must already exist in the realm.
 
 The shared account receives `maas_groups`, `maas_roles`, `maas_org_id` and `maas_org_name`
 at the next broker login. On the updated contract, subscriptions/policies use the exact
 plain group names plus a separate organization ID. No subscription, API key, brokered
 account or live login is created by user provisioning.
 
-Complete legacy organization-JSON connections retain their previous attribute transport
-and shared connection checks. Only that historical path uses `--organization-alias`
-to select the organization and `--shared-realm` to select the broker realm. Native
-provisioning accepts `--organization-alias` for compatibility, warns and ignores it;
-omit it in new commands. `--shared-realm` still protects that realm from mutations.
-Existing flat company attribute mappers or stale company authorization attributes require
-explicit migration; the utility does not silently convert them or recreate accounts.
-Preview/results report the detected `identity_contract` and expected groups/roles;
-they do not prove a token or browser login succeeded.
+Only realms prepared by `ag create realm` (native group/role claims on `saas-broker`)
+are supported. A broker that sends organization identity upstream or uses attribute
+mappers is refused before any write. `--shared-realm` only protects that realm from
+mutations. Preview/results report the expected groups/roles; they do not prove a
+token or browser login succeeded.
 
 ## Existing users and ownership
 

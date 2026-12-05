@@ -10,6 +10,7 @@ import pytest
 
 from ai_grid_e2e.broker_secrets import SecretOwner, secret_name
 from ai_grid_e2e.cli import main
+from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.company import (
     apply_company_realm,
@@ -19,11 +20,19 @@ from ai_grid_e2e.keycloak.company import (
 )
 from ai_grid_e2e.keycloak.realm import RealmOptions, apply_realm
 from ai_grid_e2e.keycloak.transport import Keycloak
-from tests.support.fakes import BASE, COMPANY, SHARED, FakeBrokerSecret, UserServer
+from tests.support.fakes import (
+    BASE,
+    CLIENT,
+    COMPANY,
+    SHARED,
+    CompanyServer,
+    FakeBrokerSecret,
+)
+from tests.support.fakes import (
+    BROKER_SECRET as SECRET,
+)
 
-SECRET = "private-broker-credential-123"
 OPTIONS = RealmOptions("qe-example")
-CLIENT = COMPANY + "/clients/broker-id"
 ISSUER = BASE + "/realms/qe-example"
 OIDC = ISSUER + "/protocol/openid-connect"
 IDP = {
@@ -42,25 +51,6 @@ IDP = {
 SECRET_KEY = ("ai-grid-idp-secrets", "qe-example-broker")
 
 
-class CompanyServer(UserServer):
-    def handle(self, request):
-        response = super().handle(request)
-        path = request.url.path.removeprefix("/auth")
-        if request.method == "GET" and path == COMPANY and response.is_success:
-            return httpx.Response(200, json={**response.json(), "id": "realm-id"})
-        if request.method == "POST" and path == COMPANY + "/clients" and response.is_success:
-            self.data[CLIENT + "/client-secret"] = {"value": SECRET}
-        if (
-            request.method == "POST"
-            and path == CLIENT + "/protocol-mappers/models"
-            and response.is_success
-        ):
-            for mapper in self.data[path]:
-                if mapper["config"].get("usermodel.clientRoleMapping.rolePrefix") == "":
-                    mapper["config"].pop("usermodel.clientRoleMapping.rolePrefix")
-        return response
-
-
 @pytest.fixture
 def company(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -70,7 +60,7 @@ def company(tmp_path, monkeypatch):
 
 
 def hub(store, name="qe-example-broker"):
-    return FakeBrokerSecret(name, store, context="hub")
+    return FakeBrokerSecret(name, store, access=ClusterAccess("hub", "hub"))
 
 
 def targets(store):
@@ -372,7 +362,7 @@ def test_realm_creation_adds_owned_default_groups_for_the_pickers(company):
     assert set(groups) == {"admins", "users"}
     assert all(GROUP_MARKER.owns(group) for group in groups.values())
     # The user and subscription pickers both list the realm's groups from this source.
-    assert set(company_directory_groups(kc, "qe-example", native=True)) == {"admins", "users"}
+    assert set(company_directory_groups(kc, "qe-example")) == {"admins", "users"}
     assert plan_company_realm(kc, OPTIONS).actions == []
 
 
@@ -429,3 +419,35 @@ def test_cli_refuses_group_and_no_groups_together(company, monkeypatch, capsys):
     assert main(args) == 1
     assert "--group or --no-groups" in capsys.readouterr().err
     assert not server.writes
+
+
+LOGOUT = BASE + "/realms/saas/broker/qe-example/endpoint/logout_response"
+
+
+def test_broker_allows_post_logout_return_to_shared_broker(company):
+    server, kc = company
+    plan = plan_company_realm(kc, OPTIONS)
+    assert plan.summary()["broker_post_logout_redirect_uri"] == LOGOUT
+    assert "Allow saas-broker post-logout redirect " + LOGOUT in plan.actions
+    apply_company_realm(kc, OPTIONS)
+    attributes = server.data[CLIENT]["attributes"]
+    assert attributes["post.logout.redirect.uris"] == LOGOUT
+
+
+def test_existing_broker_without_post_logout_uri_is_repaired(company):
+    server, kc = company
+    apply_company_realm(kc, OPTIONS)
+    server.data[CLIENT]["attributes"] = {
+        "post.logout.redirect.uris": "https://other.test/done",
+        "unrelated": "kept",
+    }
+    plan = plan_company_realm(kc, OPTIONS)
+    assert plan.actions == ["Allow saas-broker post-logout redirect " + LOGOUT]
+    server.writes.clear()
+    apply_company_realm(kc, OPTIONS)
+    assert [(method, path) for method, path, _ in server.writes] == [("PUT", CLIENT)]
+    assert server.data[CLIENT]["attributes"] == {
+        "post.logout.redirect.uris": "https://other.test/done##" + LOGOUT,
+        "unrelated": "kept",
+    }
+    assert plan_company_realm(kc, OPTIONS).actions == []

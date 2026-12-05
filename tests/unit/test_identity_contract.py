@@ -11,14 +11,22 @@ from pathlib import Path
 import httpx
 import pytest
 
+from ai_grid_e2e.keycloak.company import apply_company_realm
 from ai_grid_e2e.keycloak.groups import GroupOptions, apply_group
 from ai_grid_e2e.keycloak.realm import RealmOptions
+from ai_grid_e2e.keycloak.subscription_groups import discover_subscription_groups
 from ai_grid_e2e.keycloak.transport import KeycloakError
 from ai_grid_e2e.keycloak.users import UserOptions, apply_user, plan_user
-from tests.support.fakes import COMPANY, SHARED
-from tests.support.legacy_realm import apply_legacy_realm as apply_realm
-from tests.support.legacy_realm import plan_connection as plan_realm
-from tests.support.legacy_removal import remove_realm
+from tests.support.fakes import (
+    BASE,
+    COMPANY,
+    IMPORTERS,
+    SHARED,
+    onboard_organization,
+)
+from tests.support.fakes import (
+    ORGANIZATION as ORG,
+)
 
 # The provider appends a generated suffix; the fake numbers its creates.
 FINAL = "qe-standard-000001"
@@ -26,27 +34,23 @@ FINAL = "qe-standard-000001"
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/security-contract.json").read_text())
 
 
-def connected(kc):
-    apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
-    apply_group(kc, GroupOptions("qe-example", "research"))
+@pytest.fixture
+def native(users):
+    """The native company realm with a ``research`` directory group."""
+    apply_group(users[1], GroupOptions("qe-example", "research"))
+    users[0].writes.clear()
+    return users
 
 
-def test_native_user_and_group_picker_work_without_shared_realm(flat):
+def test_native_user_and_group_picker_work_without_shared_realm(native):
     from ai_grid_e2e.keycloak.users import discover_user_groups, remove_user
 
-    server, kc = flat
-    connected(kc)
+    server, kc = native
     for path in list(server.data):
         if path.startswith(SHARED):
             del server.data[path]
     server.requests.clear()
-    options = UserOptions(
-        "qe-example",
-        "qe-bob",
-        groups=("research",),
-        roles=("admins",),
-        organization_alias="acme-corp",
-    )
+    options = UserOptions("qe-example", "qe-bob", groups=("research",), roles=("admins",))
     assert discover_user_groups(kc, options) == ("research",)
     preview = plan_user(kc, options).summary()
     assert "organization_id" not in preview
@@ -59,12 +63,12 @@ def test_native_user_and_group_picker_work_without_shared_realm(flat):
 
 
 @pytest.mark.parametrize("groups", [[], ["--group", "research"]])
-def test_native_user_text_preview_without_organization(flat, monkeypatch, tmp_path, capsys, groups):
+def test_native_user_text_preview_without_organization(
+    native, monkeypatch, tmp_path, capsys, groups
+):
     from ai_grid_e2e.cli import main
-    from tests.support.fakes import BASE
 
-    server, _ = flat
-    connected(flat[1])
+    server, _ = native
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
     client_class = httpx.Client
@@ -73,102 +77,49 @@ def test_native_user_text_preview_without_organization(flat, monkeypatch, tmp_pa
         lambda **kwargs: client_class(**kwargs, transport=httpx.MockTransport(server.handle)),
     )
     server.requests.clear()
-    server.writes.clear()
-    assert (
-        main(
-            [
-                "create",
-                "user",
-                "qe-bob",
-                "--realm",
-                "qe-example",
-                "--url",
-                BASE,
-                "--role",
-                "admins",
-                *groups,
-                "--dry-run",
-            ]
-        )
-        == 0
-    )
-    output = capsys.readouterr().out
-    assert "MaaS roles: admins" in output
-    assert "MaaS organization:" not in output
+    args = ["create", "user", "qe-bob", "--realm", "qe-example", "--url", BASE]
+    assert main([*args, "--role", "admins", *groups, "--dry-run"]) == 0
+    assert "MaaS roles: admins" in capsys.readouterr().out
     assert not server.writes
     assert not any(path.startswith(SHARED) for _, path in server.requests)
 
 
-def test_empty_core_onboarding_creates_broker_owned_org_binding(flat):
-    server, kc = flat
-    options = RealmOptions("qe-example", connect_to_grid=True)
-    preview = plan_realm(kc, options).summary()
-    assert preview["identity_contract"] == "flat"
-    assert not server.writes
-    result = apply_realm(kc, options)
-    assert result["identity_contract"] == "flat" and not result["actions"]
+def test_native_broker_mappers_match_gitops(native):
+    server, _ = native
     upstream = server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"]
-    assert {m["config"]["claim.name"] for m in upstream} == {"groups", "roles"}
-    importers = server.data[SHARED + "/identity-provider/instances/qe-example/mappers"]
-    binding = {
-        m["config"]["attribute"]: m["config"]["attribute.value"]
-        for m in importers
-        if m["identityProviderMapper"] == "hardcoded-attribute-idp-mapper"
-    }
-    assert binding == {"maas_org_id": "actual-generated-org-id", "maas_org_name": "qe-example"}
-    assert all(m["config"]["syncMode"] == "FORCE" for m in importers)
     for actual, expected in zip(upstream, FIXTURE["company_native_mappers"], strict=True):
         assert actual["protocolMapper"] == expected["protocolMapper"]
-        assert {
-            k: v for k, v in actual["config"].items() if not k.startswith("ai-grid-e2e.")
-        } == expected["config"]
-    assert [m["protocolMapper"] for m in upstream] == [
-        "oidc-group-membership-mapper",
-        "oidc-usermodel-client-role-mapper",
-    ]
-    assert server.data[SHARED + "/identity-provider/instances/qe-example"]["trustEmail"] is False
+        # Keycloak drops an empty role prefix when it stores the mapper.
+        config = {"usermodel.clientRoleMapping.rolePrefix": "", **actual["config"]}
+        if "usermodel.clientRoleMapping.rolePrefix" not in expected["config"]:
+            del config["usermodel.clientRoleMapping.rolePrefix"]
+        assert {k: v for k, v in config.items() if not k.startswith("ai-grid-e2e.")} == expected[
+            "config"
+        ]
     assert {r["name"] for r in server.data[COMPANY + "/clients/broker-id/roles"]} == {
         "users",
         "admins",
     }
-    assert server.data[COMPANY + "/users/profile"] == {"attributes": [{"name": "email"}]}
-    count = len(server.writes)
-    apply_realm(kc, options)
-    assert len(server.writes) == count
-    remove_realm(kc, options.name, realm_only=False)
-    assert COMPANY not in server.data
-    assert SHARED in server.data
 
 
-def test_flat_user_plain_groups_and_roles_never_sends_org_identity(flat):
-    server, kc = flat
-    connected(kc)
-    result = apply_user(
-        kc,
-        UserOptions("qe-example", "qe-bob", groups=("research",), roles=("admins",)),
-        password="private-pass",
-    )
+def test_user_gets_plain_groups_and_roles_without_attributes(native):
+    server, kc = native
+    options = UserOptions("qe-example", "qe-bob", groups=("research",), roles=("admins",))
+    result = apply_user(kc, options, password="private-pass")
     assert result["maas_groups"] == ["research"]
     assert result["maas_roles"] == ["admins"]
-    assert result["identity_contract"] == "flat"
     user = server.data[COMPANY + "/users"][0]
-    assert not any(
-        k in user["attributes"]
-        for k in ("maas_orgs_json", "maas_org_id", "maas_org_name", "maas_groups", "maas_roles")
-    )
-    assert [
-        r["name"]
-        for r in server.data[COMPANY + "/users/" + user["id"] + "/role-mappings/clients/broker-id"]
-    ] == ["admins"]
+    assert not user.get("attributes", {}).keys() - {"ag_user_owner"}
+    roles = COMPANY + "/users/" + user["id"] + "/role-mappings/clients/broker-id"
+    assert [r["name"] for r in server.data[roles]] == ["admins"]
     assert server.data[COMPANY + "/users/" + user["id"] + "/groups"][0]["name"] == "research"
     count = len(server.writes)
-    apply_user(kc, UserOptions("qe-example", "qe-bob", groups=("research",), roles=("admins",)))
+    apply_user(kc, options)
     assert len(server.writes) == count
 
 
-def test_main_native_membership_mapper_supported_with_admin_edit_policy(flat):
-    server, kc = flat
-    connected(kc)
+def test_main_native_membership_mapper_supported_with_admin_edit_policy(native):
+    server, kc = native
     server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = copy.deepcopy(
         FIXTURE["company_native_mappers"]
     )
@@ -177,96 +128,37 @@ def test_main_native_membership_mapper_supported_with_admin_edit_policy(flat):
     assert result.summary()["maas_groups"] == ["research"]
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        "org",
-        "name",
-        "foreign-importer",
-        "legacy-upstream",
-        "composite-role",
-        "id-token",
-        "foreign-role-client",
-    ],
-)
-def test_flat_contract_conflicts_stop_before_writes(flat, change):
-    server, kc = flat
-    connected(kc)
-    importers = server.data[SHARED + "/identity-provider/instances/qe-example/mappers"]
-    if change in ("org", "name"):
-        attribute = "maas_org_id" if change == "org" else "maas_org_name"
-        next(m for m in importers if m["config"].get("attribute") == attribute)["config"][
-            "attribute.value"
-        ] = "foreign"
-    elif change == "foreign-importer":
-        importers.append(
-            {
-                "name": "spoof",
-                "identityProviderMapper": "oidc-user-attribute-idp-mapper",
-                "config": {"claim": "org_id", "user.attribute": "maas_org_id", "syncMode": "FORCE"},
-            }
-        )
-    elif change == "legacy-upstream":
-        server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"].append(
-            {"name": "spoof", "config": {"claim.name": "org_id"}}
-        )
+@pytest.mark.parametrize("change", ["org-claim", "composite-role", "foreign-role-client"])
+def test_broker_conflicts_stop_user_writes(native, change):
+    server, kc = native
+    mappers = server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"]
+    if change == "org-claim":
+        mappers.append({"name": "spoof", "config": {"claim.name": "org_id"}})
     elif change == "foreign-role-client":
-        server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"][1]["config"][
-            "usermodel.clientRoleMapping.clientId"
-        ] = "foreign-client"
-    elif change == "composite-role":
+        mappers[1]["config"]["usermodel.clientRoleMapping.clientId"] = "foreign-client"
+    else:
         server.data[COMPANY + "/clients/broker-id/roles"][0]["composite"] = True
-    else:
-        server.data[SHARED + "/clients/portal/protocol-mappers/models"][0]["config"][
-            "id.token.claim"
-        ] = "false"
-    server.writes.clear()
     with pytest.raises(KeycloakError):
-        apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
-    assert not server.writes
-    if change in ("legacy-upstream", "composite-role", "foreign-role-client"):
-        with pytest.raises(KeycloakError):
-            apply_user(
-                kc,
-                UserOptions("qe-example", "qe-bob", groups=("research",)),
-                password="private-pass",
-            )
-        assert not server.writes
-    else:
-        server.requests.clear()
-        result = apply_user(
+        apply_user(
             kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
         )
-        assert result["maas_groups"] == ["research"]
-        assert not any(path.startswith(SHARED) for _, path in server.requests)
+    assert not server.writes
 
 
-def test_flat_rejects_legacy_user_attributes_and_undefined_groups(flat):
-    server, kc = flat
-    connected(kc)
+def test_undefined_groups_are_refused(native):
+    server, kc = native
     with pytest.raises(KeycloakError, match="definitions"):
         apply_user(
             kc, UserOptions("qe-example", "qe-bob", groups=("undefined",)), password="private-pass"
         )
-    apply_user(
-        kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
-    )
-    server.data[COMPANY + "/users"][0]["attributes"]["maas_orgs_json"] = [
-        '[{"organization_id":"old"}]'
-    ]
-    server.writes.clear()
-    with pytest.raises(KeycloakError, match="migration"):
-        apply_user(kc, UserOptions("qe-example", "qe-bob", groups=("research",)))
     assert not server.writes
 
 
-def test_flat_token_groups_keep_organization_qualified_policy_subjects(flat):
+def test_token_groups_keep_organization_qualified_policy_subjects():
     from ai_grid_e2e.provider import Provider
     from ai_grid_e2e.subscriptions import SubscriptionOptions, apply_subscription
     from tests.support.fakes import PROVIDER_URL, ProviderServer
 
-    _, kc = flat
-    connected(kc)
     backend = ProviderServer()
     with httpx.Client(base_url=PROVIDER_URL, transport=httpx.MockTransport(backend.handle)) as http:
         result = apply_subscription(
@@ -280,7 +172,6 @@ def test_flat_token_groups_keep_organization_qualified_policy_subjects(flat):
                 window="1m",
             ),
         )
-    assert result["identity_contract"] == "flat"
     assert result["maas_groups"] == ["research"]
     assert result["policy_groups"] == ["actual-generated-org-id/research"]
     assert backend.policies[FINAL + "-policy"]["subjectGroups"] == [
@@ -288,25 +179,8 @@ def test_flat_token_groups_keep_organization_qualified_policy_subjects(flat):
     ]
 
 
-def test_flat_binding_cannot_be_combined_with_legacy_shared_contract(flat):
-    from tests.support.fakes import Server
-
-    server, kc = flat
-    connected(kc)
-    legacy = Server()
-    server.data[SHARED + "/clients/portal/protocol-mappers/models"] = legacy.data[
-        SHARED + "/clients/portal/protocol-mappers/models"
-    ]
-    server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = []
-    server.writes.clear()
-    with pytest.raises(KeycloakError, match="conflict"):
-        apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
-    assert not server.writes
-
-
-def test_native_group_mapper_with_full_paths_is_rejected(flat):
-    server, kc = flat
-    connected(kc)
+def test_native_group_mapper_with_full_paths_is_rejected(native):
+    server, kc = native
     mappers = copy.deepcopy(FIXTURE["company_native_mappers"])
     mappers[0]["config"]["full.path"] = "true"
     server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = mappers
@@ -319,11 +193,10 @@ def test_native_group_mapper_with_full_paths_is_rejected(flat):
 
 
 @pytest.mark.parametrize("policy", [None, "DISABLED", "ENABLED", "ADMIN_VIEW"])
-def test_native_user_does_not_require_shared_profile_policy(flat, policy):
+def test_native_user_does_not_require_shared_profile_policy(native, policy):
     from ai_grid_e2e.keycloak.realm import verify_shared_profile
 
-    server, kc = flat
-    connected(kc)
+    server, kc = native
     server.data[SHARED + "/users/profile"] = (
         {} if policy is None else {"unmanagedAttributePolicy": policy}
     )
@@ -347,57 +220,8 @@ def test_native_user_does_not_require_shared_profile_policy(flat, policy):
     assert not server.writes
 
 
-def test_native_onboarding_and_cleanup_preserve_reused_company_profile(flat):
-    """CPA-GIT-13/P0/Partial/U-CPA: support checks, not a live onboarding result."""
-    server, kc = flat
-    original = {
-        "unmanagedAttributePolicy": "ADMIN_EDIT",
-        "attributes": [{"name": "email"}],
-    }
-    server.data[COMPANY] = {"realm": "qe-example", "enabled": True}
-    server.data[COMPANY + "/clients"] = []
-    server.data[COMPANY + "/users/profile"] = copy.deepcopy(original)
-    options = RealmOptions("qe-example", connect_to_grid=True)
-    assert plan_realm(kc, options).actions
-    assert not server.writes
-    apply_realm(kc, options)
-    assert server.data[COMPANY + "/users/profile"] == original
-    writes = len(server.writes)
-    apply_realm(kc, options)
-    assert len(server.writes) == writes
-    remove_realm(kc, options.name, realm_only=False)
-    assert server.data[COMPANY + "/users/profile"] == original
-    assert not server.data[SHARED + "/organizations"]
-    assert len(server.data[SHARED + "/identity-provider/instances"]) == 1
-    assert not plan_realm(kc, RealmOptions("qe-example")).actions
-
-
-@pytest.mark.parametrize("setting", ["hidden", "sync", "scopes", "email", "profile", "implicit"])
-def test_realm_rejects_incomplete_existing_login_settings_before_writes(flat, setting):
-    server, kc = flat
-    options = RealmOptions("qe-example", connect_to_grid=True)
-    apply_realm(kc, options)
-    provider = server.data[SHARED + "/identity-provider/instances/qe-example"]
-    if setting == "hidden":
-        provider["hideOnLoginPage"] = True
-    elif setting == "sync":
-        provider["config"]["syncMode"] = "IMPORT"
-    elif setting == "scopes":
-        provider["config"]["defaultScope"] = "openid"
-    elif setting == "implicit":
-        server.data[COMPANY + "/clients/broker-id"]["implicitFlowEnabled"] = True
-    else:
-        scopes = server.data[COMPANY + "/clients/broker-id/default-client-scopes"]
-        scopes[:] = [scope for scope in scopes if scope["name"] != setting]
-    server.writes.clear()
-    with pytest.raises(KeycloakError, match="incompatible|default client scopes"):
-        apply_realm(kc, options)
-    assert not server.writes
-
-
-def test_native_grants_are_additive_without_password_or_attribute_copies(flat):
-    server, kc = flat
-    connected(kc)
+def test_native_grants_are_additive_without_password_or_attribute_copies(native):
+    server, kc = native
     first = apply_user(
         kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="initial"
     )
@@ -413,26 +237,10 @@ def test_native_grants_are_additive_without_password_or_attribute_copies(flat):
     assert server.writes[0][:2] == ("POST", user_path + "/role-mappings/clients/broker-id")
 
 
-@pytest.mark.parametrize("fixture", ["company_attribute_mappers", "company_membership_mappers"])
-def test_attribute_transport_requires_explicit_migration_without_writes(flat, fixture):
-    server, kc = flat
-    connected(kc)
-    server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = copy.deepcopy(
-        FIXTURE[fixture]
-    )
-    server.writes.clear()
-    with pytest.raises(KeycloakError, match="Conflicting mapper"):
-        apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True))
-    with pytest.raises(KeycloakError, match="Conflicting mapper"):
-        apply_user(kc, UserOptions("qe-example", "qe-bob", roles=("users",)), password="unused")
-    assert not server.writes
-
-
-def test_native_group_picker_uses_unique_leaf_names(flat):
+def test_native_group_picker_uses_unique_leaf_names(native):
     from ai_grid_e2e.keycloak.users import discover_user_groups
 
-    server, kc = flat
-    connected(kc)
+    server, kc = native
     apply_group(kc, GroupOptions("qe-example", "team"))
     apply_group(kc, GroupOptions("qe-example", "team/science"))
     assert discover_user_groups(kc, UserOptions("qe-example", "qe-bob")) == (
@@ -452,9 +260,8 @@ def test_native_group_picker_uses_unique_leaf_names(flat):
     assert not server.writes
 
 
-def test_restricted_role_scope_must_allow_broker_roles(flat):
-    server, kc = flat
-    connected(kc)
+def test_restricted_role_scope_must_allow_broker_roles(native):
+    server, kc = native
     server.data[COMPANY + "/clients/broker-id"]["fullScopeAllowed"] = False
     path = COMPANY + "/clients/broker-id/scope-mappings/clients/broker-id/composite"
     server.data[path] = []
@@ -469,67 +276,78 @@ def test_restricted_role_scope_must_allow_broker_roles(flat):
     assert result["maas_roles"] == ["admins"]
 
 
-def test_email_trust_is_explicit_and_existing_choice_is_preserved(flat):
-    server, kc = flat
-    options = RealmOptions("qe-example", connect_to_grid=True, trust_email=True)
-    assert plan_realm(kc, options).summary()["trust_email"] is True
-    apply_realm(kc, options)
-    assert server.data[SHARED + "/identity-provider/instances/qe-example"]["trustEmail"] is True
-    server.writes.clear()
-    assert not plan_realm(kc, RealmOptions("qe-example", connect_to_grid=True)).actions
-    with pytest.raises(KeycloakError, match="incompatible"):
-        apply_realm(kc, RealmOptions("qe-example", connect_to_grid=True, trust_email=False))
+def test_reused_company_profile_is_preserved(users):
+    """CPA-GIT-13/P0/Partial/U-CPA: support checks, not a live onboarding result."""
+    server, kc = users
+    original = {"unmanagedAttributePolicy": "ADMIN_EDIT", "attributes": [{"name": "email"}]}
+    server.data[COMPANY + "/users/profile"] = copy.deepcopy(original)
+    writes = len(server.writes)
+    apply_company_realm(kc, RealmOptions("qe-example"), groups=())
+    assert server.data[COMPANY + "/users/profile"] == original
+    assert len(server.writes) == writes
+
+
+@pytest.mark.parametrize("setting", ["email", "profile", "implicit"])
+def test_realm_rejects_incomplete_existing_broker_before_writes(users, setting):
+    server, kc = users
+    if setting == "implicit":
+        server.data[COMPANY + "/clients/broker-id"]["implicitFlowEnabled"] = True
+    else:
+        scopes = server.data[COMPANY + "/clients/broker-id/default-client-scopes"]
+        scopes[:] = [scope for scope in scopes if scope["name"] != setting]
+    with pytest.raises(KeycloakError, match="incompatible|default client scopes"):
+        apply_company_realm(kc, RealmOptions("qe-example"), groups=())
     assert not server.writes
 
 
-def test_cleanup_of_reused_client_removes_only_added_unassigned_roles(flat):
-    from ai_grid_e2e.keycloak.ownership import INVENTORY, OWNER
-
-    server, kc = flat
-    connected(kc)
-    receipt = json.loads(server.data[COMPANY]["attributes"][INVENTORY])
-    receipt["created_realm"] = False
-    server.data[COMPANY]["attributes"][INVENTORY] = json.dumps(receipt)
-    server.data[COMPANY + "/clients/broker-id"]["attributes"].pop(OWNER)
-    roles_path = COMPANY + "/clients/broker-id/roles"
-    reused_role = {"id": "unrelated", "name": "unrelated", "clientRole": True}
-    server.data[roles_path].append(reused_role)
-    before = copy.deepcopy(server.data[COMPANY + "/users/profile"])
-    remove_realm(kc, "qe-example", realm_only=False)
-    assert server.data[roles_path] == [reused_role]
-    assert server.data[COMPANY + "/users/profile"] == before
-    assert COMPANY in server.data and SHARED in server.data
-
-
-def test_cleanup_blocks_added_roles_with_assignments(flat):
-    from ai_grid_e2e.keycloak.ownership import INVENTORY, OWNER
-
-    server, kc = flat
-    connected(kc)
-    apply_user(kc, UserOptions("qe-example", "qe-bob", roles=("admins",)), password="initial")
-    receipt = json.loads(server.data[COMPANY]["attributes"][INVENTORY])
-    receipt["created_realm"] = False
-    server.data[COMPANY]["attributes"][INVENTORY] = json.dumps(receipt)
-    server.data[COMPANY + "/clients/broker-id"]["attributes"].pop(OWNER)
-    server.writes.clear()
-    with pytest.raises(KeycloakError, match="role has assignments"):
-        remove_realm(kc, "qe-example", realm_only=False)
+@pytest.mark.parametrize("fixture", ["company_attribute_mappers", "company_membership_mappers"])
+def test_attribute_transport_is_refused_without_writes(users, fixture):
+    server, kc = users
+    server.data[COMPANY + "/clients/broker-id/protocol-mappers/models"] = copy.deepcopy(
+        FIXTURE[fixture]
+    )
+    with pytest.raises(KeycloakError, match="Conflicting mapper"):
+        apply_company_realm(kc, RealmOptions("qe-example"), groups=())
+    with pytest.raises(KeycloakError, match="Conflicting mapper"):
+        apply_user(kc, UserOptions("qe-example", "qe-bob", roles=("users",)), password="unused")
     assert not server.writes
 
 
-def test_flat_broker_accepts_backend_username_and_profile_mappers(flat):
+@pytest.mark.parametrize("change", ["org", "name", "foreign-importer", "missing-importer"])
+def test_subscription_discovery_refuses_foreign_importers(native, change):
+    server, kc = native
+    onboard_organization(server)
+    importers = server.data[IMPORTERS]
+    if change in ("org", "name"):
+        attribute = "maas_org_id" if change == "org" else "maas_org_name"
+        next(m for m in importers if m["config"].get("attribute") == attribute)["config"][
+            "attribute.value"
+        ] = "foreign"
+    elif change == "foreign-importer":
+        importers.append(
+            {
+                "name": "spoof",
+                "identityProviderMapper": "oidc-user-attribute-idp-mapper",
+                "config": {"claim": "org_id", "user.attribute": "maas_org_id", "syncMode": "FORCE"},
+            }
+        )
+    else:
+        importers.pop()
+    with pytest.raises(KeycloakError):
+        discover_subscription_groups(kc, ORG)
+    assert not server.writes
+
+
+def test_subscription_discovery_accepts_backend_username_and_profile_mappers(native):
     """ai-grid-provider-backend PR #86 (7e848ea) adds two broker mappers per tenant IdP.
 
     A generated local username (`${UUID}`, LOCAL, IMPORT) and the upstream
     `preferred_username` copied into `maas_preferred_username`. Neither carries
-    organization identity, so company-side checks and group discovery must accept them.
+    organization identity, so group discovery must accept them.
     """
-    from ai_grid_e2e.keycloak.subscription_groups import discover_subscription_groups
-
-    server, kc = flat
-    connected(kc)
-    importers = server.data[SHARED + "/identity-provider/instances/qe-example/mappers"]
-    importers += [
+    server, kc = native
+    onboard_organization(server)
+    server.data[IMPORTERS] += [
         {
             "name": "AI Grid local username",
             "identityProviderAlias": "qe-example",
@@ -547,15 +365,7 @@ def test_flat_broker_accepts_backend_username_and_profile_mappers(flat):
             },
         },
     ]
-    server.writes.clear()
-    result = discover_subscription_groups(
-        kc, {"id": "actual-generated-org-id", "name": "qe-example"}
-    )
-    assert result["identity_contract"] == "flat"
+    result = discover_subscription_groups(kc, ORG)
     assert result["realm"] == "qe-example"
-    assert "research" in result["groups"]
-    created = apply_user(
-        kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="private-pass"
-    )
-    assert created["maas_groups"] == ["research"]
-    assert not any(write[1].startswith(SHARED) for write in server.writes)
+    assert list(result["groups"]) == ["research"]
+    assert not server.writes

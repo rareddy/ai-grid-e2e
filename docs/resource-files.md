@@ -145,8 +145,8 @@ checks and cluster-change confirmation still apply. Files cannot authorize delet
 
 `-f` does not change output format or exit codes; see
 [output and exit codes](automation.md#output-and-exit-codes). Exit codes are 0 for
-success, 1 for operation/file failure (including not found), 2 for argument usage
-errors and 130 for interruption.
+success, 1 for any error (including not found and argument usage errors) and 130 for
+interruption.
 Sensitive local documents belong outside Git. Audit records retain file references
 and a content hash, excluding document contents and credentials. Resolved replay
 arguments still require fresh destructive consent.
