@@ -51,23 +51,45 @@ def query_settings(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def read_api_key(args: argparse.Namespace) -> str:
+    """The key from its private file or environment variable; never echoed."""
+    path: Path | None = args.api_key_file
+    if path is None:
+        key = os.environ.get(args.api_key_env, "")
+        if not key:
+            raise AgError(f"Set the API-key environment variable {args.api_key_env}.")
+        return key.strip()
+    if not path.exists():
+        raise AgError(f"API-key file {path} not found.")
+    if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise AgError(f"API-key file {path} must be a private regular file (mode 0600).")
+    try:
+        return path.read_text().strip()
+    except (OSError, UnicodeError):
+        raise AgError(f"Cannot read API-key file {path}.") from None
+
+
+def read_request(path: Path) -> Any:
+    """The OpenAI chat body; errors name the file and line, never its contents."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        raise AgError(f"Request file {path} not found.") from None
+    except (OSError, UnicodeError):
+        raise AgError(f"Cannot read request file {path}.") from None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as error:
+        raise AgError(
+            f"Request file {path} is not valid JSON (line {error.lineno}, column {error.colno})."
+        ) from None
+
+
 def query_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     config = query_settings(args)
-    try:
-        if args.api_key_file:
-            if (
-                args.api_key_file.is_symlink()
-                or not args.api_key_file.is_file()
-                or args.api_key_file.stat().st_mode & 0o077
-            ):
-                raise AgError("API-key file must be a private regular file (mode 0600).")
-            key = args.api_key_file.read_text().strip()
-        else:
-            key = os.environ.get(args.api_key_env, "").strip()
-        body = json.loads(args.request_file.read_text())
-    except (OSError, ValueError):
-        raise AgError("Cannot read API-key reference or valid request JSON.") from None
+    key = read_api_key(args)
+    body = read_request(args.request_file)
     if not key or any(c.isspace() for c in key):
         raise AgError("API key is empty or contains whitespace.")
     body = build_chat_request(args.name, body, stream=args.stream)

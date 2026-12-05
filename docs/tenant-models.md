@@ -51,8 +51,8 @@ page. The source filter selects only tenant-authorized MaaS models; it does not
 request Kubernetes namespace or custom-endpoint inventory. Both go through the
 [shared tenant authentication module](tenant-authentication.md). Use
 `--session acme-alice` to reuse that user's browser across commands, including API-key
-operations. Named sessions keep their window open; `--ephemeral` closes a fresh
-browser after the command.
+operations. These commands reuse a session signed in with `ag login` and never sign in
+themselves.
 
 After upgrading from the older portal model endpoint, reload any running session
 worker once:

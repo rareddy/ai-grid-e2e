@@ -268,7 +268,9 @@ def test_rejected_or_missing_token_can_signin_before_action(monkeypatch, token):
     )
     monkeypatch.setattr("builtins.input", Mock(side_effect=AssertionError("No Enter prompt")))
     with tenant_auth.user_connection(
-        {"url": ORIGIN, "user_token_env": "TENANT_USER_TOKEN", "ephemeral": True}, interactive=True
+        {"url": ORIGIN, "user_token_env": "TENANT_USER_TOKEN", "ephemeral": True},
+        interactive=True,
+        sign_in=True,
     ) as client:
         assert client.identity["sub"] == "alice" and client.portal
 

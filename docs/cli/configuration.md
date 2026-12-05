@@ -160,10 +160,11 @@ Discovery reads routing only; it never sends the cluster credential to tenant AP
 An explicit URL requires no cluster login.
 
 `--session NAME` selects `tenant.identities.NAME`; omission selects `default`.
-Configured username/password references support headless login and verified session
-reuse. Automatic login requires a trusted `login-origin`; optional `login-idp`
-selects the company broker. Use separate aliases for different users. Explicit
-credential flags override the configured identity. A partial username/password pair
+Configured username/password references support headless `ag login`. Automatic
+login requires a trusted `login-origin`; optional `login-idp` selects the company
+broker. Use separate aliases for different users. On `ag login`, explicit credential
+flags override the configured identity. Other tenant commands never sign in: they
+reuse a session signed in with `ag login`, or an end-user token, and fail otherwise. A partial username/password pair
 fails rather than mixing users. `--user-token-env` selects an end-user SSO access
 token instead of browser login; it is separate from an inference API key.
 See [session behavior](../tenant-authentication.md) and
@@ -346,7 +347,7 @@ Commands accept a subset of these options; consult the command help. Flags follo
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--debug` | flag | `false` | Show sanitized traceback frames for unexpected errors (also AG_DEBUG=1) |
-| `--verbose, -v` | flag | `0` | Include safe inference HTTP status and response-header diagnostics on stderr |
+| `--verbose, -v` | flag | `0` | Show more detail on stderr: plans, results, session changes, and safe inference HTTP status/response headers |
 
 ### Environment
 
@@ -402,7 +403,6 @@ Commands accept a subset of these options; consult the command help. Flags follo
 | `--login-idp` | string | `—` | Optional company broker IdP alias |
 | `--browser` | string | `—` | Automatic login defaults to Chrome Choices: `chrome`, `chromium`. |
 | `--headed` | flag | `false` | Show the automatic-login browser window |
-| `--ephemeral` | flag | `false` | Use a fresh browser and close it afterward, without managed session reuse |
 | `--login-timeout` | int | `300` | Seconds to wait for browser sign-in (default: 300) |
 | `--user-token-env` | string | `—` | Variable holding the end user's SSO access token |
 | `--discovery-context` | string | `—` | Optional kube context for endpoint discovery only |

@@ -27,22 +27,22 @@ alone cannot correct a hostname mismatch.
 Configure `tenant.url` under your environment's selected context, or pass the gateway URL:
 
 ```bash
-uv run --extra ui ag create api-key alice-inference \
+uv run --extra ui ag login --session acme-alice --tenant-url https://maas.apps.example.com -i
+uv run ag create api-key alice-inference --session acme-alice \
   --tenant-url https://maas.apps.example.com --interactive
 ```
 
-`-i` offers configured login defaults for confirmation or editing, and collects missing
-details. Choose password login for automation or `browser` for manual federation.
-Use `--session acme-alice` consistently for this user, or choose an alias when prompted.
-The selected session is reused if valid. With manual browser login, select your company
-identity provider and sign in with the domain user. Complete verification or MFA
-if requested. The command detects the
-return to the portal and verifies your signed-in identity automatically. No terminal
-acknowledgement is needed. The browser stays open for subsequent commands; cookies
-and tokens are not exported to session metadata. Use `--ephemeral` for a fresh browser
-that closes afterward, or `ag logout --session acme-alice` for local cleanup. Browser
-sign-in waits up to five minutes; use `--login-timeout 600` to allow ten minutes.
-A graphical desktop is required for this login mode.
+Key commands never sign in: sign in first with `ag login`, which offers configured
+login defaults for confirmation or editing and collects missing details (password
+login for automation, `browser` for manual federation). Use `--session acme-alice`
+consistently for this user.
+With manual browser login, select your company identity provider and sign in with the
+domain user, completing verification or MFA if requested; `ag login` detects the
+return to the portal and verifies your identity. The browser stays open for
+subsequent commands; cookies and tokens are not exported to session metadata. Use
+`ag logout --session acme-alice` for local cleanup. Browser sign-in waits up to five
+minutes; `ag login --login-timeout 600` allows ten. Manual login needs a graphical
+desktop.
 
 The command reads the signed-in identity and lists accessible subscription names.
 If only one is available it is selected automatically; otherwise answer yes/no for each
@@ -88,12 +88,11 @@ For future unattended browser suites with multiple users and organizations, see
 CLI supports named sessions and automatic headless Chrome login for controlled
 Keycloak users. Configure `tenant.login-origin`, then use `ag login --session acme-alice
 --username alice@acme.corp --password-env ACME_ALICE_PASSWORD` before
-running key commands with that session. Credential options can also be given directly
-to create/remove commands, or stored as references under `tenant.identities` keyed
-by session name.
-A live session can also be reused without prompts by supplying
-`--session acme-alice` without `--interactive`; expired or closed sessions need
-configured or supplied username/password references to log in again.
+running key commands with that session. Credential references can also be stored
+under `tenant.identities` keyed by session name; key commands themselves take no
+credential options.
+A live session is reused without prompts by supplying `--session acme-alice` without
+`--interactive`; an expired or closed session fails until `ag login` signs it in again.
 
 ```bash
 uv run ag create api-key alice-inference \

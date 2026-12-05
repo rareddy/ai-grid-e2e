@@ -2,7 +2,8 @@
 
 `ag login` can sign in through the normal Keycloak browser flow using a username
 and password, without a token or desktop. Python Playwright controls installed Google
-Chrome in headless mode. Model and API-key commands use the same shared login helper.
+Chrome in headless mode. Model, API-key and tenant usage commands reuse that signed-in
+session and never sign in themselves.
 Account setup and Jenkins agent preparation below are manual prerequisites for now.
 
 ## Prerequisites
@@ -77,10 +78,9 @@ The broker alias is the IdP alias in the shared realm, not necessarily the compa
 realm's name. `--login-timeout SECONDS` changes the bounded login wait. `--headed`
 shows the automated browser for local inspection; it needs a desktop.
 
-You can also give the same credential options directly to `ag get models` or API-key
-commands. At the start of a command, an expired or missing session can then log in
-headlessly again. Without credentials, non-interactive commands require an already
-live verified session or an explicit end-user SSO token. No resource mutation is
+Only `ag login` takes these credential options. Other tenant commands reuse the
+signed-in session (or an explicit end-user SSO token) and fail when it is missing,
+closed or expired; run `ag login` again in CI setup before them. No resource mutation is
 retried after an authentication/transport failure during that operation.
 
 The backend `/whoami` response verifies the subject before reuse and every API request.

@@ -467,7 +467,7 @@ def test_no_cluster_auth_fallback(monkeypatch):
     cluster = Mock(side_effect=AssertionError("must never read kube credentials"))
     monkeypatch.setattr(tenant_auth, "oc", cluster)
     monkeypatch.setenv("AI_GRID_TOKEN", "cluster-admin-token")
-    with pytest.raises(KeycloakError, match="end-user|portal SSO"):
+    with pytest.raises(KeycloakError, match="not signed in"):
         with user_connection({"url": ORIGIN}, interactive=False):
             pass
     cluster.assert_not_called()
@@ -657,7 +657,7 @@ def test_browser_uses_fresh_normal_portal_session(monkeypatch, insecure):
     monkeypatch.setattr("ai_grid_e2e.browser_login.load_playwright", lambda: plugin)
     monkeypatch.setattr(builtins, "input", Mock(side_effect=AssertionError("No Enter prompt")))
     with user_connection(
-        {"url": ORIGIN, "insecure": insecure, "ephemeral": True}, interactive=True
+        {"url": ORIGIN, "insecure": insecure, "ephemeral": True}, interactive=True, sign_in=True
     ) as api:
         assert api.portal
         assert api.identity["sub"] == "company-user-subject"
@@ -680,7 +680,7 @@ def test_browser_dependency_is_optional_with_actionable_error(monkeypatch):
 
     monkeypatch.setattr("ai_grid_e2e.browser_login.importlib.import_module", unavailable)
     with pytest.raises(KeycloakError, match="playwright install chromium"):
-        with user_connection({"url": ORIGIN, "ephemeral": True}, interactive=True):
+        with user_connection({"url": ORIGIN, "ephemeral": True}, interactive=True, sign_in=True):
             pass
 
 
@@ -802,7 +802,7 @@ def test_browser_setup_errors_are_actionable_and_sanitized(monkeypatch, stage, c
     plugin = SimpleNamespace(sync_playwright=lambda: manager)
     monkeypatch.setattr("ai_grid_e2e.browser_login.load_playwright", lambda: plugin)
     with pytest.raises(KeycloakError, match=message) as caught:
-        with user_connection({"url": ORIGIN, "ephemeral": True}, interactive=True):
+        with user_connection({"url": ORIGIN, "ephemeral": True}, interactive=True, sign_in=True):
             pytest.fail("Login should fail before requesting user credentials")
     assert "token=secret" not in str(caught.value)
     assert "/private/path" not in str(caught.value)
@@ -858,7 +858,7 @@ def test_insecure_session_records_tls_setting_without_warning(monkeypatch, tmp_p
     audit = Audit()
     context = active.set(audit)
     try:
-        with pytest.raises(KeycloakError, match="portal SSO"):
+        with pytest.raises(KeycloakError, match="not signed in"):
             with user_connection({"url": ORIGIN, "insecure": True}, interactive=False):
                 pass
     finally:

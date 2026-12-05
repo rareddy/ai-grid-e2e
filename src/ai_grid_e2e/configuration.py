@@ -42,7 +42,6 @@ OPTION_GROUPS: dict[str, tuple[str, ...]] = {
         "login_idp",
         "browser",
         "headed",
-        "ephemeral",
         "login_timeout",
         "user_token_env",
         "discovery_context",
@@ -72,7 +71,8 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
         {
             "action": "count",
             "default": 0,
-            "help": "Include safe inference HTTP status and response-header diagnostics on stderr",
+            "help": "Show more detail on stderr: plans, results, session changes, and safe "
+            "inference HTTP status/response headers",
         },
     ),
     "interactive": (
@@ -114,13 +114,6 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
     "headed": (
         ("--headed",),
         {"action": "store_true", "help": "Show the automatic-login browser window"},
-    ),
-    "ephemeral": (
-        ("--ephemeral",),
-        {
-            "action": "store_true",
-            "help": "Use a fresh browser and close it afterward, without managed session reuse",
-        },
     ),
     "login_timeout": (
         ("--login-timeout",),

@@ -4,7 +4,7 @@ import argparse
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
-from ai_grid_e2e.browser_sessions import session_inventory
+from ai_grid_e2e.browser_sessions import replace_changed_session, session_inventory
 from ai_grid_e2e.cli_support import tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
@@ -28,8 +28,10 @@ from ai_grid_e2e.tenant_target import TenantTarget
 KIND = "session"
 
 
-def session_arguments(command: argparse.ArgumentParser, *, logout: bool = False) -> None:
-    tenant_arguments(command)
+def session_arguments(
+    command: argparse.ArgumentParser, *, login: bool = False, logout: bool = False
+) -> None:
+    tenant_arguments(command, login=login)
     add_common_arguments(command, "output")
     if logout:
         add_common_arguments(command, "ignore_not_found")
@@ -43,8 +45,6 @@ def session_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     if getattr(args, "all", False) and args.session:
         raise AgError("Select --all or --session, not both.")
-    if args.ephemeral:
-        raise AgError("Session management requires persistent sessions; omit --ephemeral.")
     # settings() fills in the default session name; listing every session depends on
     # whether --session was given, so read it first.
     named = bool(args.session)
@@ -76,8 +76,13 @@ def login(args: argparse.Namespace, config: TenantTarget) -> None:
     if args.user_token_env:
         raise AgError("ag login opens a browser session; omit --user-token-env.")
     config.pop("user_token_env", None)
+    if replace_changed_session(config) and args.verbose:
+        notice(
+            f"Logged out session {config['session']}: its TLS or network settings differ "
+            "from this login."
+        )
     signed_in = any(item["state"] == "authenticated" for item in session_inventory(config))
-    with user_connection(config, interactive=args.interactive) as api:
+    with user_connection(config, interactive=args.interactive, sign_in=True) as api:
         subject = api.identity["sub"]
     emit(
         document(

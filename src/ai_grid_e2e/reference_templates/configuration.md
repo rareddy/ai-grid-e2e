@@ -158,10 +158,11 @@ Discovery reads routing only; it never sends the cluster credential to tenant AP
 An explicit URL requires no cluster login.
 
 `--session NAME` selects `tenant.identities.NAME`; omission selects `default`.
-Configured username/password references support headless login and verified session
-reuse. Automatic login requires a trusted `login-origin`; optional `login-idp`
-selects the company broker. Use separate aliases for different users. Explicit
-credential flags override the configured identity. A partial username/password pair
+Configured username/password references support headless `ag login`. Automatic
+login requires a trusted `login-origin`; optional `login-idp` selects the company
+broker. Use separate aliases for different users. On `ag login`, explicit credential
+flags override the configured identity. Other tenant commands never sign in: they
+reuse a session signed in with `ag login`, or an end-user token, and fail otherwise. A partial username/password pair
 fails rather than mixing users. `--user-token-env` selects an end-user SSO access
 token instead of browser login; it is separate from an inference API key.
 See [session behavior](../tenant-authentication.md) and

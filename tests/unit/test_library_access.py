@@ -119,7 +119,8 @@ def test_tenant_library_scopes_identity_and_protections(environment, monkeypatch
     sentinel = object()
 
     @contextmanager
-    def transport(config, *, interactive):
+    def transport(config, *, interactive, sign_in):
+        assert sign_in  # The library may sign in test users; CLI commands may not.
         assert config["username"] == "alice@qe.test"
         assert config["login_idp"] == "qe-company"
         assert config["ephemeral"] and not interactive

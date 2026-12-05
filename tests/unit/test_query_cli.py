@@ -5,7 +5,9 @@ Offline checks do not establish a UI journey, live inference or usage attributio
 """
 
 import json
+import re
 import ssl
+from pathlib import Path
 
 import httpx
 import pytest
@@ -196,3 +198,42 @@ def test_query_does_not_accept_browser_identity_options(query_setup, flag):
     with pytest.raises(SystemExit) as error:
         parser().parse_args([*query_setup, flag, "unused"])
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("missing-request", r"Request file .*missing\.json not found\."),
+        ("bad-json", r"Request file .*chat\.json is not valid JSON \(line 1, column 2\)\."),
+        ("missing-key", r"API-key file .*absent\.key not found\."),
+        ("public-key", r"API-key file .*key must be a private regular file"),
+        ("unset-env", r"Set the API-key environment variable QE_UNSET_KEY\."),
+    ],
+)
+def test_input_errors_name_the_file_without_contents(
+    query_setup, monkeypatch, tmp_path, capsys, change, message
+):
+    configure_gateway(tmp_path)
+    install_http(monkeypatch)
+    key = tmp_path / "key"
+    key.write_text("private-key-from-file\n")
+    key.chmod(0o644)
+    if change == "missing-request":
+        query_setup[5] = str(tmp_path / "missing.json")
+    elif change == "bad-json":
+        (tmp_path / "chat.json").write_text("{private-content")
+    elif change == "missing-key":
+        query_setup[2:4] = ["--api-key-file", str(tmp_path / "absent.key")]
+    elif change == "public-key":
+        query_setup[2:4] = ["--api-key-file", str(key)]
+    else:
+        query_setup[3] = "QE_UNSET_KEY"
+    assert main(query_setup) == 1
+    error = capsys.readouterr().err
+    assert re.search(message, error)
+    assert "private-" not in error
+
+
+def test_example_request_is_a_valid_chat_body():
+    body = json.loads((Path(__file__).parents[2] / "examples/hello.json").read_text())
+    assert body["messages"][0]["role"] == "user"

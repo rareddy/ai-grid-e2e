@@ -131,7 +131,11 @@ def resolve_tenant(
 def open_tenant(
     environment: Environment | None, overrides: TenantOverrides | None = None
 ) -> Iterator[TenantAPI]:
-    """Open the existing shared user transport with the resolved policy and identity."""
+    """Open the shared user transport with the resolved policy and identity.
 
-    with user_connection(resolve_tenant(environment, overrides), interactive=False) as api:
+    Unlike CLI resource commands, the library may sign in (configured credentials or
+    an ephemeral browser) so test suites can create and use their own users.
+    """
+    target = resolve_tenant(environment, overrides)
+    with user_connection(target, interactive=False, sign_in=True) as api:
         yield api

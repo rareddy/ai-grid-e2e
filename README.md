@@ -362,19 +362,11 @@ private output file when minting a new key; see [secret output](docs/api-keys.md
 
 Command: [query](docs/cli/ag-query.md).
 
-Save the request and call the configured tenant gateway:
+Call the configured tenant gateway with the sample request in `examples/hello.json`:
 
 ```bash
-mkdir -p .state
-cat > .state/acme-chat.json <<'JSON'
-{
-  "messages": [{"role": "user", "content": "Say hello in one sentence."}],
-  "max_tokens": 32
-}
-JSON
-
 uv run ag query acme-smollm2 \
-  --api-key-file .secrets/alice-inference.key --request-file .state/acme-chat.json --insecure
+  --api-key-file .secrets/alice-inference.key --request-file examples/hello.json --insecure
 ```
 
 Check for a successful OpenAI chat response. Add `--stream` to receive streaming

@@ -6,7 +6,7 @@
 
 Revoke a utility-owned API key belonging to the signed-in user.
 
-Uses the selected tenant identity, never a provider administrator. Reuses a verified named browser session or signs in using configured credentials. Browser authentication requires the ui extra and installed browser; see the authentication guides. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Preview by name or ID; confirm the exact key ID with --confirm-api-key ID when applying. Requires this user's ownership receipt; there is no unmanaged override. Preserves the subscription.
+Uses the selected tenant identity, never a provider administrator. Reuses a session already signed in with ag login (or an --user-token-env end-user token); it never signs in itself, and a session that is not signed in is an error. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Preview by name or ID; confirm the exact key ID with --confirm-api-key ID when applying. Requires this user's ownership receipt; there is no unmanaged override. Preserves the subscription.
 
 The receipt must match ID, name and subscription, plus username when readback has
 recorded it. A recovery receipt saved before readback may omit username.

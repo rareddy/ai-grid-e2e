@@ -28,7 +28,7 @@ from ai_grid_e2e import browser_login
 from ai_grid_e2e.audit import event
 from ai_grid_e2e.browser_login import browser_credentials
 from ai_grid_e2e.cluster_discovery import base_url
-from ai_grid_e2e.errors import AgError
+from ai_grid_e2e.errors import AgError, AuthenticationRequired
 from ai_grid_e2e.network import NetworkPolicy
 from ai_grid_e2e.private_files import private_directory as private_directory
 from ai_grid_e2e.private_files import read_private as read_private
@@ -162,17 +162,19 @@ def open_worker(spec: SessionSpec, *, start: bool, secret_env: str | None = None
         ) from None
 
 
+def not_signed_in(name: str) -> AuthenticationRequired:
+    """Tenant resource commands reuse a session; only ``ag login`` signs in."""
+    return AuthenticationRequired(
+        f'Session "{name}" is not signed in; tenant commands use a session signed in with ag login.'
+    )
+
+
 def _open_worker(spec: SessionSpec, *, start: bool, secret_env: str | None) -> socket.socket:
     if not start:
         try:
             return _connect(spec)
         except OSError:
-            raise AgError(
-                "No live browser session, and tenant.identities."
-                + spec.name
-                + " has no username/password-env for automated login; "
-                "portal SSO needs an interactive login."
-            ) from None
+            raise not_signed_in(spec.name) from None
     private_directory(spec.root)
     private_directory(spec.socket_path.parent)
     lock_path = spec.root / (spec.identity + ".start.lock")
@@ -320,13 +322,17 @@ class BrowserSession:
 
 @contextmanager
 def managed_browser_session(
-    config: Mapping[str, Any], *, interactive: bool
+    config: Mapping[str, Any], *, interactive: bool, sign_in: bool = True
 ) -> Iterator[BrowserSession]:
+    """Lease the named session. Without ``sign_in`` it must already be signed in."""
     spec = SessionSpec.from_config(config)
-    credentials = browser_credentials(config, require_password=False)
+    credentials = browser_credentials(config, require_password=False) if sign_in else None
+    interactive = interactive and sign_in
     automatic = credentials is not None
     connection = open_worker(
-        spec, start=interactive or credentials is not None, secret_env=config.get("password_env")
+        spec,
+        start=sign_in and (interactive or automatic),
+        secret_env=config.get("password_env"),
     )
     connection.settimeout(config.get("login_timeout", 300) + 60)
     session = BrowserSession(connection)
@@ -354,6 +360,11 @@ def managed_browser_session(
                 network_id=spec.network_id,
                 proxy=NetworkPolicy.resolve(config.get("network")).browser_proxy(),
             )
+        except Exception as error:
+            discard_unverified(session, spec)
+            if not sign_in and isinstance(error, TenantAuthenticationError):
+                raise not_signed_in(spec.name) from None
+            raise
         finally:
             if credentials:
                 credentials.clear()
@@ -398,6 +409,44 @@ def managed_browser_session(
         yield session
     finally:
         session.close()  # Release this lease; the worker keeps the browser alive.
+
+
+def discard_unverified(session: BrowserSession, spec: SessionSpec) -> None:
+    """Stop a worker left without a signed-in user, so a failed login leaves no browser.
+
+    A signed-in session that refused this request (for example other TLS settings)
+    keeps running for the commands that already use it.
+    """
+    session.connection.settimeout(35)
+    try:
+        if session.call("status")["state"] != "authenticated":
+            session.call("stop")
+            event("browser_session_discarded", session=spec.name)
+    except (AgError, OSError):
+        pass  # Best effort; the original error is what the user needs.
+
+
+def replace_changed_session(config: Mapping[str, Any]) -> bool:
+    """Log out a running session whose TLS or network settings differ from ``config``.
+
+    Only ``ag login`` replaces a session this way; other commands refuse the mismatch.
+    Returns whether a running session was logged out. The saved binding (environment,
+    URL, name) still has to match.
+    """
+    spec = SessionSpec.from_config(config)
+    if not spec.metadata.exists():
+        return False
+    record = read_private(spec.metadata)
+    current = spec.initial()
+    if all(
+        record.get(key, default) == current[key]
+        for key, default in (("insecure", False), ("ca_file", None), ("network_id", "direct"))
+    ):
+        return False
+    stopped = any(item.get("stopped") for item in session_inventory(config, stop=True))
+    if stopped:
+        event("browser_session_replaced", session=spec.name)
+    return stopped
 
 
 class BrowserOwner:
@@ -476,8 +525,7 @@ class BrowserOwner:
             "ca_file"
         ) != self.config.get("ca_file"):
             raise AgError(
-                "Browser session TLS settings differ; "
-                "use the original settings or another session name."
+                "Browser session TLS settings differ; log out of it or use another session name."
             )
         credentials = request.get("credentials")
         selector = None
@@ -519,9 +567,7 @@ class BrowserOwner:
                     raise
                 self.close()
         if not request.get("interactive") and not credentials:
-            raise TenantAuthenticationError(
-                "Browser session expired or closed; sign in with --interactive."
-            )
+            raise TenantAuthenticationError("Browser session expired or closed.")
         if credentials:
             if not credentials["password"]:
                 raise AgError("Set the referenced end-user password environment variable.")

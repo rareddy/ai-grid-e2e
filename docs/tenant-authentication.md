@@ -75,11 +75,14 @@ closes the local context/window and worker; it does not revoke keys, end session
 other browsers or perform server-wide SSO logout. A closed window can be reopened
 with interactive login as the same subject. Browser exit/reboot requires login again.
 
-`--session acme-alice` reuses a live verified session. With username/
-password options, a missing, closed or expired session can log in headlessly; without
-credentials it fails. All tenant commands require explicit `-i` for prompts.
-`--ephemeral` opens a fresh browser and closes it on command exit; it cannot be combined
-with `--session`. Use it when testing login itself.
+Only `ag login` signs in. Other tenant commands (`create/get/remove api-key`, tenant
+`get models/subscriptions`, `get usage --as tenant`) reuse the `--session` signed in
+with it, or an end-user token, and never sign in themselves: a missing, closed or
+expired session fails with `Session "NAME" is not signed in`. Sign-in options
+(`--username`, `--password-env`, `--login-origin`, `--login-idp`, `--browser`,
+`--headed`, `--login-timeout`) exist only on `ag login`. All tenant commands require
+explicit `-i` for prompts. The Python library (`open_tenant`) can still sign in,
+including in a fresh ephemeral browser, so test suites can use their own users.
 
 ## Storage, transport and TLS
 
@@ -96,8 +99,11 @@ tokens, cookies or storage state. Chromium uses temporary browser data during th
 worker lifetime; keep the host and its temporary storage private. Audit events exclude
 worker payloads and browser output. No browser MCP server or new dependency is needed.
 
-Use the same TLS settings for login and reuse. To change them, log out first and reopen
-as the bound user, or select a separate alias.
+Use the same TLS settings for login and reuse: other commands refuse a running session
+whose TLS or network settings differ. `ag login` with the same session name and new
+settings logs out the old session first and signs in again; `-v` reports that on
+stderr. A login that fails stops its browser worker unless the session already had a
+signed-in user, so a failed attempt leaves no browser running.
 
 Without `AG_BROWSER_SESSION_DIR`, `AG_STATE_DIR/browser-sessions` supplies the metadata
 root; the unchanged fallback is `.state/browser-sessions` in the working directory.
@@ -123,13 +129,12 @@ factory above when configured resource protections must be applied automatically
 For direct API access, supply `--user-token-env ACME_ALICE_SSO_TOKEN` with a valid end-user
 SSO token. Token connections use separate HTTP clients and do not reuse browser cookies.
 An explicit `--session` conflicts with `--user-token-env` and overrides a configured
-token reference. Missing/rejected configured tokens can offer fresh ephemeral company
-sign-in when interactive; they never fall back to an arbitrary cached identity.
+token reference. A missing or rejected token fails; it never falls back to sign-in or
+to an arbitrary cached identity.
 HTTP 403 and transport failures do not trigger login. See the
 [headless login prerequisites](headless-authentication.md) for CI setup.
 
 Common options include `--environment`, `--environment-context`, `--tenant-url`,
-`--tenant-ca-file`, `--session`, `--ephemeral`, `--username`, `--password-env`,
-`--login-origin`, `--login-idp`, `--browser`, `--headed`, `--user-token-env`, `--interactive`,
-`--login-timeout SECONDS` (default 300), `--insecure`, and optional
-GET-only `--discovery-context`. The gateway defaults to the selected `tenant.url`.
+`--tenant-ca-file`, `--session`, `--user-token-env`, `--interactive`, `--insecure`, and
+optional GET-only `--discovery-context`; `ag login` adds the sign-in options above
+(`--login-timeout SECONDS` defaults to 300). The gateway defaults to the selected `tenant.url`.

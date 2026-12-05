@@ -157,7 +157,7 @@ Login, logout, list/usage commands and inference have no resource document input
 ag login --session acme-alice
 ag list models --as tenant --session acme-alice -o json
 ag get usage --since 1h -o json
-ag query opt-125m --api-key-file .secrets/alice-inference.key --request-file .state/chat.json
+ag query opt-125m --api-key-file .secrets/alice-inference.key --request-file examples/hello.json
 ```
 
 Inference's `--request-file` remains the native OpenAI request body and needs no UI

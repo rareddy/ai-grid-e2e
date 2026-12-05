@@ -348,10 +348,8 @@ def test_client_connection_is_released_without_stopping_worker(config, monkeypat
 
 
 def test_stopped_session_cannot_start_without_interaction(config):
-    with pytest.raises(KeycloakError, match="No live browser session") as exc:
+    with pytest.raises(KeycloakError, match='Session "acme-alice" is not signed in'):
         open_worker(SessionSpec.from_config(config), start=False)
-    assert "tenant.identities.acme-alice" in str(exc.value)
-    assert "interactive login" in str(exc.value)
 
 
 def test_real_worker_protocol_status_and_shutdown_across_processes(config):
@@ -399,7 +397,7 @@ def test_shared_connection_uses_selected_managed_identity(config, monkeypatch):
     leases = []
 
     @contextmanager
-    def managed(selected, *, interactive):
+    def managed(selected, *, interactive, sign_in):
         leases.append((selected["session"], interactive))
         yield request
 
@@ -418,7 +416,7 @@ def test_missing_token_fallback_never_uses_cached_identity(config, monkeypatch):
     monkeypatch.setattr("ai_grid_e2e.browser_login.importlib.import_module", loader)
     with pytest.raises(KeycloakError, match="Browser login needs"):
         with tenant_auth.user_connection(
-            {**config, "user_token_env": "QE_MISSING_USER_TOKEN"}, interactive=True
+            {**config, "user_token_env": "QE_MISSING_USER_TOKEN"}, interactive=True, sign_in=True
         ):
             pytest.fail("No browser runtime")
     managed.assert_not_called()
@@ -481,8 +479,8 @@ def test_login_and_logout_cli_use_shared_session(config, monkeypatch, capsys):
     monkeypatch.setattr(session_cli, "settings", lambda _: config)
 
     @contextmanager
-    def connect(selected, *, interactive):
-        assert selected["session"] == "acme-alice" and not interactive
+    def connect(selected, *, interactive, sign_in):
+        assert selected["session"] == "acme-alice" and not interactive and sign_in
         yield SimpleNamespace(identity={"sub": "alice"})
 
     monkeypatch.setattr(session_cli, "user_connection", connect)
@@ -737,3 +735,83 @@ def test_session_list_text_is_sorted_by_name(config, monkeypatch, capsys):
     items = [{"session": name, "state": "closed"} for name in ("zed", "amy")]
     run_session(monkeypatch, config, [items], "list", "sessions", "-o", "name")
     assert capsys.readouterr().out.splitlines() == ["session/amy", "session/zed"]
+
+
+@pytest.mark.parametrize(("state", "stopped"), [("closed", True), ("authenticated", False)])
+def test_failed_acquire_stops_only_a_worker_without_a_signed_in_user(
+    config, monkeypatch, state, stopped
+):
+    monkeypatch.setattr(browser_sessions, "open_worker", lambda *args, **kwargs: Mock())
+    proxy = Mock()
+
+    def call(operation, **_):
+        if operation == "acquire":
+            raise KeycloakError("Chromium does not trust the login endpoint")
+        return {"state": state}
+
+    proxy.call.side_effect = call
+    monkeypatch.setattr(browser_sessions, "BrowserSession", lambda _: proxy)
+    with pytest.raises(KeycloakError, match="does not trust"):
+        with managed_browser_session(config, interactive=False):
+            pytest.fail("Must not yield")
+    operations = [c.args[0] for c in proxy.call.call_args_list]
+    assert ("stop" in operations) is stopped
+    proxy.close.assert_called_once()
+
+
+def test_login_replaces_a_session_with_other_tls_settings(config, monkeypatch):
+    spec = SessionSpec.from_config(config)
+    private_directory(spec.root)
+    write_private(spec.metadata, spec.initial())
+    inventory = Mock(return_value=[{"session": "acme-alice", "stopped": True}])
+    monkeypatch.setattr(browser_sessions, "session_inventory", inventory)
+    assert not browser_sessions.replace_changed_session(config)
+    inventory.assert_not_called()
+    assert browser_sessions.replace_changed_session({**config, "insecure": True})
+    assert inventory.call_args.kwargs == {"stop": True}
+
+
+@pytest.mark.parametrize(("flags", "shown"), [((), False), (("-v",), True)])
+def test_login_reports_a_replaced_session_only_when_verbose(
+    config, monkeypatch, capsys, flags, shown
+):
+    @contextmanager
+    def connection(*args, **kwargs):
+        yield SimpleNamespace(identity={"sub": "alice"})
+
+    monkeypatch.setattr(session_cli, "user_connection", connection)
+    monkeypatch.setattr(session_cli, "replace_changed_session", lambda _: True)
+    run_session(monkeypatch, config, [[]], "login", *flags)
+    captured = capsys.readouterr()
+    assert captured.out == "session/acme-alice signed-in\n"
+    assert ("Logged out session acme-alice" in captured.err) is shown
+
+
+def test_resource_commands_reuse_only_a_signed_in_session(config, monkeypatch):
+    monkeypatch.setenv("QE_LOGIN_PASSWORD", "secret")
+    automatic = {
+        **config,
+        "username": "alice",
+        "password_env": "QE_LOGIN_PASSWORD",
+        "login_origin": ORIGIN,
+    }
+    # Configured credentials never start a worker for a resource command.
+    with pytest.raises(KeycloakError, match='Session "acme-alice" is not signed in'):
+        with tenant_auth.user_connection(automatic, interactive=True):
+            pytest.fail("Must not sign in")
+    assert not SessionSpec.from_config(config).socket_path.exists()
+    # A running but expired session is reported the same way, without a login.
+    proxy = Mock()
+
+    def call(operation, **arguments):
+        if operation == "acquire":
+            assert not arguments["interactive"] and arguments["credentials"] is None
+            raise TenantAuthenticationError("Browser session expired or closed.")
+        return {"state": "expired"}
+
+    proxy.call.side_effect = call
+    monkeypatch.setattr(browser_sessions, "open_worker", lambda *args, **kwargs: Mock())
+    monkeypatch.setattr(browser_sessions, "BrowserSession", lambda _: proxy)
+    with pytest.raises(KeycloakError, match="not signed in"):
+        with managed_browser_session(automatic, interactive=True, sign_in=False):
+            pytest.fail("Must not yield")

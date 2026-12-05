@@ -21,8 +21,20 @@ from ai_grid_e2e.tenant_connection import user_connection as user_connection
 from ai_grid_e2e.tenant_connection import wait_for_login as wait_for_login
 from ai_grid_e2e.tenant_target import TenantTarget
 
+# Sign-in options belong to ``ag login`` alone: tenant resource commands reuse a
+# session signed in with it, or an end-user token reference, and never sign in.
+LOGIN_OPTIONS = (
+    "username",
+    "password_env",
+    "login_origin",
+    "login_idp",
+    "browser",
+    "headed",
+    "login_timeout",
+)
 
-def tenant_arguments(command: argparse.ArgumentParser) -> None:
+
+def tenant_arguments(command: argparse.ArgumentParser, *, login: bool = False) -> None:
     add_common_arguments(
         command,
         "interactive",
@@ -31,14 +43,7 @@ def tenant_arguments(command: argparse.ArgumentParser) -> None:
         "tenant_url",
         "tenant_ca_file",
         "session",
-        "username",
-        "password_env",
-        "login_origin",
-        "login_idp",
-        "browser",
-        "headed",
-        "ephemeral",
-        "login_timeout",
+        *(LOGIN_OPTIONS if login else ()),
         "insecure",
         "user_token_env",
         "discovery_context",
@@ -51,12 +56,10 @@ def settings(args: argparse.Namespace) -> TenantTarget:
         return args.state.tenant_target
     environment = load_environment(args)
     config = dict(environment.tenant) if environment else {}
-    management = getattr(args, "kind", None) == "session" and args.verb != "login"
+    login = args.verb == "login"
     if args.session and args.user_token_env:
         raise AgError("Select a browser --session or --user-token-env, not both.")
-    if args.session and args.ephemeral:
-        raise AgError("Select a named --session or --ephemeral, not both.")
-    if args.interactive and not management:
+    if args.interactive and login:
         from ai_grid_e2e.login_prompt import interactive_login_details
 
         def live(session: str) -> bool:
@@ -71,7 +74,7 @@ def settings(args: argparse.Namespace) -> TenantTarget:
     ):
         if args.interactive:
             args = args.with_options(tenant_url=resolve_gateway(args, config))
-    if management or config.get("manual_login"):
+    if not login or config.get("manual_login"):
         config["identities"] = {}
     selected = resolve_tenant(
         replace(
@@ -84,17 +87,14 @@ def settings(args: argparse.Namespace) -> TenantTarget:
             url=args.tenant_url,
             ca_file=args.tenant_ca_file,
             session=args.session,
-            username=args.username,
-            password_env=args.password_env,
-            login_origin=args.login_origin,
-            login_idp=args.login_idp,
-            browser=args.browser,
+            **{
+                name: value
+                for name in LOGIN_OPTIONS
+                if (value := getattr(args, name, None)) is not None
+            },
             user_token_env=args.user_token_env,
             discovery_context=args.discovery_context,
-            headed=args.headed,
-            ephemeral=args.ephemeral,
             insecure=args.insecure,
-            login_timeout=args.login_timeout,
         ),
         read_routes=oc,
     )
@@ -130,15 +130,3 @@ def session_is_live(
     except AgError:
         return False
     return any(item["session"] == session and item["state"] == "authenticated" for item in items)
-
-
-def browser_login_replay(args: argparse.Namespace) -> list[str]:
-    args = invocation(args)
-    result = []
-    for name in ("username", "password_env", "login_origin", "login_idp", "browser"):
-        value = getattr(args, name)
-        if value:
-            result += ["--" + name.replace("_", "-"), value]
-    if args.headed:
-        result += ["--headed"]
-    return result

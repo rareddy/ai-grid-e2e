@@ -41,16 +41,8 @@ def interactive_login_details(
     args = invocation(args)
     if args.user_token_env:
         return args
-    if (
-        config.get("user_token_env")
-        and not (args.session or args.username or args.password_env)
-        and args.verb != "login"
-    ):
-        if accepted(f"Use configured end-user token reference {config['user_token_env']}?"):
-            args = args.with_options(user_token_env=config["user_token_env"])
-            return args
     config.pop("user_token_env", None)
-    if not args.session and not args.ephemeral:
+    if not args.session:
         default = "default"
         if identities:
             print("Configured sessions: " + ", ".join(sorted(identities)), file=sys.stderr)

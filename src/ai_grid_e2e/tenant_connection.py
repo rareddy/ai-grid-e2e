@@ -31,23 +31,31 @@ from ai_grid_e2e.tenant_target import TenantTarget
 
 
 @contextmanager
-def user_connection(config: TenantTarget, *, interactive: bool) -> Iterator[TenantAPI]:
-    """Scope resolved environment protections for every existing tenant transport."""
+def user_connection(
+    config: TenantTarget, *, interactive: bool, sign_in: bool = False
+) -> Iterator[TenantAPI]:
+    """Scope resolved environment protections for every existing tenant transport.
+
+    Without ``sign_in`` (every CLI command except ``ag login``) the connection uses an
+    end-user token reference or a session already signed in; it never signs in.
+    """
     with ExitStack() as stack:
         if "protections" in config:
             stack.enter_context(protection_scope(config["protections"]))
-        with _user_connection(config, interactive=interactive) as api:
+        with _user_connection(config, interactive=interactive, sign_in=sign_in) as api:
             yield api
 
 
 @contextmanager
-def _user_connection(config: TenantTarget, *, interactive: bool) -> Iterator[TenantAPI]:
+def _user_connection(
+    config: TenantTarget, *, interactive: bool, sign_in: bool = False
+) -> Iterator[TenantAPI]:
     if config.get("username") and config.get("user_token_env"):
         raise AgError("Select username/password or an end-user token, not both.")
     insecure = bool(config.get("insecure", False))
     event("tenant_tls", verify_certificates=not insecure)
     variable = config.get("user_token_env")
-    if variable and not os.environ.get(variable, "").strip() and interactive:
+    if variable and not os.environ.get(variable, "").strip() and interactive and sign_in:
         event("tenant_login_required", reason="user_token_missing")
         print("No user token is available; opening sign-in.", file=sys.stderr)
         variable = None
@@ -66,7 +74,7 @@ def _user_connection(config: TenantTarget, *, interactive: bool) -> Iterator[Ten
                 try:
                     api.authenticate()
                 except TenantAuthenticationError:
-                    if not interactive:
+                    if not (interactive and sign_in):
                         raise
                     event("tenant_login_required", reason="user_token_rejected")
                     print("User session expired or was rejected; opening sign-in.", file=sys.stderr)
@@ -81,10 +89,14 @@ def _user_connection(config: TenantTarget, *, interactive: bool) -> Iterator[Ten
     # Keep that fallback fresh; --session explicitly selects persistent browser auth.
     if config.get("user_token_env"):
         config = {**config, "ephemeral": True}
+    if not sign_in and config.get("ephemeral", False):
+        raise AgError(
+            "An ephemeral browser signs in within the command; reuse a signed-in session."
+        )
     if not config.get("ephemeral", False):
         from ai_grid_e2e.browser_sessions import managed_browser_session
 
-        with managed_browser_session(config, interactive=interactive) as request:
+        with managed_browser_session(config, interactive=interactive, sign_in=sign_in) as request:
             api = TenantAPI(request, config["url"], portal=True)
             api.authenticate()
             yield api

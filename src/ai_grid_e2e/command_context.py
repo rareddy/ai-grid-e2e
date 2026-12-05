@@ -106,7 +106,6 @@ class Invocation(argparse.Namespace):
             "login_idp",
             "browser",
             "headed",
-            "ephemeral",
             "insecure",
             "user_token_env",
         }:
@@ -153,6 +152,9 @@ class Invocation(argparse.Namespace):
                 "browser",
             ),
         }[persona]
+        if persona == "tenant" and self.options.get("verb") != "login":
+            # Only ag login accepts sign-in options; other tenant commands reuse a session.
+            names = ("tenant_ca_file", "user_token_env", "session")
         values = dict(self.options)
         if self.state.environment is not None:
             values["environment_context"] = self.state.environment.selected_context
@@ -205,7 +207,9 @@ class Invocation(argparse.Namespace):
                 str(Path(self.state.original_kubeconfig).expanduser().resolve()),
             ]
         if persona == "tenant":
-            for name in ("interactive", "headed", "insecure", "ephemeral"):
+            for name in ("interactive", "headed", "insecure"):
+                if name == "headed" and self.options.get("verb") != "login":
+                    continue
                 if values.get(name, False):
                     result += ["--" + name.replace("_", "-")]
         return result

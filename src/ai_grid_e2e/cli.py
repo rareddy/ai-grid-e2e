@@ -81,7 +81,7 @@ def parser() -> argparse.ArgumentParser:
             kinds.add_parser("api-key", help="Manage a key as a signed-in tenant user"),
             creating=verb == "create",
         )
-    session_arguments(verbs.add_parser("login", help="Sign in as a tenant user"))
+    session_arguments(verbs.add_parser("login", help="Sign in as a tenant user"), login=True)
     session_arguments(
         verbs.add_parser("logout", help="Close managed browser sessions"), logout=True
     )

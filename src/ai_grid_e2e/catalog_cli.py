@@ -30,13 +30,6 @@ TENANT_OPTIONS = (
     "tenant_url",
     "tenant_ca_file",
     "session",
-    "username",
-    "password_env",
-    "login_origin",
-    "login_idp",
-    "browser",
-    "headed",
-    "ephemeral",
     "insecure",
     "user_token_env",
     "discovery_context",
@@ -72,8 +65,6 @@ def validate_catalog_access(args: argparse.Namespace) -> None:
     args = invocation(args)
     incompatible = TENANT_OPTIONS if args.access == "provider" else PROVIDER_OPTIONS
     supplied = ["--" + name.replace("_", "-") for name in incompatible if getattr(args, name, None)]
-    if args.access == "provider" and getattr(args, "login_timeout", 300) != 300:
-        supplied.append("--login-timeout")
     if supplied:
         raise AgError(
             f"Options {', '.join(supplied)} do not apply to --as {args.access}; "

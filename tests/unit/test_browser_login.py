@@ -172,7 +172,7 @@ def test_automatic_configuration_has_only_password_reference(tmp_path, monkeypat
     assert config["username"] == "alice" and config["login_origin"] == LOGIN
     assert SECRET not in repr(config)
     assert tenant_auth.browser_credentials(config)["password"] == SECRET
-    replay = tenant_auth.browser_login_replay(args)
+    replay = args.replay_flags("tenant")
     assert "--password-env" in replay and SECRET not in repr(safe_argv(replay))
     monkeypatch.delenv("QE_USER_PASSWORD")
     with pytest.raises(KeycloakError, match="password environment variable"):
@@ -244,9 +244,13 @@ def test_named_config_identity_is_shared_across_tenant_commands(tmp_path, comman
     )
     args = invocation(args)
     selected = tenant_auth.settings(args)
-    assert selected["username"] == username and selected["login_origin"] == LOGIN
     assert "identities" not in selected
-    assert "--password-env" in tenant_auth.browser_login_replay(args)
+    if command[0] == "login":
+        assert selected["username"] == username and selected["login_origin"] == LOGIN
+        assert "--password-env" in args.replay_flags("tenant")
+    else:  # Other tenant commands reuse the signed-in session and never sign in.
+        assert "username" not in selected
+        assert "--password-env" not in args.replay_flags("tenant")
 
 
 @pytest.mark.parametrize("command", [["logout", "--all"], ["get", "sessions"]])
@@ -300,7 +304,8 @@ def test_no_interactive_flag_means_no_prompts_for_any_tenant_command(tmp_path, m
             },
         )
         assert args.interactive is False
-        assert tenant_auth.settings(args)["username"] == "alice"
+        selected = tenant_auth.settings(args)
+        assert selected.get("username") == ("alice" if command == ["login"] else None)
     forbidden.assert_not_called()
 
 
@@ -362,7 +367,7 @@ def test_interactive_can_edit_configuration_defaults(tmp_path, monkeypatch):
     assert config["login_idp"] == "old-company"
     # A configured password variable is kept, not asked; --password-env overrides it.
     assert config["password_env"] == "QE_ALICE"
-    assert "--password-env" in tenant_auth.browser_login_replay(args)
+    assert "--password-env" in args.replay_flags("tenant")
 
 
 def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
@@ -379,7 +384,7 @@ def test_interactive_collects_missing_details_and_keeps_hidden_password_private(
     assert config["session"] == "qe-alice"
     assert tenant_auth.browser_credentials(config)["password"] == SECRET
     assert "password_input" in config and SECRET not in repr(config)
-    assert SECRET not in repr(tenant_auth.browser_login_replay(args))
+    assert SECRET not in repr(args.replay_flags("tenant"))
     hidden.assert_called_once()
 
 
@@ -470,8 +475,8 @@ def test_hidden_interactive_password_never_enters_audit_or_replay(tmp_path, monk
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
 
     @contextmanager
-    def connection(config, *, interactive):
-        assert interactive
+    def connection(config, *, interactive, sign_in):
+        assert interactive and sign_in
         assert tenant_auth.browser_credentials(config)["password"] == SECRET
         yield SimpleNamespace(identity={"sub": "alice-id"})
 

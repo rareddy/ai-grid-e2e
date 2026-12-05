@@ -88,9 +88,11 @@ def test_invalid_timeout_never_waits(value):
     page.wait_for_url.assert_not_called()
 
 
-@pytest.mark.parametrize("command", [["get", "models"], ["create", "api-key", "qe-key"]])
-def test_login_timeout_is_shared_by_both_commands(tmp_path, command):
-    args = parser().parse_args([*command, "--tenant-url", ORIGIN, "--login-timeout", "60"])
+def test_login_timeout_belongs_to_login_only(tmp_path):
+    for command in (["get", "models"], ["create", "api-key", "qe-key"]):
+        with pytest.raises(SystemExit):
+            parser().parse_args([*command, "--login-timeout", "60"])
+    args = parser().parse_args(["login", "--tenant-url", ORIGIN, "--login-timeout", "60"])
     args.environment = tmp_path / "missing"
     args.environment.write_text(
         "apiVersion: ai-grid.io/v1alpha1\nkind: Config\ncurrent-context: test\n"

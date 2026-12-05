@@ -24,9 +24,9 @@ Save an OpenAI chat request in a private, gitignored file:
 
 ```bash
 uv run ag query smollm2-135m-instruct \
-  --api-key-file .secrets/alice-inference.key --request-file .state/chat.json
+  --api-key-file .secrets/alice-inference.key --request-file examples/hello.json
 uv run ag query smollm2-135m-instruct \
-  --api-key-env ACME_API_KEY --request-file .state/chat.json --stream
+  --api-key-env ACME_API_KEY --request-file examples/hello.json --stream
 ```
 
 `query` sends the request directly to `tenant.url` (or `--tenant-url`) at
