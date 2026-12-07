@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from ai_grid_e2e.cli_support import ask
 from ai_grid_e2e.cluster_discovery import base_url
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.environment import Environment
@@ -63,7 +64,8 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
         ("--debug",),
         {
             "action": "store_true",
-            "help": "Show sanitized traceback frames for unexpected errors (also AG_DEBUG=1)",
+            "help": "On unexpected errors, show where they happened, "
+            "without secrets (also AG_DEBUG=1)",
         },
     ),
     "verbose": (
@@ -71,8 +73,8 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
         {
             "action": "count",
             "default": 0,
-            "help": "Show more detail on stderr: plans, results, session changes, and safe "
-            "inference HTTP status/response headers",
+            "help": "Show more detail on stderr: plans, results, session changes and inference "
+            "HTTP status/headers",
         },
     ),
     "interactive": (
@@ -87,26 +89,38 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
         {
             "type": Path,
             "default": DEFAULT_ENVIRONMENT,
-            "help": "Grid environment YAML file; see the sanitized configuration example.",
+            "help": "Config file to use",
         },
     ),
     "environment_context": (
         ("--environment-context",),
-        {"help": "Named Grid environment context; defaults to current-context."},
+        {"help": "Context in the config file to use; defaults to its current-context"},
     ),
-    "tenant_url": (("--tenant-url",), {"help": "HTTPS MaaS gateway origin, without an API path"}),
+    "tenant_url": (
+        ("--tenant-url",),
+        {"help": "Tenant gateway URL such as https://maas.apps.example.com; overrides tenant.url"},
+    ),
     "tenant_ca_file": (
         ("--tenant-ca-file",),
         {"help": "Trusted CA PEM file for tenant HTTPS connections."},
     ),
-    "session": (("--session",), {"help": "Named browser identity to reuse (default: default)"}),
+    "session": (
+        ("--session",),
+        {
+            "help": "Signed-in user session from ag login; also selects "
+            "tenant.identities.NAME (default: default)"
+        },
+    ),
     "username": (("--username",), {"help": "End-user Keycloak username or company email"}),
     "password_env": (("--password-env",), {"help": "Variable holding this end user's password"}),
     "login_origin": (
         ("--login-origin",),
-        {"help": "Trusted HTTPS Keycloak origin for entering credentials"},
+        {"help": "Keycloak URL where automatic login may type the password"},
     ),
-    "login_idp": (("--login-idp",), {"help": "Optional company broker IdP alias"}),
+    "login_idp": (
+        ("--login-idp",),
+        {"help": "Company IdP alias for the shared login page, if the email does not find it"},
+    ),
     "browser": (
         ("--browser",),
         {"choices": ("chrome", "chromium"), "help": "Automatic login defaults to Chrome"},
@@ -132,11 +146,11 @@ _OPTIONS: dict[str, tuple[tuple[str, ...], dict[str, Any]]] = {
     ),
     "discovery_context": (
         ("--discovery-context",),
-        {"help": "Optional kube context for endpoint discovery only"},
+        {"help": "Kube context used only to find the tenant gateway URL"},
     ),
     "context": (
         ("--context",),
-        {"help": "Hosting kubeconfig context; must be listed in the environment file"},
+        {"help": "Kube context of the cluster to use; must be listed in the config file"},
     ),
     "cluster": (("--cluster",), {"help": "Hosting cluster from the environment"}),
     "kubeconfig": (
@@ -306,7 +320,7 @@ def resolve_gateway(args: argparse.Namespace, configured: dict[str, Any]) -> str
     args = invocation(args)
     gateway = configured.get("url")
     if not gateway and args.interactive:
-        gateway = input("Tenant gateway HTTPS URL: ").strip()
+        gateway = ask("Tenant gateway HTTPS URL: ").strip()
     if not gateway:
         raise ConfigError("Provide --tenant-url or tenant.url in the environment configuration.")
     gateway = base_url(gateway)

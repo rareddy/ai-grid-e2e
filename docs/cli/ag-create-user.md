@@ -2,42 +2,61 @@
 
 # ag create user
 
-## Synopsis
-
 Create a user in an existing company realm.
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Select existing AI Grid Tenant User groups using repeated --group or --no-groups. With groups selected, the organization role defaults to users; admins is explicit and separate from group membership. Supplied email addresses are verified by default. Repeating create also verifies an existing email and removes only VERIFY_EMAIL; passwords and unrelated required actions are preserved. --verify-test-email remains a compatibility flag and is not required. Passwords use an environment reference or masked interactive input (one * per character).
-
-Native group/client-role provisioning uses only the company realm and can run
-before Grid organization onboarding. It validates local broker mappers and role
-scope without reading or changing shared saas settings. The result does not prove
-Grid login or entitlement. Selected groups must already exist in the realm. See the
-[provisioning boundary](../users.md#shared-realm-prerequisite).
-
-New user passwords are always permanent (`temporary: false`); no first-login
-password change is requested by this utility. `--permanent-password` is retained
-for compatibility and is not required. Resource files may omit `permanentPassword`
-or set it to `true`; `false` is rejected. Existing passwords and unrelated required
-actions are preserved.
-
 ```text
-ag create user [-h] [--apply | --dry-run] [--realm REALM] [--email EMAIL]
+ag create user [--apply | --dry-run] [--realm REALM] [--email EMAIL]
                       [--first-name FIRST_NAME] [--last-name LAST_NAME] [--group NAME | --no-groups]
                       [--role {users,admins}] [--password-env PASSWORD_ENV] [--permanent-password]
                       [--verify-test-email] [-f FILENAME]
-                      [name] [shared configuration options]
-ag create -f FILE [operation flags] [shared configuration options]
+                      [name] [common options]
+ag create -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Prompt for groups and a masked password
 ag create user bob --realm acme-corp -i
+
+# Unattended, password from a variable
+ag create user bob --realm acme-corp --email bob@acme.corp --group users --password-env ACME_BOB_PASSWORD --apply
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Username. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--realm REALM` | Realm containing the user. |
+| `--email EMAIL` | User email address; reference-IdP provisioning marks it verified by default. |
+| `--first-name FIRST_NAME` | User's given name. |
+| `--last-name LAST_NAME` | User's family name. |
+| `--group NAME` | AI Grid Tenant User group name/path; repeat for each group. Repeatable. |
+| `--no-groups` | Skip AI Grid Tenant User group selection. |
+| `--role ROLE` | Organization role, separate from groups; defaults to users. One of: `users`, `admins`. Repeatable. |
+| `--password-env PASSWORD_ENV` | Environment variable holding a new user's initial password. Default: `AI_GRID_USER_PASSWORD`. |
+| `--permanent-password` | Compatibility flag; new user passwords are always permanent. Default: `True`. |
+| `--verify-test-email` | Compatibility flag; supplied user emails are verified by default. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Use at most one of `--group`, `--no-groups`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Pick existing groups with `--group` (repeat) or `--no-groups`. The organization role defaults to `users`; ask for `admins` explicitly.
+- Passwords come from `--password-env` or masked input, and are permanent. Email is marked verified.
+- Re-running repairs an unverified email and keeps the existing password.
+
+## From a YAML file
 
 ```bash
 ag create --dry-run -f - <<'YAML'
@@ -55,45 +74,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Username |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--realm` | string | `—` | Realm containing the user |
-| `--email` | string | `—` | User email address; reference-IdP provisioning marks it verified by default. |
-| `--first-name` | string | `—` | User's given name. |
-| `--last-name` | string | `—` | User's family name. |
-| `--group` | NAME | `—` | AI Grid Tenant User group name/path; repeat for each group Repeatable. |
-| `--no-groups` | flag | `false` | Skip AI Grid Tenant User group selection |
-| `--role` | string | `—` | Organization role, separate from groups; defaults to users Repeatable. Choices: `users`, `admins`. |
-| `--password-env` | string | `AI_GRID_USER_PASSWORD` | Environment variable holding a new user's initial password |
-| `--permanent-password` | flag | `true` | Compatibility flag; new user passwords are always permanent |
-| `--verify-test-email` | flag | `false` | Compatibility flag; supplied user emails are verified by default |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-At most one of `--group`, `--no-groups`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag create user --help` for all accepted flags.
-
-## See Also
-
-- [ag create](ag-create.md) — parent command
-- [Users](../users.md)
-- [Groups](../groups.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag create](ag-create.md)
+- [Common options](common-options.md)

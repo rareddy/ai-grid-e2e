@@ -2,18 +2,14 @@
 
 # ag get user
 
-## Synopsis
-
-Read a user in the selected scope.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.
+Show a user in a company realm.
 
 ```text
-ag get user [-h] [--realm REALM] [-f FILENAME] [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get user [--realm REALM] [-f FILENAME] [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `users`.
+Also works as `ag get users`.
 
 ## Examples
 
@@ -21,9 +17,21 @@ Aliases: `users`.
 ag get user bob --realm acme-corp
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Username. |
+| `--realm REALM` | Realm containing the user. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+
+## From a YAML file
 
 ```bash
 ag get -f - <<'YAML'
@@ -41,28 +49,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Username |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--realm` | string | `—` | Realm containing the user |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag get user --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Users](../users.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

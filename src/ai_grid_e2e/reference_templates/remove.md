@@ -1,10 +1,12 @@
 ---
 command:
 - remove
-summary: Remove a resource after ownership, protection and dependency checks.
+summary: Delete a resource.
 examples:
+- '# See what would be deleted'
 - ag remove realm acme-corp --dry-run
-guides: []
+- '# Delete it'
+- ag remove realm acme-corp --apply --confirm-realm acme-corp
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Subscription
@@ -22,4 +24,7 @@ manifest_options:
 - --dry-run
 ---
 
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Deletion requires exact-target confirmation. Preview the target first; use the resource's --confirm-* option for automation. --allow-unmanaged, where supported, overrides ownership only. A missing target fails with exit 1 (NotFound), even for a preview; --ignore-not-found makes it a successful no-op with result not-found. Models use ag undeploy model.
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- A missing target is an error; add `--ignore-not-found` to treat it as success.
+- Models are removed with `ag undeploy model`.

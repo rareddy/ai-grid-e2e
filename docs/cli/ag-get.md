@@ -2,28 +2,36 @@
 
 # ag get
 
-## Synopsis
-
-Read a resource by exact name or ID in the selected identity's scope.
-
-get and list share a parser. A missing name performs a collection read for resources that support it; use list for collection examples. sessions reads local browser metadata.
+Show one resource, or list them.
 
 ```text
-ag get [-h] [-f FILENAME]
+ag get [-f FILENAME]
               {usage,models,model,subscriptions,subscription,organizations,organization,sessions,api-keys,api-key,clusters,cluster,realms,realm,users,user,groups,group} ...
-ag get -f FILE [operation flags] [shared configuration options]
+ag get -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# One resource, as the tenant user
 ag get model opt-125m
+
+# The same resource in the provider catalog
 ag get model opt-125m --as provider
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+## Notes
+
+- `get` and `list` are the same command; without a name `get` lists.
+- `-o json`, `-o yaml` or `-o name` change the output.
+
+## From a YAML file
 
 ```bash
 ag get --as provider -f - <<'YAML'
@@ -39,27 +47,24 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Options
+## Commands
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
+| Command | What it does |
+| --- | --- |
+| [ag get usage](ag-get-usage.md) | Show request and token usage, as provider or tenant. |
+| [ag get model](ag-get-model.md) | Show a model. |
+| [ag get subscription](ag-get-subscription.md) | Show a subscription. |
+| [ag get organization](ag-get-organization.md) | Show an organization. |
+| [ag get sessions](ag-get-sessions.md) | List local tenant browser sessions. |
+| [ag get api-key](ag-get-api-key.md) | Show one of your API keys. |
+| [ag get cluster](ag-get-cluster.md) | Show a Grid cluster. |
+| [ag get realm](ag-get-realm.md) | Show a company realm. |
+| [ag get user](ag-get-user.md) | Show a user in a company realm. |
+| [ag get group](ag-get-group.md) | Show a group in a company realm. |
 
-## See Also
+## See also
 
-- [ag](README.md) — parent command
-- [ag get usage](ag-get-usage.md) — Fetch usage-log request counts, recorded tokens or individual records, as provider or tenant.
-- [ag get model](ag-get-model.md) — Read a model in the selected scope.
-- [ag get subscription](ag-get-subscription.md) — Read a subscription in the selected scope.
-- [ag get organization](ag-get-organization.md) — Read an organization in the selected scope.
-- [ag get sessions](ag-get-sessions.md) — Read a sessions in the selected scope.
-- [ag get api-key](ag-get-api-key.md) — Read a api-key in the selected scope.
-- [ag get cluster](ag-get-cluster.md) — Read a cluster in the selected scope.
-- [ag get realm](ag-get-realm.md) — Read a realm in the selected scope.
-- [ag get user](ag-get-user.md) — Read a user in the selected scope.
-- [ag get group](ag-get-group.md) — Read a group in the selected scope.
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

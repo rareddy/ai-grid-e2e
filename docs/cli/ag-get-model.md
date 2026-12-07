@@ -2,34 +2,41 @@
 
 # ag get model
 
-## Synopsis
-
-Read a model in the selected scope.
-
-Tenant browser sessions use the web Model endpoints API:
-`/maas-portal/gen-ai/api/v1/aaa/models?sources=maas`. End-user bearer tokens use
-`/maas-api/v1/models`. The CLI preserves native metadata and normalizes model IDs,
-readiness and endpoints. A running browser worker from before this endpoint update
-requires one logout/login cycle with the same session and TLS settings.
-
-Tenant scope is the default; --as provider selects the provider catalog and its credentials. The selector chooses API/identity scope, not impersonation. Exact names must match uniquely; use an ID to disambiguate.
+Show a model.
 
 ```text
-ag get model [-h] [--as {tenant,provider}] [-f FILENAME] [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get model [--as {tenant,provider}] [-f FILENAME] [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `models`.
+Also works as `ag get models`.
 
 ## Examples
 
 ```bash
-ag get model opt-125m
+# As the tenant user
+ag get model opt-125m --session acme-alice
+
+# In the provider catalog, with status
+ag get model acme-opt-125m --as provider -o json
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact model ID from the available list. |
+| `--as ACCESS` | Identity/API scope (default: tenant); provider uses platform credentials. One of: `tenant`, `provider`. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Default `--as tenant` shows models the signed-in user can use. `--as provider` reads the platform catalog.
+- After upgrading `ag`, log out and in once if tenant reads fail.
+
+## From a YAML file
 
 ```bash
 ag get --as tenant --session acme-alice -f - <<'YAML'
@@ -45,28 +52,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact model ID from the available list |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `tenant` | Identity/API scope (default: tenant); provider uses platform credentials Choices: `tenant`, `provider`. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag get model --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Tenant models](../tenant-models.md)
-- [Provider inventory](../provider-inventory.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

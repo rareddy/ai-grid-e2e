@@ -197,7 +197,7 @@ def verify_shared_profile(kc: Keycloak, shared_realm: str) -> None:
                     f"{name!r} requires multivalued={str(multi).lower()}, "
                     "view/edit permissions=[admin]. Contact platform engineering; "
                     "company administrators should not change the shared realm. "
-                    "See docs/users.md#shared-realm-prerequisite."
+                    "See docs/dev/shared-idp-profile-gap.md."
                 )
         elif profile.get("unmanagedAttributePolicy") != "ADMIN_EDIT":
             raise AgError(
@@ -206,7 +206,7 @@ def verify_shared_profile(kc: Keycloak, shared_realm: str) -> None:
                 f"{name!r} is undeclared and unmanagedAttributePolicy is not ADMIN_EDIT. "
                 "Contact platform engineering to reconcile the shared identity profile; "
                 "company administrators should not change the shared realm. "
-                "See docs/users.md#shared-realm-prerequisite."
+                "See docs/dev/shared-idp-profile-gap.md."
             )
 
 

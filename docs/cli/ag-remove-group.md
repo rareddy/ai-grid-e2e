@@ -2,28 +2,49 @@
 
 # ag remove group
 
-## Synopsis
-
-Remove an empty company realm group.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Requires ownership or explicit --allow-unmanaged and --confirm-group REALM/GROUP for automated deletion. Refuses members or subgroups.
+Delete an empty group from a company realm.
 
 ```text
-ag remove group [-h] [--apply | --dry-run] [--realm REALM] [--confirm-group REALM/GROUP]
+ag remove group [--apply | --dry-run] [--realm REALM] [--confirm-group REALM/GROUP]
                        [--allow-unmanaged] [-f FILENAME]
-                       [name] [shared configuration options]
-ag remove -f FILE [operation flags] [shared configuration options]
+                       [name] [common options]
+ag remove -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Preview
 ag remove group research --realm acme-corp --dry-run
+
+# Delete
+ag remove group research --realm acme-corp --apply --confirm-group acme-corp/research
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Group name/path. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--realm REALM` | Company realm containing the group. |
+| `--confirm-group REALM/GROUP` | Exact deletion target for CI. |
+| `--allow-unmanaged` | Allow deletion of an empty group without a utility ownership marker. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- Refuses groups that still have members or subgroups.
+
+## From a YAML file
 
 ```bash
 ag remove --dry-run -f - <<'YAML'
@@ -35,36 +56,9 @@ metadata:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Group name/path |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--realm` | string | `—` | Company realm containing the group |
-| `--confirm-group` | REALM/GROUP | `—` | Exact deletion target for CI |
-| `--allow-unmanaged` | flag | `false` | Allow deletion of an empty group without a utility ownership marker |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag remove group --help` for all accepted flags.
-
-## See Also
-
-- [ag remove](ag-remove.md) — parent command
-- [Groups](../groups.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag remove](ag-remove.md)
+- [Common options](common-options.md)

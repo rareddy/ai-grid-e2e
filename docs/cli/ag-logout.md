@@ -2,39 +2,36 @@
 
 # ag logout
 
-## Synopsis
-
-Close local managed browser sessions.
-
-Closes the named/default session, or all sessions in the configured environment with --all. --all and --session are exclusive. Acts immediately without --apply and reports session/NAME logged-out, or unchanged if it was already closed. A missing session exits 1 unless --ignore-not-found; --all with no sessions prints No resources found. This is local session cleanup, not global IdP logout or revocation of issued API keys. Omit --ephemeral.
+Close tenant browser sessions.
 
 ```text
-ag logout [-h] [--all] [shared configuration options]
+ag logout [--all] [common options]
 ```
 
 ## Examples
 
 ```bash
+# Close one session
 ag logout --session acme-alice
+
+# Close every session for this environment
 ag logout --all
 ```
 
-## Input
+## Parameters
 
-Use `--session NAME` for one identity or `--all` for the environment's sessions.
+| Parameter | What it does |
+| --- | --- |
+| `--all` | Close all sessions in this environment. |
 
-## Options
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--all` | flag | `false` | Close all sessions in this environment |
+## Notes
 
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Diagnostics](configuration.md#diagnostics). See `ag logout --help` for all accepted flags.
+- Closes the local browser session only; it does not revoke API keys or end SSO elsewhere.
+- A missing session is an error unless you add `--ignore-not-found`.
 
-## See Also
+## See also
 
-- [ag](README.md) — parent command
-- [Tenant authentication](../tenant-authentication.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

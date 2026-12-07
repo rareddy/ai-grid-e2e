@@ -44,7 +44,6 @@ from ai_grid_e2e.realm_cli import group_command as group_command
 from ai_grid_e2e.realm_cli import realm_arguments as realm_arguments
 from ai_grid_e2e.realm_cli import realm_command as realm_command
 from ai_grid_e2e.realm_cli import replay_arguments as replay_arguments
-from ai_grid_e2e.realm_cli import subscription_arguments as subscription_arguments
 from ai_grid_e2e.realm_cli import user_command as user_command
 from ai_grid_e2e.realm_cli import user_password as user_password
 from ai_grid_e2e.resource_cli import patch_arguments, provider_arguments
@@ -190,7 +189,6 @@ def dispatch(args: argparse.Namespace, argv: list[str]) -> int:
             "directory-read",
             "key-catalog",
             "inference",
-            "provider-usage",
         ):
             event(
                 "execution",

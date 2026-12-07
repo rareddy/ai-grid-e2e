@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections.abc import Callable
+from contextlib import redirect_stdout
 from typing import Any
 
 import yaml
@@ -27,8 +28,9 @@ def error_message(error: AgError, *, extra_flags: dict[str, str] | None = None) 
 
 
 def ask(label: str) -> str:
-    print(label, end="", file=sys.stderr, flush=True)
-    return input()
+    """Read one answer; the prompt goes to stderr so stdout carries only the result."""
+    with redirect_stdout(sys.stderr):
+        return input(label)
 
 
 def prompt(label: str, default: str | None = None) -> str:

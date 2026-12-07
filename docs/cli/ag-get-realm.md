@@ -2,18 +2,14 @@
 
 # ag get realm
 
-## Synopsis
-
-Read a realm in the selected scope.
-
-Uses direct Keycloak administration, the approved realm utility exception.
+Show a company realm.
 
 ```text
-ag get realm [-h] [-f FILENAME] [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get realm [-f FILENAME] [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `realms`.
+Also works as `ag get realms`.
 
 ## Examples
 
@@ -21,9 +17,20 @@ Aliases: `realms`.
 ag get realm acme-corp
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Company realm name. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+
+## From a YAML file
 
 ```bash
 ag get -f - <<'YAML'
@@ -34,26 +41,9 @@ metadata:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Company realm name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag get realm --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Create realm](../create-realm.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

@@ -2,15 +2,11 @@
 
 # ag undeploy
 
-## Synopsis
-
-Undeploy a workload through the cloud provider admin API.
-
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation.
+Remove a deployed model.
 
 ```text
-ag undeploy [-h] [-f FILENAME] {model} ...
-ag undeploy -f FILE [operation flags] [shared configuration options]
+ag undeploy [-f FILENAME] {model} ...
+ag undeploy -f FILE [options]
 ```
 
 ## Examples
@@ -19,9 +15,17 @@ ag undeploy -f FILE [operation flags] [shared configuration options]
 ag undeploy model acme-opt-125m --dry-run
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+## Notes
+
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+
+## From a YAML file
 
 ```bash
 ag undeploy --dry-run -f - <<'YAML'
@@ -37,21 +41,15 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## Commands
 
-## Options
+| Command | What it does |
+| --- | --- |
+| [ag undeploy model](ag-undeploy-model.md) | Remove a deployed model. |
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
+## See also
 
-## See Also
-
-- [ag](README.md) — parent command
-- [ag undeploy model](ag-undeploy-model.md) — Remove a model deployment from the provider catalog.
-- [Models](../models.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

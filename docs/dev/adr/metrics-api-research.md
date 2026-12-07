@@ -1,6 +1,6 @@
 # Metrics and usage API findings
 
-Implementation follow-up: [ag get usage](../usage.md) now reads recorded usage metrics
+Implementation follow-up: [ag get usage](../../cli/ag-get-usage.md) now reads recorded usage metrics
 and selected log attributes through the CPA relay described below.
 
 Source inspection on 2026-11-08. These are API findings, not implemented `ag`

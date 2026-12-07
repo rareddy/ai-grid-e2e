@@ -2,17 +2,13 @@
 
 # ag list users
 
-## Synopsis
-
-Read users in the selected scope.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.
+List users in a company realm.
 
 ```text
-ag list users [-h] [--realm REALM] [name] [shared configuration options]
+ag list users [--realm REALM] [name] [common options]
 ```
 
-Aliases: `user`.
+Also works as `ag list user`.
 
 ## Examples
 
@@ -20,29 +16,20 @@ Aliases: `user`.
 ag list users --realm acme-corp
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Username. |
+| `--realm REALM` | Realm containing the user. |
 
-## Arguments
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Username |
+## Notes
 
-## Options
+- Runs as the Keycloak admin for the company realm (reference IdP only).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--realm` | string | `—` | Realm containing the user |
+## See also
 
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag list users --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Users](../users.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

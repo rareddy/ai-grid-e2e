@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ai_grid_e2e.audit import event, replay
+from ai_grid_e2e.cli_support import ask
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import AgError
 
@@ -38,8 +39,7 @@ def confirm_target(
         if source == "terminal":
             question = f"Type {confirmation.resource} target '{confirmation.target}' to confirm: "
             if reader is None:
-                print(question, end="", file=sys.stderr, flush=True)
-                value = input()
+                value = ask(question)
             else:
                 value = reader(question)
     accepted = value == confirmation.target

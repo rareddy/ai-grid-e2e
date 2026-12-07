@@ -2,63 +2,68 @@
 
 # ag list usage
 
-## Synopsis
-
-Fetch usage-log request counts, recorded tokens or individual records, as provider or tenant.
-
-Default --as provider uses cloud provider admin credentials and the provider API: read-only, browser-free CPA console/Perses API calls. --as tenant uses the signed-in tenant user's browser session instead (described below). Provider and tenant visibility differ. Discovers the configured project and exposed Loki datasource; if several exist, choose --datasource or set provider.usage-datasource in the environment file (the flag wins). No direct Loki access or tenant/provider credential fallback. Defaults to a summary; --summary is optional. Summaries aggregate all matching ingested records in a fixed (start,end] window: request counts by response type and recorded total/prompt/completion tokens from hit records. Missing token samples are null, not zero. Default grouping is model; repeat --group-by for organization, user, subscription or cluster. Filters are exact values. --usage-cluster filters log attribution; --cluster selects the provider hosting cluster. Log records contain selected attributes only, omitting raw bodies and unknown fields. --limit N selects individual logs instead of a summary (1–1000 records); truncated is explicit. --limit cannot be combined with --summary or --group-by. Default lookback is 1h, maximum 7d. --start excludes --since; timestamps require timezone and whole-second precision. Queries reject warnings and unexpected result shapes. Capture/ingestion gaps, fallback zero tokens and producer-cluster labels do not establish billing completeness or inference-spoke attribution. Audit excludes queries/results; resolved replay pins the absolute window. Output may contain user/organization metadata. With --as tenant, reads as the signed-in tenant user through the portal's Perses proxy (the same session as other tenant commands; no provider credentials). The datasource is the one the portal's usage dashboard uses for this user: --scope own (default) is the user's own usage; --scope organization is the whole organization and needs an organization admin. maas-api restricts every tenant query to the caller's organization, so organization filters cannot widen it. --datasource is provider-only and --scope is tenant-only. Text output is a table of the rows (window on stderr); -o json/yaml returns one report object with the window, filters and rows; -o name is refused.
+Show request and token usage, as provider or tenant.
 
 ```text
-ag list usage [-h] [--as {provider,tenant}] [--scope {own,organization}] [--summary]
+ag list usage [--as {provider,tenant}] [--scope {own,organization}] [--summary]
                      [--since SINCE | --start START] [--end END] [--datasource DATASOURCE]
                      [--model FILTER_MODEL] [--organization-id FILTER_ORGANIZATION]
                      [--user-id FILTER_USER] [--subscription FILTER_SUBSCRIPTION]
                      [--usage-cluster FILTER_CLUSTER]
-                     [--group-by {model,organization,user,subscription,cluster}] [--limit LIMIT] [shared configuration options]
+                     [--group-by {model,organization,user,subscription,cluster}] [--limit LIMIT] [common options]
 ```
 
 ## Examples
 
 ```bash
-ag list usage --since 1h --model smollm2-135m-instruct
-ag list usage --since 1d --limit 20 -o json
-ag list usage --since 1h --organization-id ORGANIZATION_UUID --group-by user --group-by model -o json
+# Last hour, summarised by model
+ag list usage
+
+# Last day, by organization and user
+ag list usage --since 1d --group-by organization --group-by user
+
+# The 20 most recent requests
+ag list usage --since 1d --limit 20
+
+# Your own usage as a tenant user
 ag list usage --as tenant --session alice-coke --since 1h
+
+# Your organization's usage (organization admins)
 ag list usage --as tenant --session alice-coke --scope organization --group-by user
 ```
 
-## Input
+## Parameters
 
-Pass time windows, filters and `--summary` as command-line options. Use `-o json` for JSON output. The command reads provider-scoped usage.
+| Parameter | What it does |
+| --- | --- |
+| `--as ACCESS` | Identity/API scope (default: provider, CPA relay); tenant reads through the portal as the signed-in user, limited to their organization. One of: `provider`, `tenant`. |
+| `--scope SCOPE` | Tenant only: own (default) is the signed-in user's usage; organization is the whole organization, for organization admins. One of: `own`, `organization`. |
+| `--summary` | Aggregate request/token metrics (default); cannot combine with --limit. |
+| `--since SINCE` | Lookback duration, e.g. 30m, 1h, 1d; default 1h, maximum 7d. |
+| `--start START` | Start RFC3339 timestamp with timezone, whole-second precision. |
+| `--end END` | End RFC3339 timestamp; defaults to the current UTC second. |
+| `--datasource DATASOURCE` | Exposed Loki datasource name; default provider.usage-datasource, else the only one exposed. |
+| `--model FILTER_MODEL` | Exact model value in usage records. |
+| `--organization-id FILTER_ORGANIZATION` | Exact organization value in usage records. |
+| `--user-id FILTER_USER` | Exact user value in usage records. |
+| `--subscription FILTER_SUBSCRIPTION` | Exact subscription value in usage records. |
+| `--usage-cluster FILTER_CLUSTER` | Exact cluster value in usage records. |
+| `--group-by GROUP_BY` | Summary grouping; repeat as needed, default model. One of: `model`, `organization`, `user`, `subscription`, `cluster`. Repeatable. |
+| `--limit LIMIT` | List this many individual log records instead of a summary (1–1000). |
 
-## Options
+Use at most one of `--since`, `--start`.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Identity/API scope (default: provider, CPA relay); tenant reads through the portal as the signed-in user, limited to their organization Choices: `provider`, `tenant`. |
-| `--scope` | string | `—` | Tenant only: own (default) is the signed-in user's usage; organization is the whole organization, for organization admins Choices: `own`, `organization`. |
-| `--summary` | flag | `false` | Aggregate request/token metrics (default); cannot combine with --limit |
-| `--since` | string | `—` | Lookback duration, e.g. 30m, 1h, 1d; default 1h, maximum 7d |
-| `--start` | string | `—` | Start RFC3339 timestamp with timezone, whole-second precision |
-| `--end` | string | `—` | End RFC3339 timestamp; defaults to the current UTC second |
-| `--datasource` | string | `—` | Exposed Loki datasource name; default provider.usage-datasource, else the only one exposed |
-| `--model` | string | `—` | Exact model value in usage records |
-| `--organization-id` | string | `—` | Exact organization value in usage records |
-| `--user-id` | string | `—` | Exact user value in usage records |
-| `--subscription` | string | `—` | Exact subscription value in usage records |
-| `--usage-cluster` | string | `—` | Exact cluster value in usage records |
-| `--group-by` | string | `—` | Summary grouping; repeat as needed, default model Repeatable. Choices: `model`, `organization`, `user`, `subscription`, `cluster`. |
-| `--limit` | int | `—` | List this many individual log records instead of a summary (1–1000) |
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
 
-At most one of `--since`, `--start`.
+## Notes
 
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag list usage --help` for all accepted flags.
+- Default: provider view, last hour, request and token totals by model.
+- `--limit N` lists individual requests instead (up to 1000); `--group-by` changes the summary columns.
+- `--since 30m|1h|1d` (max 7 days) or `--start`/`--end` timestamps.
+- `--as tenant` uses the user signed in with `ag login`; `--scope organization` needs an organization admin.
+- Token totals are what was recorded; they are not a billing report.
 
-## See Also
+## See also
 
-- [ag list](ag-list.md) — parent command
-- [Usage](../usage.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

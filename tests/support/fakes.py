@@ -454,11 +454,18 @@ class FakeBrokerSecret(BrokerSecret):
                 "name": self.name,
                 "namespace": self.namespace,
                 "uid": f"uid-{len(self.store) + 1}",
+                "resourceVersion": "1",
                 "labels": {MANAGED_BY[0]: MANAGED_BY[1]},
                 "annotations": owner.annotations(),
             },
             "data": {KEY: base64.b64encode(value).decode()},
         }
 
-    def delete(self) -> None:
+    def delete(self, reviewed: dict[str, Any]) -> None:
+        current = self.store.get((self.namespace, self.name))
+        if current is not None and any(
+            current["metadata"].get(k) != reviewed["metadata"].get(k)
+            for k in ("uid", "resourceVersion")
+        ):
+            raise AgError("Cluster command failed (conflict).")
         self.store.pop((self.namespace, self.name), None)

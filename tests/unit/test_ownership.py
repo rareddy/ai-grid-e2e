@@ -164,3 +164,13 @@ def test_unmanaged_policy_refuses_then_warns_only_when_allowed():
     ]
     with pytest.raises(AgError, match="no creation receipt found"):
         require_owned(False, "organization", allow_unmanaged=False, evidence="creation receipt")
+
+
+def test_overlapping_stores_for_one_scope_keep_both_receipts(tmp_path):
+    first, second = store(tmp_path), store(tmp_path)
+    first.record({"id": "key-1", "name": "qe-1"})
+    second.record({"id": "key-2", "name": "qe-2"})  # opened before key-1 was written
+    assert set(store(tmp_path).records) == {"key-1", "key-2"}
+    with second.locked() as held:
+        held.discard("key-1")  # already holds the lock: no second acquisition
+    assert set(store(tmp_path).records) == {"key-2"}

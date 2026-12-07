@@ -9,7 +9,7 @@ from ai_grid_e2e import broker_secrets
 from ai_grid_e2e.broker_secrets import BrokerSecret, SecretOwner, ensure_secret
 from ai_grid_e2e.cluster_discovery import ClusterAccess
 from ai_grid_e2e.environment import Cluster, Environment
-from ai_grid_e2e.errors import ConfigError
+from ai_grid_e2e.errors import AgError, ConfigError
 
 VALUE = b"private-broker-credential-123"
 
@@ -66,3 +66,40 @@ def test_hub_and_namespace_come_from_provider_configuration(listed_contexts):
     with pytest.raises(ConfigError, match="needs the hub cluster"):
         with broker_secrets.open_broker_secret(None, "acme-broker"):
             pass
+
+
+def test_removal_deletes_only_the_reviewed_secret_version(monkeypatch):
+    owner = SecretOwner("https://kc.test", "acme", "realm-id")
+    stored = {
+        "kind": "Secret",
+        "metadata": {
+            "name": "acme-broker",
+            "uid": "uid-1",
+            "resourceVersion": "7",
+            "labels": dict([broker_secrets.MANAGED_BY]),
+            "annotations": owner.annotations(),
+        },
+    }
+    calls = []
+
+    def oc(arguments, access, *, stdin=None):
+        calls.append((arguments, stdin))
+        if arguments[0] == "get":
+            return json.dumps(stored) if stored else ""
+        stored.clear()
+        return ""
+
+    monkeypatch.setattr(broker_secrets, "oc", oc)
+    target = BrokerSecret("acme-broker", "idp", ClusterAccess("hub", "hub"))
+    plan = broker_secrets.plan_secret_removal(target, owner)
+    # Another operation edits the Secret after review: same uid, new version.
+    stored["metadata"]["resourceVersion"] = "8"
+    with pytest.raises(AgError, match="changed after review"):
+        broker_secrets.remove_secret(plan, owner)
+    assert stored and all(arguments[0] == "get" for arguments, _ in calls)
+    # Unchanged: the API server is asked to enforce the reviewed uid and version.
+    plan = broker_secrets.plan_secret_removal(target, owner)
+    broker_secrets.remove_secret(plan, owner)
+    arguments, body = next(call for call in calls if call[0][0] == "delete")
+    assert arguments[:3] == ["delete", "--raw", "/api/v1/namespaces/idp/secrets/acme-broker"]
+    assert json.loads(body)["preconditions"] == {"uid": "uid-1", "resourceVersion": "8"}

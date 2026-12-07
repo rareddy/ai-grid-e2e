@@ -2,37 +2,29 @@
 
 # ag get sessions
 
-## Synopsis
-
-Read a sessions in the selected scope.
-
-Lists local managed browser-session metadata in the configured environment. No positional name is accepted; --session filters one identity. Does not initiate login and is not a product API inventory. Omit --ephemeral.
+List local tenant browser sessions.
 
 ```text
-ag get sessions [-h] [shared configuration options]
+ag get sessions [common options]
 ```
 
 ## Examples
 
 ```bash
 ag get sessions
+ag get sessions --session acme-alice
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
 
-## Options
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
+## Notes
 
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Diagnostics](configuration.md#diagnostics). See `ag get sessions --help` for all accepted flags.
+- Lists local browser sessions for this environment and whether they are signed in.
 
-## See Also
+## See also
 
-- [ag get](ag-get.md) — parent command
-- [Tenant authentication](../tenant-authentication.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

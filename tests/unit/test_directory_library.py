@@ -281,7 +281,7 @@ def test_cli_apply_refuses_a_change_during_interactive_preview(
     install_cli(directory, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
 
-    def consent():
+    def consent(*_):
         server.data[path]["firstName"] = "Changed during preview"
         return "y"
 

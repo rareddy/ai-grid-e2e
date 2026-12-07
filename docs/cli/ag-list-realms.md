@@ -2,17 +2,13 @@
 
 # ag list realms
 
-## Synopsis
-
-Read realms in the selected scope.
-
-Uses direct Keycloak administration, the approved realm utility exception. The table shows each realm's NAME (the value for --realm), ID, ENABLED and DISPLAY NAME; -o json returns the same fields.
+List company realms.
 
 ```text
-ag list realms [-h] [name] [shared configuration options]
+ag list realms [name] [common options]
 ```
 
-Aliases: `realm`.
+Also works as `ag list realm`.
 
 ## Examples
 
@@ -20,27 +16,20 @@ Aliases: `realm`.
 ag list realms
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Company realm name. |
 
-## Arguments
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Company realm name |
+## Notes
 
-## Options
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows NAME (the value for `--realm`), ID, ENABLED and DISPLAY NAME.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
+## See also
 
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag list realms --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Create realm](../create-realm.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

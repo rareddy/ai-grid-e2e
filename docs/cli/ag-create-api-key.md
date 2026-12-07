@@ -2,39 +2,59 @@
 
 # ag create api-key
 
-## Synopsis
-
-Create a key for one eligible subscription as the signed-in tenant user.
-
-Uses the selected tenant identity, never a provider administrator. Reuses a session already signed in with ag login (or an --user-token-env end-user token); it never signs in itself, and a session that is not signed in is an error. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. --subscription is the exact accessible subscription_id_header, not an assumed provider display name. With -i and no --subscription, a single accessible subscription is selected automatically; otherwise each is offered as yes/no. The subscription determines models and token limits. The one-time secret is saved privately; --secret-file must be a new file unless --overwrite-secret-file is supplied. Keep the user/environment-scoped ownership receipt for revocation.
-
-`--overwrite-secret-file` permits atomic replacement of your existing private
-regular file, including the default output path. Creation failures preserve the old
-file; replacement failures retain the new secret in a private `.pending` file named
-in the error. Symlinks, directories and public files are refused. The option does
-not rotate an existing active owned key, recover its secret or revoke the prior
-file's remote key. Without the option, existing output stops minting.
+Create an API key for one of your subscriptions.
 
 ```text
-ag create api-key [-h] [--apply | --dry-run] [--state-dir STATE_DIR]
+ag create api-key [--apply | --dry-run] [--state-dir STATE_DIR]
                          [--subscription SUBSCRIPTION] [--expires-in EXPIRES_IN]
                          [--description DESCRIPTION] [--secret-file SECRET_FILE]
                          [--overwrite-secret-file] [-f FILENAME]
-                         [name] [shared configuration options]
-ag create -f FILE [operation flags] [shared configuration options]
+                         [name] [common options]
+ag create -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Choose the subscription interactively
 ag create api-key alice-inference --session acme-alice -i
-ag create api-key alice-inference --subscription acme-standard --secret-file .secrets/alice-inference.key --apply
+
+# Unattended
+ag create api-key alice-inference --session acme-alice --subscription acme-standard --secret-file .secrets/alice-inference.key --apply
+
+# Replace an existing key file
 ag create api-key alice-inference --session acme-alice --subscription acme-standard --secret-file .secrets/alice-inference.key --overwrite-secret-file --apply
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Key name (or key ID for removal). |
+| `--apply` | Execute the previewed write after applicable confirmation/ownership checks. |
+| `--dry-run` | Preview without writing, including in interactive mode. |
+| `--state-dir STATE_DIR` | Ownership directory (default: AG_STATE_DIR/api-keys or .state/api-keys). |
+| `--subscription SUBSCRIPTION` | Subscription ID, as shown by ag list subscriptions --session NAME. |
+| `--expires-in EXPIRES_IN` | Positive duration, e.g. 8h or 30d. Default: `30d`. |
+| `--description DESCRIPTION` | Free-text description. |
+| `--secret-file SECRET_FILE` | Private key output; a new mode-0600 file by default. |
+| `--overwrite-secret-file` | Replace an existing private output file when minting a new key. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the tenant user signed in with `ag login --session NAME`; it never signs in itself.
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- The key is written once to `--secret-file` (mode 0600); it is never shown again. Use it with `ag query --api-key-file`.
+- `--subscription` is the subscription ID; with `-i` you pick from your eligible ones.
+- The file must be new unless you add `--overwrite-secret-file` (that does not revoke the old key).
+- A local receipt records the key so `ag remove api-key` can revoke it later.
+
+## From a YAML file
 
 ```bash
 ag create --session acme-alice --dry-run --secret-file .secrets/alice-inference.key -f - <<'YAML'
@@ -48,39 +68,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Key name (or key ID for removal) |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed write after applicable confirmation/ownership checks. |
-| `--dry-run` | flag | `false` | Preview without writing, including in interactive mode. |
-| `--state-dir` | path | `—` | Ownership directory (default: AG_STATE_DIR/api-keys or .state/api-keys) |
-| `--subscription` | string | `—` | Exact accessible subscription_id_header |
-| `--expires-in` | string | `30d` | Positive duration, e.g. 8h or 30d |
-| `--description` | string | `` | Resource description. |
-| `--secret-file` | path | `—` | Private key output; a new mode-0600 file by default |
-| `--overwrite-secret-file` | flag | `false` | Replace an existing private output file when minting a new key |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Diagnostics](configuration.md#diagnostics). See `ag create api-key --help` for all accepted flags.
-
-## See Also
-
-- [ag create](ag-create.md) — parent command
-- [Api keys](../api-keys.md)
-- [Tenant authentication](../tenant-authentication.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag create](ag-create.md)
+- [Common options](common-options.md)

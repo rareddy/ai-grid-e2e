@@ -2,11 +2,9 @@
 command:
 - get
 - realm
-summary: Read a realm in the selected scope.
+summary: Show a company realm.
 examples:
 - ag get realm acme-corp
-guides:
-- create-realm.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Realm
@@ -15,4 +13,4 @@ manifest:
 manifest_options: []
 ---
 
-Uses direct Keycloak administration, the approved realm utility exception.
+- Runs as the Keycloak admin for the company realm (reference IdP only).

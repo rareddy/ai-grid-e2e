@@ -2,12 +2,14 @@
 command:
 - patch
 - user
-summary: Patch a user's enabled state, direct groups or organization broker roles.
+summary: Enable or disable a user, or change their groups or roles.
 examples:
-- ag patch user bob --realm acme-corp -p '{"enabled":false}'
-guides:
-- resource-utilities.md
-- command-identities.md
+- '# Disable a user'
+- ag patch user bob --realm acme-corp -p '{"enabled":false}' --apply
+- '# Replace group membership'
+- ag patch user bob --realm acme-corp -p '{"groups":["research"]}'
+- '# Make the user an organization admin'
+- ag patch user bob --realm acme-corp -p '{"roles":["users","admins"]}'
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: User
@@ -26,8 +28,7 @@ manifest_options:
 - '{"enabled":false}'
 ---
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. groups replaces direct membership with existing group paths; roles replaces only saas-broker users/admins assignments. Omitted fields and unrelated roles, email, password and attributes are preserved. Empty arrays remove those grants. No Keycloak atomic transaction/version guarantee exists; failure can leave a partial update. Disabling users or removing grants does not revoke issued API keys. Supply exactly one of --patch/-p or --patch-file. Shared deletion flags are not used for patches.
-
-The preview captures directory state. Apply refuses changes since that preview,
-then verifies the affected fields after writes. Python callers use
-plan_user_patch/apply_user_patch in keycloak.users; see the automation guide.
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Fields: `enabled`, `groups` (replaces direct membership), `roles` (`users`/`admins`). Everything else is kept; `[]` removes all.
+- Refuses if the user changed since the preview. Disabling does not revoke API keys.

@@ -2,46 +2,34 @@
 
 # ag list api-keys
 
-## Synopsis
-
-Read api-keys in the selected scope.
-
-Uses the selected tenant identity, never a provider administrator. Reuses a session already signed in with ag login (or an --user-token-env end-user token); it never signs in itself, and a session that is not signed in is an error. Lists this user's selected key metadata only; neither secrets nor hashes are returned. Reading does not require a utility ownership receipt. Exact names must match uniquely; use an ID to disambiguate.
+List your API keys.
 
 ```text
-ag list api-keys [-h] [name] [shared configuration options]
+ag list api-keys [name] [common options]
 ```
 
-Aliases: `api-key`.
+Also works as `ag list api-key`.
 
 ## Examples
 
 ```bash
-ag list api-keys
+ag list api-keys --session acme-alice
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact model ID from the available list. |
 
-## Arguments
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact model ID from the available list |
+## Notes
 
-## Options
+- Runs as the tenant user signed in with `ag login --session NAME`; it never signs in itself.
+- Shows key metadata, never the secrets.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
+## See also
 
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Diagnostics](configuration.md#diagnostics). See `ag list api-keys --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Resource utilities](../resource-utilities.md)
-- [Api keys](../api-keys.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

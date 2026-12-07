@@ -2,16 +2,14 @@
 command:
 - create
 - api-key
-summary: Create a key for one eligible subscription as the signed-in tenant user.
+summary: Create an API key for one of your subscriptions.
 examples:
+- '# Choose the subscription interactively'
 - ag create api-key alice-inference --session acme-alice -i
-- ag create api-key alice-inference --subscription acme-standard --secret-file .secrets/alice-inference.key
-  --apply
-- ag create api-key alice-inference --session acme-alice --subscription acme-standard
-  --secret-file .secrets/alice-inference.key --overwrite-secret-file --apply
-guides:
-- api-keys.md
-- tenant-authentication.md
+- '# Unattended'
+- ag create api-key alice-inference --session acme-alice --subscription acme-standard --secret-file .secrets/alice-inference.key --apply
+- '# Replace an existing key file'
+- ag create api-key alice-inference --session acme-alice --subscription acme-standard --secret-file .secrets/alice-inference.key --overwrite-secret-file --apply
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: APIKey
@@ -28,11 +26,9 @@ manifest_options:
 - .secrets/alice-inference.key
 ---
 
-Uses the selected tenant identity, never a provider administrator. Reuses a session already signed in with ag login (or an --user-token-env end-user token); it never signs in itself, and a session that is not signed in is an error. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. --subscription is the exact accessible subscription_id_header, not an assumed provider display name. With -i and no --subscription, a single accessible subscription is selected automatically; otherwise each is offered as yes/no. The subscription determines models and token limits. The one-time secret is saved privately; --secret-file must be a new file unless --overwrite-secret-file is supplied. Keep the user/environment-scoped ownership receipt for revocation.
-
-`--overwrite-secret-file` permits atomic replacement of your existing private
-regular file, including the default output path. Creation failures preserve the old
-file; replacement failures retain the new secret in a private `.pending` file named
-in the error. Symlinks, directories and public files are refused. The option does
-not rotate an existing active owned key, recover its secret or revoke the prior
-file's remote key. Without the option, existing output stops minting.
+- Runs as the tenant user signed in with `ag login --session NAME`; it never signs in itself.
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- The key is written once to `--secret-file` (mode 0600); it is never shown again. Use it with `ag query --api-key-file`.
+- `--subscription` is the subscription ID; with `-i` you pick from your eligible ones.
+- The file must be new unless you add `--overwrite-secret-file` (that does not revoke the old key).
+- A local receipt records the key so `ag remove api-key` can revoke it later.

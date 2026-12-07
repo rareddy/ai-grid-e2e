@@ -2,12 +2,9 @@
 command:
 - create
 - group
-summary: Define a group in a company realm.
+summary: Create a group in a company realm.
 examples:
-- ag create group research --realm acme-corp --dry-run
-guides:
-- groups.md
-- command-identities.md
+- ag create group research --realm acme-corp --apply
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Group
@@ -18,4 +15,6 @@ manifest_options:
 - --dry-run
 ---
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Creates a directory definition; users select membership separately. Existing groups are discovered dynamically without synthetic additions.
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Add users to it with `ag create user --group` or `ag patch user`.

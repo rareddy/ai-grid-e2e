@@ -2,35 +2,52 @@
 
 # ag remove realm
 
-## Synopsis
-
-Delete a company realm after checking its dependencies.
-
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Uses Keycloak administration. Requires ownership inventory or explicit --allow-unmanaged and exact realm confirmation. Protects shared realms including saas/main, refuses active organization/IdP dependencies, and preserves organizations and their IdPs. Inspect the full deletion plan before applying. Typed deletion prompts require --interactive; otherwise provide the exact --confirm-* flag, even with a terminal attached.
-
-After confirmed realm absence, deletes the CPA broker Secret (--secret-name, default
-REALM-broker) on the hub if this realm created it and it is unchanged since review,
-and the organization IdP config file (--idp-file) if unchanged. Any other Secret or
-an edited file is retained, including with --allow-unmanaged. Failed remote deletion
-keeps both; interrupted cleanup can be retried.
+Delete a company realm.
 
 ```text
-ag remove realm [-h] [--apply | --dry-run] [--secret-name SECRET_NAME] [--idp-file IDP_FILE]
+ag remove realm [--apply | --dry-run] [--secret-name SECRET_NAME] [--idp-file IDP_FILE]
                        [--confirm-realm NAME] [--allow-unmanaged] [-f FILENAME]
-                       [name] [shared configuration options]
-ag remove -f FILE [operation flags] [shared configuration options]
+                       [name] [common options]
+ag remove -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Preview
 ag remove realm acme-corp --dry-run
+
+# Delete
 ag remove realm acme-corp --apply --confirm-realm acme-corp
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Company realm name. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--secret-name SECRET_NAME` | CPA broker Secret on the hub; default REALM-broker (removed only if this realm created it). |
+| `--idp-file IDP_FILE` | Organization IdP config for ag create organization --idp-config-file; default idp/REALM.json beside the environment file (removed only if unchanged). |
+| `--confirm-realm NAME` | Explicit deletion confirmation for CI; must exactly match the realm name. |
+| `--allow-unmanaged` | Delete a reviewed untracked realm; preserves organizations/IdPs. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- Refuses while an organization still uses the realm; remove the organization first.
+- Only realms created by `ag` are removed unless you add `--allow-unmanaged`. `saas`, `main` and protected realms are never removed.
+- Also removes the hub Secret and `idp/REALM.json` if unchanged since creation.
+
+## From a YAML file
 
 ```bash
 ag remove --dry-run -f - <<'YAML'
@@ -41,36 +58,9 @@ metadata:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Company realm name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--secret-name` | string | `—` | CPA broker Secret on the hub; default REALM-broker (removed only if this realm created it) |
-| `--idp-file` | path | `—` | Organization IdP config for ag create organization --idp-config-file; default idp/REALM.json beside the environment file (removed only if unchanged) |
-| `--confirm-realm` | NAME | `—` | Explicit deletion confirmation for CI; must exactly match the realm name |
-| `--allow-unmanaged` | flag | `false` | Delete a reviewed untracked realm; preserves organizations/IdPs |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag remove realm --help` for all accepted flags.
-
-## See Also
-
-- [ag remove](ag-remove.md) — parent command
-- [Create realm](../create-realm.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag remove](ag-remove.md)
+- [Common options](common-options.md)

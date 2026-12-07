@@ -121,20 +121,27 @@ class BrokerSecret:
             context=self.context,
         )
 
-    def delete(self) -> None:
-        oc(
-            [
-                "delete",
-                "secret",
-                self.name,
-                "-n",
-                self.namespace,
-                "--ignore-not-found",
-                "--wait=true",
-                "--request-timeout=30s",
-            ],
-            self.hub(),
-        )
+    def delete(self, reviewed: dict[str, Any]) -> None:
+        """Delete only the reviewed object: the API server enforces its uid and version."""
+        meta = reviewed.get("metadata", {})
+        preconditions = {"uid": meta.get("uid"), "resourceVersion": meta.get("resourceVersion")}
+        if not all(preconditions.values()):
+            raise AgError("Reviewed broker Secret has no uid or resourceVersion; not removed.")
+        options = {"kind": "DeleteOptions", "apiVersion": "v1", "preconditions": preconditions}
+        path = f"/api/v1/namespaces/{self.namespace}/secrets/{self.name}"
+        try:
+            oc(
+                ["delete", "--raw", path, "-f", "-", "--request-timeout=30s"],
+                self.hub(),
+                stdin=json.dumps(options),
+            )
+        except AgError:
+            current = self.read()
+            if current is None:
+                return
+            if same_object(current, reviewed):
+                raise
+            raise AgError("Broker Secret changed after review; it was not removed.") from None
         event(
             "broker_secret_deleted",
             secret_name=self.name,
@@ -250,6 +257,12 @@ def plan_secret_removal(target: BrokerSecret, owner: SecretOwner) -> SecretPlan:
     )
 
 
+def same_object(current: dict[str, Any], reviewed: dict[str, Any]) -> bool:
+    """Same uid and resourceVersion: no edit happened since the review."""
+    now, then = current.get("metadata", {}), reviewed.get("metadata", {})
+    return all(now.get(k) == then.get(k) for k in ("uid", "resourceVersion"))
+
+
 def remove_secret(plan: SecretPlan, owner: SecretOwner) -> None:
     """Delete only the Secret reviewed in ``plan``, if it is still the same owned object."""
     if plan.existing is None:
@@ -257,10 +270,9 @@ def remove_secret(plan: SecretPlan, owner: SecretOwner) -> None:
     current = plan.target.read()
     if current is None:
         return
-    uid = plan.existing.get("metadata", {}).get("uid")
-    if not owner.owns(current) or current.get("metadata", {}).get("uid") != uid:
+    if not owner.owns(current) or not same_object(current, plan.existing):
         raise AgError("Broker Secret changed after review; it was not removed.")
-    plan.target.delete()
+    plan.target.delete(plan.existing)
     if plan.target.read() is not None:
         raise AgError("Broker Secret is still present after deletion; inspect before retrying.")
 

@@ -2,26 +2,40 @@
 
 # ag create group
 
-## Synopsis
-
-Define a group in a company realm.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Creates a directory definition; users select membership separately. Existing groups are discovered dynamically without synthetic additions.
+Create a group in a company realm.
 
 ```text
-ag create group [-h] [--apply | --dry-run] [--realm REALM] [-f FILENAME] [name] [shared configuration options]
-ag create -f FILE [operation flags] [shared configuration options]
+ag create group [--apply | --dry-run] [--realm REALM] [-f FILENAME] [name] [common options]
+ag create -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
-ag create group research --realm acme-corp --dry-run
+ag create group research --realm acme-corp --apply
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Group name/path. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--realm REALM` | Company realm containing the group. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Add users to it with `ag create user --group` or `ag patch user`.
+
+## From a YAML file
 
 ```bash
 ag create --dry-run -f - <<'YAML'
@@ -33,34 +47,9 @@ metadata:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Group name/path |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--realm` | string | `—` | Company realm containing the group |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag create group --help` for all accepted flags.
-
-## See Also
-
-- [ag create](ag-create.md) — parent command
-- [Groups](../groups.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag create](ag-create.md)
+- [Common options](common-options.md)

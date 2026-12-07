@@ -29,8 +29,8 @@ def test_all_commands_aliases_and_examples_are_covered() -> None:
         assert command.aliases == (("models",) if verb == "get" else ("model",))
     # pages() validates every reviewed example using parse_args, without dispatch.
     generated = cli_reference.pages(root)
-    assert "ag get model [-h]" in generated["ag-get-model.md"]
-    assert "ag list models [-h]" in generated["ag-list-models.md"]
+    assert "ag get model [--as {tenant,provider}]" in generated["ag-get-model.md"]
+    assert "Also works as `ag list model`." in generated["ag-list-models.md"]
 
 
 def test_generated_links_resolve() -> None:
@@ -48,9 +48,10 @@ def test_parser_drift_changes_reference() -> None:
     command.parser.add_argument("--new-option", type=int, default=42, help="New inference option")
     changed = cli_reference.pages(root)
     assert original["ag-query.md"] != changed["ag-query.md"]
-    assert "| `--new-option` | int | `42` | New inference option |" in changed["ag-query.md"]
+    row = "| `--new-option NEW_OPTION` | New inference option. Default: `42`. |"
+    assert row in changed["ag-query.md"]
     command.parser.set_defaults(new_option=99)
-    assert "| `--new-option` | int | `99` |" in cli_reference.pages(root)["ag-query.md"]
+    assert "Default: `99`." in cli_reference.pages(root)["ag-query.md"]
 
 
 def test_new_commands_require_reviewed_metadata() -> None:
@@ -134,7 +135,7 @@ def test_resource_file_examples_parse_without_live_access(monkeypatch: pytest.Mo
         args = root.parse_args(argv)
         assert not args.interactive
         page = generated["ag-" + "-".join(path) + ".md"]
-        assert "## Resource file" in page
+        assert "## From a YAML file" in page
         assert yaml.safe_dump(reference.manifest, sort_keys=False).rstrip() in page
         if path[0] in ("create", "remove", "deploy", "undeploy", "patch"):
             assert args.dry_run and not args.apply

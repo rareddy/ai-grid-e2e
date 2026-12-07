@@ -2,47 +2,35 @@
 
 # ag list subscriptions
 
-## Synopsis
-
-Read subscriptions in the selected scope.
-
-Tenant scope defaults to the authenticated domain admin's administered inventory. --as provider reads the platform catalog. API-key creation uses personal eligible subscriptions, which can differ from this administered inventory. Exact names must match uniquely; use an ID to disambiguate.
+List subscriptions.
 
 ```text
-ag list subscriptions [-h] [--as {tenant,provider}] [name] [shared configuration options]
+ag list subscriptions [--as {tenant,provider}] [name] [common options]
 ```
 
-Aliases: `subscription`.
+Also works as `ag list subscription`.
 
 ## Examples
 
 ```bash
-ag list subscriptions
+ag list subscriptions --session acme-admin
+ag list subscriptions --as provider
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact administered subscription name. |
+| `--as ACCESS` | Identity/API scope (default: tenant); provider uses platform credentials. One of: `tenant`, `provider`. |
 
-## Arguments
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact administered subscription name |
+## Notes
 
-## Options
+- Same as `ag get subscription` without a name.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `tenant` | Identity/API scope (default: tenant); provider uses platform credentials Choices: `tenant`, `provider`. |
+## See also
 
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag list subscriptions --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Tenant subscriptions](../tenant-subscriptions.md)
-- [Provider inventory](../provider-inventory.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

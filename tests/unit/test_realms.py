@@ -104,7 +104,7 @@ def test_cli_deletion_requires_exact_realm_confirmation(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
     monkeypatch.setattr("sys.stdin.isatty", lambda: terminal)
-    monkeypatch.setattr("builtins.input", lambda: answer)
+    monkeypatch.setattr("builtins.input", lambda *_: answer)
     client_class = httpx.Client
 
     def client(**kwargs):

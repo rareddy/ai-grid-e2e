@@ -2,12 +2,9 @@
 command:
 - get
 - user
-summary: Read a user in the selected scope.
+summary: Show a user in a company realm.
 examples:
 - ag get user bob --realm acme-corp
-guides:
-- users.md
-- command-identities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: User
@@ -23,4 +20,4 @@ manifest:
 manifest_options: []
 ---
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.
+- Runs as the Keycloak admin for the company realm (reference IdP only).

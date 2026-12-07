@@ -2,11 +2,10 @@
 command:
 - list
 - realms
-summary: Read realms in the selected scope.
+summary: List company realms.
 examples:
 - ag list realms
-guides:
-- create-realm.md
 ---
 
-Uses direct Keycloak administration, the approved realm utility exception. The table shows each realm's NAME (the value for --realm), ID, ENABLED and DISPLAY NAME; -o json returns the same fields.
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows NAME (the value for `--realm`), ID, ENABLED and DISPLAY NAME.

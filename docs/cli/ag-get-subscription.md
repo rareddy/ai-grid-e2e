@@ -2,28 +2,41 @@
 
 # ag get subscription
 
-## Synopsis
-
-Read a subscription in the selected scope.
-
-Tenant scope defaults to the authenticated domain admin's administered inventory. --as provider reads the platform catalog. API-key creation uses personal eligible subscriptions, which can differ from this administered inventory. Exact names must match uniquely; use an ID to disambiguate. With --as provider, NAME is the generated subscription ID or the requested name kept in the display-name annotation.
+Show a subscription.
 
 ```text
-ag get subscription [-h] [--as {tenant,provider}] [-f FILENAME] [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get subscription [--as {tenant,provider}] [-f FILENAME] [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `subscriptions`.
+Also works as `ag get subscriptions`.
 
 ## Examples
 
 ```bash
-ag get subscription acme-standard
+# Subscriptions you administer (tenant admin)
+ag get subscription acme-standard --session acme-admin
+
+# The provider catalog entry
+ag get subscription acme-standard --as provider
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact administered subscription name. |
+| `--as ACCESS` | Identity/API scope (default: tenant); provider uses platform credentials. One of: `tenant`, `provider`. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Default `--as tenant`: subscriptions the signed-in admin administers. `--as provider`: the platform catalog.
+- Keys can only use subscriptions the user belongs to, which may differ from what an admin sees.
+
+## From a YAML file
 
 ```bash
 ag get --as tenant --session acme-alice -f - <<'YAML'
@@ -42,28 +55,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact administered subscription name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `tenant` | Identity/API scope (default: tenant); provider uses platform credentials Choices: `tenant`, `provider`. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag get subscription --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Tenant subscriptions](../tenant-subscriptions.md)
-- [Provider inventory](../provider-inventory.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

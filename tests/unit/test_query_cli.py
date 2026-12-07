@@ -116,12 +116,13 @@ def test_missing_gateway_fails_without_login_or_prompt(query_setup, capsys):
     assert "Provide --tenant-url or tenant.url" in capsys.readouterr().err
 
 
-def test_interactive_only_collects_missing_gateway(query_setup, monkeypatch):
+def test_interactive_only_collects_missing_gateway(query_setup, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     prompts = []
 
     def url_input(prompt):
         prompts.append(prompt)
+        print(prompt, end="")  # as the built-in input() does, to the current stdout
         return "https://grid.test"
 
     monkeypatch.setattr("builtins.input", url_input)
@@ -129,6 +130,9 @@ def test_interactive_only_collects_missing_gateway(query_setup, monkeypatch):
     assert main([*query_setup, "-i"]) == 0
     assert prompts == ["Tenant gateway HTTPS URL: "]
     assert len(calls) == 1
+    output = capsys.readouterr()
+    json.loads(output.out)  # stdout is only the response; the prompt went to stderr
+    assert "Tenant gateway HTTPS URL" in output.err
 
 
 @pytest.mark.parametrize("status", [302, 401, 403, 429])

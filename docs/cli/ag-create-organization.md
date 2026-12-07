@@ -2,38 +2,62 @@
 
 # ag create organization
 
-## Synopsis
-
-Create an organization through the provider Tenants API.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. NAME must be a lowercase DNS name. At least one domain is required (repeat --domain): CPA finds a user's organization, and its identity provider, by email domain. With -i and no --domain, a prompt collects comma-separated domains. An organization can be created without an IdP. For connected onboarding, provide an existing realm/issuer and preconfigured confidential broker client plus a CPA-readable Secret containing client-secret. --idp-config-file accepts CPA IdentityProvider JSON with Secret references, not inline secrets. The Secret reference (--client-secret-name or clientSecretSecretName) is a plain Kubernetes Secret name such as REALM-broker, without a namespace; invalid names are refused before CPA is called. The provider manages its IdP/organization association. This command does not create the upstream realm, client or Secret; for a reference realm, ag create realm writes the broker Secret and an IdP config file for --idp-config-file. Private UUID ownership receipts are stored in --state-dir.
-
-The broker Secret must exist in the namespace selected by CPA's
-AI_GRID_IDP_SECRET_NAMESPACE setting, with key client-secret. The current
-development deployment uses ai-grid-idp-secrets. A missing referenced Secret can
-produce HTTP 404 from Tenants/Create. Inspect organization inventory and verify
-these prerequisites before retrying; failed creation may leave partial state.
+Create an organization for a company.
 
 ```text
-ag create organization [-h] [--as {provider}] [--apply | --dry-run] [--state-dir STATE_DIR]
+ag create organization [--as {provider}] [--apply | --dry-run] [--state-dir STATE_DIR]
                               [--domain DOMAIN] [--realm REALM] [--keycloak-url KEYCLOAK_URL]
                               [--issuer ISSUER] [--broker-client-id BROKER_CLIENT_ID]
                               [--client-secret-name CLIENT_SECRET_NAME]
                               [--idp-config-file IDP_CONFIG_FILE] [-f FILENAME]
-                              [name] [shared configuration options]
-ag create -f FILE [operation flags] [shared configuration options]
+                              [name] [common options]
+ag create -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
-ag create organization acme-corp --domain acme.corp --dry-run
+# Onboard a realm made by ag create realm
+ag create organization acme-corp --domain acme.corp --idp-config-file idp/acme-corp.json --apply
+
+# Without an identity provider
+ag create organization acme-corp --domain acme.corp --apply
+
+# With your own IdP settings
 ag create organization acme-corp --realm acme-corp --keycloak-url https://keycloak.example.test --client-secret-name acme-corp-broker --domain acme.corp --dry-run
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
+| `--apply` | Execute the previewed write after applicable confirmation/ownership checks. |
+| `--dry-run` | Preview without writing, including in interactive mode. |
+| `--state-dir STATE_DIR` | Ownership directory (default: AG_STATE_DIR/organizations or .state/organizations). |
+| `--domain DOMAIN` | Company domain; repeat as needed. Repeatable. |
+| `--realm REALM` | Existing company realm; broker client must already exist. |
+| `--keycloak-url KEYCLOAK_URL` | Configured HTTPS base URL; no Keycloak calls. |
+| `--issuer ISSUER` | OIDC issuer; alternative to --realm/--keycloak-url. |
+| `--broker-client-id BROKER_CLIENT_ID` | Existing confidential OIDC broker client in the company realm. Default: `saas-broker`. |
+| `--client-secret-name CLIENT_SECRET_NAME` | Existing CPA Secret name, key client-secret. |
+| `--idp-config-file IDP_CONFIG_FILE` | CPA IdentityProvider JSON, references only. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- NAME is a lowercase DNS name; give at least one `--domain` (users are matched to the organization by email domain).
+- The client secret is referenced by Secret name, never passed in; it must exist in the CPA IdP Secret namespace (default `ai-grid-idp-secrets`) with key `client-secret`.
+- A missing Secret can show up as HTTP 404.
+
+## From a YAML file
 
 ```bash
 ag create --dry-run -f - <<'YAML'
@@ -49,41 +73,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `--apply` | flag | `false` | Execute the previewed write after applicable confirmation/ownership checks. |
-| `--dry-run` | flag | `false` | Preview without writing, including in interactive mode. |
-| `--state-dir` | path | `—` | Ownership directory (default: AG_STATE_DIR/organizations or .state/organizations) |
-| `--domain` | string | `—` | Company domain; repeat as needed Repeatable. |
-| `--realm` | string | `—` | Existing company realm; broker client must already exist |
-| `--keycloak-url` | string | `—` | Configured HTTPS base URL; no Keycloak calls |
-| `--issuer` | string | `—` | OIDC issuer; alternative to --realm/--keycloak-url |
-| `--broker-client-id` | string | `saas-broker` | Existing confidential OIDC broker client in the company realm. |
-| `--client-secret-name` | string | `—` | Existing CPA Secret name, key client-secret |
-| `--idp-config-file` | path | `—` | CPA IdentityProvider JSON, references only |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag create organization --help` for all accepted flags.
-
-## See Also
-
-- [ag create](ag-create.md) — parent command
-- [Organizations](../organizations.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag create](ag-create.md)
+- [Common options](common-options.md)

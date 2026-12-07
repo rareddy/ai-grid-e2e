@@ -1,11 +1,9 @@
 ---
 command:
 - undeploy
-summary: Undeploy a workload through the cloud provider admin API.
+summary: Remove a deployed model.
 examples:
 - ag undeploy model acme-opt-125m --dry-run
-guides:
-- models.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Model
@@ -20,4 +18,4 @@ manifest_options:
 - --dry-run
 ---
 
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation.
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).

@@ -2,29 +2,54 @@
 
 # ag patch organization
 
-## Synopsis
-
-Patch a provider organization using restricted JSON merge semantics.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Supports metadata.name (lowercase DNS name), spec.domains and spec.identityProvider. An identityProvider patch merges into the stored IdP: supplied keys must be API IdP fields (Secret references only) and the merged IdP must keep the required OIDC fields and HTTPS endpoints; untouched stored fields are preserved. Added IdPs receive CPA defaults; explicit null resets of title, enabled, defaultScopes and validateSignature restore defaults, and patched strings are trimmed for saved-field verification. Empty IdP patch objects, enabled=false and invalid field types are refused. Removing the IdP is refused, and the preview warns that sign-in changes for every member. Per the contract reference (GitOps main plus PR #294; backend cd03b7f plus PR #86 at 7e848ea, pinned by coordinated GitOps 595a1e2; not yet exercised live), CPA changes it in place, keeping the organization, its UUID and members, and refuses an issuer change after anyone has signed in through it. Does not patch organization identity. Protects seeded/shared organizations. Supply exactly one of --patch/-p or --patch-file. Uses optimistic version locking and saved-field readback, not serving convergence checks. Preview omits values; review the patch file before applying. Both the original and resulting organization names are checked; a rename to a protected or invalid DNS name is refused.
+Change an organization's name, domains or identity provider.
 
 ```text
-ag patch organization [-h] [--as {provider}] (--patch PATCH | --patch-file PATCH_FILE)
+ag patch organization [--as {provider}] (--patch PATCH | --patch-file PATCH_FILE)
                              [--type {merge}] [--apply | --dry-run] [-f FILENAME]
-                             [name] [shared configuration options]
-ag patch -f FILE [operation flags] [shared configuration options]
+                             [name] [common options]
+ag patch -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Change the domains
 ag patch organization acme-corp -p '{"spec":{"domains":["acme.corp"]}}'
+
+# Point the IdP at a new Secret
 ag patch organization acme-corp -p '{"spec":{"identityProvider":{"config":{"clientSecretSecretName":"acme-corp-broker-v2"}}}}'
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
+| `--patch, -p PATCH` | JSON merge patch; use a file for replay. |
+| `--patch-file PATCH_FILE` | File containing a restricted JSON merge patch. |
+| `--type TYPE` | Patch format; only JSON merge patch is supported. One of: `merge`. |
+| `--apply` | Execute the previewed write after applicable confirmation/ownership checks. |
+| `--dry-run` | Preview without writing, including in interactive mode. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use exactly one of `--patch/-p`, `--patch-file`.
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- JSON merge patch: objects merge, arrays replace, `null` deletes. Give `-p` or `--patch-file`, not both.
+- Fails on a concurrent change (version lock) and verifies the saved fields; it does not wait for serving.
+- Patchable: `metadata.name`, `spec.domains`, `spec.identityProvider` (merged into the stored IdP; Secret references only).
+- Removing or disabling the IdP is refused; the issuer cannot change once someone has signed in.
+
+## From a YAML file
 
 ```bash
 ag patch --dry-run --patch '{"spec":{"domains":["acme.corp"]}}' -f - <<'YAML'
@@ -40,51 +65,16 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
-
-## Patch input
-
-Supply exactly one JSON merge patch through `-p`/`--patch` or `--patch-file FILE.json`. With `-f`, the resource document identifies the target; its `spec` is not the patch. Execution flags stay on the command line.
-
-Save this patch as `patch.json`:
-
-```json
-{"spec":{"domains":["acme.corp"]}}
-```
+## Patch from a file
 
 ```bash
+echo '{"spec":{"domains":["acme.corp"]}}' > patch.json
 ag patch organization acme-corp --patch-file patch.json --dry-run
 ```
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `--patch, -p` | string | `—` | JSON merge patch; use a file for replay |
-| `--patch-file` | path | `—` | File containing a restricted JSON merge patch. |
-| `--type` | string | `merge` | Patch format; only JSON merge patch is supported. Choices: `merge`. |
-| `--apply` | flag | `false` | Execute the previewed write after applicable confirmation/ownership checks. |
-| `--dry-run` | flag | `false` | Preview without writing, including in interactive mode. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Exactly one of `--patch/-p`, `--patch-file`.
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag patch organization --help` for all accepted flags.
-
-## See Also
-
-- [ag patch](ag-patch.md) — parent command
-- [Resource utilities](../resource-utilities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag patch](ag-patch.md)
+- [Common options](common-options.md)

@@ -2,12 +2,10 @@
 command:
 - get
 - organization
-summary: Read an organization in the selected scope.
+summary: Show an organization.
 examples:
 - ag get organization acme-corp
-guides:
-- organizations.md
-- provider-inventory.md
+- ag get organization acme-corp -o yaml
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Organization
@@ -21,4 +19,4 @@ manifest:
 manifest_options: []
 ---
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Exact names must match uniquely; use an ID to disambiguate.
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).

@@ -24,8 +24,8 @@ regressions after each step and updating the response log with evidence:
 Status: steps 1–7 implemented; final verification recorded below. Live deployments and external schema/account prerequisites
 remain separate; this pass does not require live resource changes.
 
-Source: [review-by-opus.md](../review-by-opus.md), including all three follow-ups.
-Decisions and evidence: [review-by-sol.md](../review-by-sol.md).
+Source: `review-by-opus.md`, including all three follow-ups. Decisions and evidence:
+`review-by-sol.md`. Both were removed on 2026-12-07; read them from git history.
 
 Work in this order, validating each affected interface before continuing:
 
@@ -79,16 +79,16 @@ Outstanding work remains explicit:
 - **T1:** execute configured functional/API and UI smoke against real backends.
 
 Intentional alternatives and declined suggestions are fully explained in
-[the complete assessment](../review-by-sol.md#complete-reassessment-including-opus-section-11-2026-11-09).
+the complete assessment (in the removed `review-by-sol.md`).
 
-The [fourth-pass response](../review-by-sol.md#recheck-of-opus-fourth-pass-section-12-2026-11-09)
+The fourth-pass response (in the removed `review-by-sol.md`)
 also accepts **R2**, typed CLI command-state cleanup when the adapters are next
 touched, and **R3**, explicit proxy support. R3 remains an open compatibility gap;
 documenting the direct-only HTTPX policy did not make it a user requirement.
 
 ## Self-review follow-up
 
-The [independent self-review](../review-by-sol.md#independent-self-review-with-opus-fifth-pass-2026-11-09)
+The independent self-review (in the removed `review-by-sol.md`)
 found additional open work after the completed remediation pass. Fix in this order:
 
 1. **SR1:** prevent enabled/role changes from bypassing active-model withdrawal
@@ -109,7 +109,7 @@ passes, but offline probes demonstrate the missing SR1–SR3 cases.
 
 The active pass implements SR1–SR4, R2–R3, CS1–CS6 and CP2. CP1 records existing user
 authorization; CP3 remains an explicitly documented accepted limitation. See the
-[item-by-item implementation response](../review-by-sol.md#implementation-response-to-self-review-and-opus-section-14-2026-11-09)
+item-by-item implementation response (in the removed `review-by-sol.md`)
 for changes, regression coverage and full reasons for intentional alternatives.
 External schema/account/live-run prerequisites from the earlier pass are unchanged.
 
@@ -145,7 +145,7 @@ The implementation order is **AR2 → AR1 → AR3**. Interfaces were chosen as f
 
 AR1–AR3 are implemented. CP2's organization rename protection remains covered by
 its existing regression tests. AR4–AR5 are explicitly deferred with reasons in the
-[architecture response](../review-by-sol.md#architecture-response-to-opus-sections-1516-2026-11-09).
+architecture response (in the removed `review-by-sol.md`).
 The user confirmed Keycloak as the permanent reference customer IdP, with
 production customers bringing their own IdP. Direct user/group management remains
 supported; AR6’s
@@ -183,7 +183,7 @@ cases skipped without opt-in; no live acceptance or resource changes are claimed
 AR6, I1 and V1 are implemented. V2 is adopted in touched adapters/replay without
 removing the compatibility surface. V3 remains a watch item; V4 records existing
 session authorization, and V5 remains a process deferral. The latest
-[item-by-item response](../review-by-sol.md#recheck-of-opus-sections-1718-2026-11-09)
+item-by-item response (in the removed `review-by-sol.md`)
 records implementation evidence and the reasons for each retained alternative.
 
 Validation: **892 offline tests passed, 88% coverage**; Ruff lint/format, strict

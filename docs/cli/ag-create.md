@@ -2,27 +2,36 @@
 
 # ag create
 
-## Synopsis
-
 Create a resource.
 
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Models use ag deploy model.
-
 ```text
-ag create [-h] [-f FILENAME] {realm,user,group,subscription,organization,api-key} ...
-ag create -f FILE [operation flags] [shared configuration options]
+ag create [-f FILENAME] {realm,user,group,subscription,organization,api-key} ...
+ag create -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
-ag create realm acme-corp -i
-ag create organization acme-corp --dry-run
+# Preview, then create
+ag create realm acme-corp --dry-run
+ag create realm acme-corp --apply
+
+# Create from a YAML file
+ag create subscription -f subscription.yaml --apply
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+## Notes
+
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Models are deployed with `ag deploy model`.
+
+## From a YAML file
 
 ```bash
 ag create --dry-run -f - <<'YAML'
@@ -41,25 +50,20 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## Commands
 
-## Options
+| Command | What it does |
+| --- | --- |
+| [ag create realm](ag-create-realm.md) | Create a company realm in Keycloak. |
+| [ag create user](ag-create-user.md) | Create a user in an existing company realm. |
+| [ag create group](ag-create-group.md) | Create a group in a company realm. |
+| [ag create subscription](ag-create-subscription.md) | Give a company's groups access to models, with token limits. |
+| [ag create organization](ag-create-organization.md) | Create an organization for a company. |
+| [ag create api-key](ag-create-api-key.md) | Create an API key for one of your subscriptions. |
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
+## See also
 
-## See Also
-
-- [ag](README.md) — parent command
-- [ag create realm](ag-create-realm.md) — Create a company directory realm in Keycloak.
-- [ag create user](ag-create-user.md) — Create a user in an existing company realm.
-- [ag create group](ag-create-group.md) — Define a group in a company realm.
-- [ag create subscription](ag-create-subscription.md) — Create an organization subscription with model access and token limits.
-- [ag create organization](ag-create-organization.md) — Create an organization through the provider Tenants API.
-- [ag create api-key](ag-create-api-key.md) — Create a key for one eligible subscription as the signed-in tenant user.
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

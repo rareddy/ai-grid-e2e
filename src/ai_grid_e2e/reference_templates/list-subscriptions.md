@@ -2,12 +2,10 @@
 command:
 - list
 - subscriptions
-summary: Read subscriptions in the selected scope.
+summary: List subscriptions.
 examples:
-- ag list subscriptions
-guides:
-- tenant-subscriptions.md
-- provider-inventory.md
+- ag list subscriptions --session acme-admin
+- ag list subscriptions --as provider
 ---
 
-Tenant scope defaults to the authenticated domain admin's administered inventory. --as provider reads the platform catalog. API-key creation uses personal eligible subscriptions, which can differ from this administered inventory. Exact names must match uniquely; use an ID to disambiguate.
+- Same as `ag get subscription` without a name.

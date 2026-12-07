@@ -1,6 +1,6 @@
 """kubectl-style CLI output shared by every command (CLI layer only).
 
-Contract (see docs/automation.md#output-and-exit-codes):
+Contract (see AGENTS.md, CLI section):
 
 - stdout carries only the result: a table, or exactly one ``-o json``/``-o yaml``
   document, or ``KIND/NAME`` lines for ``-o name``.

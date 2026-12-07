@@ -1,19 +1,28 @@
-# Maintaining the command reference
+# Maintaining the docs
 
-The [ag reference](cli/README.md) follows the kubectl reference layout: synopsis,
-examples, arguments, options and related commands. It covers every current command,
-including singular/plural aliases and separate `get` and `list` entry points.
-Common options are registered through `configuration.add_common_arguments`. Each
-parser accepts its own subset; flags are not inherited from the root command.
-Command pages show operation-specific flags and link to [shared configuration](cli/configuration.md).
+User docs are a cookbook, not a manual: readers already know what a realm,
+subscription or API key is. Keep pages short and task-first.
+
+- `docs/README.md` is the starting point; `docs/setup.md` installs and configures.
+- `docs/cookbook/` holds recipes: a goal, the commands, one line on what to check.
+- `docs/cli/` is generated, one page per command: one-line purpose, usage, commented
+  examples, a parameters table, short notes. Shared flags live once on
+  `docs/cli/common-options.md`; config-file settings on `docs/cli/configuration.md`.
+- `docs/python.md` shows the same tasks from Python.
+- `docs/dev/` keeps design notes, audits and ADRs; it is not the starting point.
+  There are no long per-area guides: behavior a user needs goes in the command
+  page notes or a recipe.
+- The root `README.md` is for developers and points users to `docs/README.md`.
 
 When adding or changing a command:
 
 1. Update the parser and implementation. Register common flags in `configuration.py`
    rather than copying definitions. Give new arguments descriptive help text.
-2. Update the reviewed descriptions, examples, prerequisites and API boundaries in
-   `src/ai_grid_e2e/reference_templates/*.md`. Update the relevant task guide for behavior,
-   authentication, configuration, safety or cleanup changes.
+2. Update the template in `src/ai_grid_e2e/reference_templates/*.md`: a plain-language
+   `summary`, `examples` (a line starting with `#` is a comment for the next example;
+   every other line must parse), and short bullet notes. Give new arguments help text
+   that explains them to a user; it becomes the parameter description. Update the affected cookbook recipe for
+   behavior, authentication, configuration, safety or cleanup changes.
    For commands accepting resource files, add a `manifest` object and
    `manifest_options` flags to template frontmatter. Show the same resource shape
    across provisioning, exact reads and cleanup; mutation examples must preview
@@ -38,7 +47,7 @@ parser defaults and mutually exclusive argument groups. Reviewed metadata suppli
 behavior and runnable command syntax; examples use illustrative resource names.
 Shared YAML, precedence, credentials and TLS are documented once through
 `reference_templates/configuration.md`. Shared option tables come from the
-configuration registry; task guides cover operation-specific behavior and prerequisites.
+configuration registry; template notes cover operation-specific behavior.
 
 Generation is offline: it does not read local environment configuration, credentials
 or browser state, authenticate, or execute example commands. No new dependency, MCP
@@ -49,11 +58,10 @@ Run the freshness check locally. `--check` writes nothing and fails on
 missing, changed or obsolete generated pages. New/removed commands require reviewed
 metadata; options without parser help require an explicit description. Options and
 defaults cannot silently drift from the parser. Behavioral changes still require
-review of the metadata and guides; the freshness check cannot infer their meaning.
+review of the metadata and recipes; the freshness check cannot infer their meaning.
 
 Edit the generator or Markdown templates, rather than generated files in `docs/cli/`.
 
-Keep [resource document guidance](resource-files.md) and example manifests in
-`examples/resources/` consistent with the supported fields in `resource_files.py`.
+Keep the example manifests in `examples/resources/` consistent with the supported fields in `resource_files.py`.
 Reference tests parse all manifest examples offline. Connection and identity
 options belong in the shared registry; execution/consent flags stay outside files.

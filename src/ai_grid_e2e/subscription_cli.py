@@ -14,6 +14,7 @@ from ai_grid_e2e.cli_support import (
     show,
 )
 from ai_grid_e2e.command_context import invocation
+from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.directory_cli import keycloak_connection, resolve_target
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.group_picker import select_groups
@@ -29,6 +30,64 @@ from ai_grid_e2e.subscriptions import (
     plan_subscription,
     remove_subscription,
 )
+
+
+def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) -> None:
+    command.add_argument(
+        "--organization",
+        help="Exact organization name, alias, or ID; collected first interactively",
+    )
+    add_common_arguments(
+        command,
+        "provider_url",
+        "provider_context",
+        "provider_namespace",
+        "provider_route",
+        "provider_ca_file",
+        "provider_token_env",
+        "provider_identity",
+    )
+    if creating:
+        command.add_argument(
+            "--realm", help="Disambiguate the linked company realm for --groups-from-keycloak"
+        )
+        command.add_argument(
+            "--groups-from-keycloak",
+            action="store_true",
+            help="Discover/validate group choices using the linked Keycloak realm (read-only)",
+        )
+        command.add_argument(
+            "--group",
+            action="append",
+            metavar="NAME",
+            help="Company group name; repeat for each",
+        )
+        command.add_argument(
+            "--model",
+            action="append",
+            metavar="ID",
+            help="Provider catalog model ID; repeat for each",
+        )
+        command.add_argument(
+            "--token-limit", type=int, help="Token budget per model for the selected window"
+        )
+        command.add_argument("--window", help="Token window, e.g. 1m or 2h")
+        command.add_argument(
+            "--unlimited", action="store_true", help="Explicit access without token budgets"
+        )
+        command.add_argument("--priority", type=int, default=0)
+        command.add_argument("--description")
+    else:
+        command.add_argument(
+            "--confirm-subscription",
+            metavar="ORGANIZATION_ALIAS/NAME",
+            help="Exact target printed in preview; required for CI",
+        )
+        command.add_argument(
+            "--allow-unmanaged",
+            action="store_true",
+            help="Allow removal of a reviewed subscription without a utility ownership marker",
+        )
 
 
 def replay_arguments(
@@ -95,9 +154,7 @@ def collect_subscription(
             raise AgError("Provide a subscription NAME or use --interactive.")
         args = args.with_options(name=prompt("Subscription name"))
     if not creating:
-        return SubscriptionOptions(
-            args.name, org["id"], shared_realm=args.shared_realm, realm=args.realm
-        )
+        return SubscriptionOptions(args.name, org["id"], shared_realm=args.shared_realm)
     if args.interactive:
         if args.group is None:
             if args.groups_from_keycloak:

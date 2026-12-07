@@ -119,11 +119,12 @@ def test_provider_directory_configuration_is_not_shared_mutable_state(environmen
 def test_command_references_keep_common_option_tables_on_configuration_page():
     pages = cli_reference.pages()
     for name, page in pages.items():
-        if name != "configuration.md":
-            assert "| `--environment, -e` |" not in page
-            assert "[Shared configuration](configuration.md)" in page
-    assert "| `--environment, -e` |" in pages["configuration.md"]
-    assert "| `--request-file` |" in pages["ag-query.md"]
+        if name != "common-options.md":
+            assert "| `--environment, -e ENVIRONMENT` |" not in page
+        if name not in ("common-options.md", "configuration.md"):
+            assert "[Common options](common-options.md)" in page
+    assert "| `--environment, -e ENVIRONMENT` |" in pages["common-options.md"]
+    assert "| `--request-file REQUEST_FILE` |" in pages["ag-query.md"]
 
 
 def _provider_file(tmp_path, provider_yaml):

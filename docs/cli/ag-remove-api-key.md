@@ -2,31 +2,48 @@
 
 # ag remove api-key
 
-## Synopsis
-
-Revoke a utility-owned API key belonging to the signed-in user.
-
-Uses the selected tenant identity, never a provider administrator. Reuses a session already signed in with ag login (or an --user-token-env end-user token); it never signs in itself, and a session that is not signed in is an error. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Preview by name or ID; confirm the exact key ID with --confirm-api-key ID when applying. Requires this user's ownership receipt; there is no unmanaged override. Preserves the subscription.
-
-The receipt must match ID, name and subscription, plus username when readback has
-recorded it. A recovery receipt saved before readback may omit username.
+Revoke one of your API keys.
 
 ```text
-ag remove api-key [-h] [--apply | --dry-run] [--state-dir STATE_DIR]
+ag remove api-key [--apply | --dry-run] [--state-dir STATE_DIR]
                          [--confirm-api-key CONFIRM_API_KEY] [-f FILENAME]
-                         [name] [shared configuration options]
-ag remove -f FILE [operation flags] [shared configuration options]
+                         [name] [common options]
+ag remove -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Preview (shows the key ID)
 ag remove api-key alice-inference --session acme-alice --dry-run
+
+# Revoke
+ag remove api-key alice-inference --session acme-alice --apply --confirm-api-key KEY_ID
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Key name (or key ID for removal). |
+| `--apply` | Execute the previewed write after applicable confirmation/ownership checks. |
+| `--dry-run` | Preview without writing, including in interactive mode. |
+| `--state-dir STATE_DIR` | Ownership directory (default: AG_STATE_DIR/api-keys or .state/api-keys). |
+| `--confirm-api-key CONFIRM_API_KEY` | Exact key ID to confirm revocation for CI. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the tenant user signed in with `ag login --session NAME`; it never signs in itself.
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Revokes only keys this tool created for the same user (no `--allow-unmanaged`).
+- Keeps the subscription.
+
+## From a YAML file
 
 ```bash
 ag remove --session acme-alice --dry-run -f - <<'YAML'
@@ -40,34 +57,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Key name (or key ID for removal) |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed write after applicable confirmation/ownership checks. |
-| `--dry-run` | flag | `false` | Preview without writing, including in interactive mode. |
-| `--state-dir` | path | `—` | Ownership directory (default: AG_STATE_DIR/api-keys or .state/api-keys) |
-| `--confirm-api-key` | string | `—` | Exact key ID to confirm revocation for CI |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Diagnostics](configuration.md#diagnostics). See `ag remove api-key --help` for all accepted flags.
-
-## See Also
-
-- [ag remove](ag-remove.md) — parent command
-- [Api keys](../api-keys.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag remove](ag-remove.md)
+- [Common options](common-options.md)

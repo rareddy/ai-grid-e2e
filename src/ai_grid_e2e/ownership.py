@@ -76,6 +76,7 @@ class ReceiptStore:
         if not set(("id", *self.match, *self.optional_match)) <= set(self.fields):
             raise ValueError("Receipt matching fields must be allowlisted.")
         self._records: dict[str, dict[str, str]] = {}
+        self._held = False
         self._load()
 
     def _load(self) -> None:
@@ -104,9 +105,16 @@ class ReceiptStore:
     @contextmanager
     def locked(self) -> Iterator["ReceiptStore"]:
         """Serialize this scope's operations and re-read records under the lock."""
-        with locked_file(self.path.with_suffix(".lock")):
-            self._load()
+        if self._held:
             yield self
+            return
+        with locked_file(self.path.with_suffix(".lock")):
+            self._held = True
+            try:
+                self._load()
+                yield self
+            finally:
+                self._held = False
 
     def owned(self, resource: Mapping[str, Any]) -> bool:
         resource_id = resource.get("id")
@@ -120,23 +128,31 @@ class ReceiptStore:
         )
 
     def record(self, resource: Mapping[str, Any]) -> None:
-        """Persist only allowlisted string metadata; never secrets or responses."""
+        """Persist only allowlisted string metadata; never secrets or responses.
+
+        Writes take the scope lock (unless already held) and re-read first, so
+        concurrent stores for one scope never drop each other's receipts.
+        """
         entry = {f: resource[f] for f in self.fields if isinstance(resource.get(f), str)}
         if not entry.get("id"):
             raise AgError(f"Cannot record {self.label} ownership without a server ID.")
-        # A later minimal recovery record must retain metadata learned by readback.
-        entry = {**self._records.get(entry["id"], {}), **entry}
-        if any(not entry.get(field) for field in self.match):
-            raise AgError(f"Cannot record {self.label} ownership without required matching fields.")
-        records = {**self._records, entry["id"]: entry}
-        write_private(self.path, records)
-        self._records = records
-
-    def discard(self, resource_id: str) -> None:
-        if resource_id in self._records:
-            records = {key: value for key, value in self._records.items() if key != resource_id}
+        with self.locked():
+            # A later minimal recovery record must retain metadata learned by readback.
+            entry = {**self._records.get(entry["id"], {}), **entry}
+            if any(not entry.get(field) for field in self.match):
+                raise AgError(
+                    f"Cannot record {self.label} ownership without required matching fields."
+                )
+            records = {**self._records, entry["id"]: entry}
             write_private(self.path, records)
             self._records = records
+
+    def discard(self, resource_id: str) -> None:
+        with self.locked():
+            if resource_id in self._records:
+                records = {k: v for k, v in self._records.items() if k != resource_id}
+                write_private(self.path, records)
+                self._records = records
 
 
 class MarkerLocation(Protocol):

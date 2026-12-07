@@ -2,26 +2,33 @@
 
 # ag patch
 
-## Synopsis
-
-Update supported fields using a JSON merge patch.
-
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Only --type merge is supported: objects merge, arrays replace, and null deletes fields. Supply exactly one of --patch/-p or --patch-file. Provider writes use explicit field masks, optimistic version locks and readback; conflicts fail without retry. Readback does not establish serving convergence.
+Change a resource with a JSON merge patch.
 
 ```text
-ag patch [-h] [-f FILENAME] {model,subscription,organization,cluster,user} ...
-ag patch -f FILE [operation flags] [shared configuration options]
+ag patch [-f FILENAME] {model,subscription,organization,cluster,user} ...
+ag patch -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Scale a model to 2 replicas (preview)
 ag patch model acme-opt-125m -p '{"spec":{"replicas":2}}'
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+## Notes
+
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- JSON merge patch: objects merge, arrays replace, `null` deletes. Give `-p` or `--patch-file`, not both.
+- Fails on a concurrent change (version lock) and verifies the saved fields; it does not wait for serving.
+
+## From a YAML file
 
 ```bash
 ag patch --dry-run --patch '{"spec":{"replicas":2}}' -f - <<'YAML'
@@ -37,39 +44,26 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
-
-## Patch input
-
-Supply exactly one JSON merge patch through `-p`/`--patch` or `--patch-file FILE.json`. With `-f`, the resource document identifies the target; its `spec` is not the patch. Execution flags stay on the command line.
-
-Save this patch as `patch.json`:
-
-```json
-{"spec":{"replicas":2}}
-```
+## Patch from a file
 
 ```bash
+echo '{"spec":{"replicas":2}}' > patch.json
 ag patch model acme-opt-125m --patch-file patch.json --dry-run
 ```
 
-## Options
+## Commands
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
+| Command | What it does |
+| --- | --- |
+| [ag patch model](ag-patch-model.md) | Change a deployed model (replicas, placement, serving settings). |
+| [ag patch subscription](ag-patch-subscription.md) | Change a subscription's groups, models, limits or priority. |
+| [ag patch organization](ag-patch-organization.md) | Change an organization's name, domains or identity provider. |
+| [ag patch cluster](ag-patch-cluster.md) | Change a cluster's Grid labels or annotations. |
+| [ag patch user](ag-patch-user.md) | Enable or disable a user, or change their groups or roles. |
 
-## See Also
+## See also
 
-- [ag](README.md) — parent command
-- [ag patch model](ag-patch-model.md) — Patch a provider model using restricted JSON merge semantics.
-- [ag patch subscription](ag-patch-subscription.md) — Patch a provider subscription using restricted JSON merge semantics.
-- [ag patch organization](ag-patch-organization.md) — Patch a provider organization using restricted JSON merge semantics.
-- [ag patch cluster](ag-patch-cluster.md) — Patch a provider cluster using restricted JSON merge semantics.
-- [ag patch user](ag-patch-user.md) — Patch a user's enabled state, direct groups or organization broker roles.
-- [Resource utilities](../resource-utilities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

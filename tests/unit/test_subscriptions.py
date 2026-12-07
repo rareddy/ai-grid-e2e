@@ -383,7 +383,7 @@ def test_interactive_starts_with_organization_and_collects_groups_and_model_limi
     install_cli_transport(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     answers = iter(["qe-example", "qe-standard", "n", "y", "n", "y", "1000", "1m"])
-    monkeypatch.setattr("builtins.input", lambda: next(answers))
+    monkeypatch.setattr("builtins.input", lambda prompt="": print(prompt, end="") or next(answers))
     assert (
         main(
             [
@@ -508,7 +508,7 @@ def test_cli_interactive_no_groups_stops_before_model_and_quota_prompts(
     install_cli_transport(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     answers = iter(["n", "n"])
-    monkeypatch.setattr("builtins.input", lambda: next(answers))
+    monkeypatch.setattr("builtins.input", lambda prompt="": print(prompt, end="") or next(answers))
     assert (
         main(
             [
@@ -665,7 +665,10 @@ def test_manual_interactive_group_entry(catalog, monkeypatch, tmp_path, capsys):
     install_cli_transport(catalog, monkeypatch, tmp_path)
     forbid_directory(monkeypatch)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda: "engineering, research engineering")
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": print(prompt, end="") or "engineering, research engineering",
+    )
     assert main([*manual_create(), "-i", "--dry-run"]) == 0
     captured = capsys.readouterr()
     assert "AI Grid Tenant User groups (comma-separated names)" in captured.err

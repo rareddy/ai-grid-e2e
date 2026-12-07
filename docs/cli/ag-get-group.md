@@ -2,18 +2,14 @@
 
 # ag get group
 
-## Synopsis
-
-Read a group in the selected scope.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.
+Show a group in a company realm.
 
 ```text
-ag get group [-h] [--realm REALM] [-f FILENAME] [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get group [--realm REALM] [-f FILENAME] [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `groups`.
+Also works as `ag get groups`.
 
 ## Examples
 
@@ -21,9 +17,21 @@ Aliases: `groups`.
 ag get group research --realm acme-corp
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Group name/path. |
+| `--realm REALM` | Company realm containing the group. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+
+## From a YAML file
 
 ```bash
 ag get -f - <<'YAML'
@@ -35,28 +43,9 @@ metadata:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Group name/path |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--realm` | string | `—` | Company realm containing the group |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag get group --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Groups](../groups.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

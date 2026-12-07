@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.cli_support import show
+from ai_grid_e2e.cli_support import ask, show
 from ai_grid_e2e.command_context import Invocation, command_context, invocation
 from ai_grid_e2e.configuration import section_settings
 from ai_grid_e2e.errors import AgError
@@ -78,7 +78,7 @@ def oidc_provider(args: argparse.Namespace) -> tuple[Invocation, dict[str, Any] 
             if not base:
                 base = section_settings(args, "keycloak").get("url")
             if not base and args.interactive:
-                base = input("Keycloak HTTPS base URL: ").strip()
+                base = ask("Keycloak HTTPS base URL: ").strip()
             if not base:
                 raise AgError("--realm needs --keycloak-url or keycloak.url in configuration.")
             args = args.with_options(keycloak_url=base)
@@ -87,7 +87,7 @@ def oidc_provider(args: argparse.Namespace) -> tuple[Invocation, dict[str, Any] 
             raise AgError("Provide an OIDC --issuer or company --realm.")
         if not args.client_secret_name and args.interactive:
             args = args.with_options(
-                client_secret_name=input("Existing CPA client Secret name: ").strip()
+                client_secret_name=ask("Existing CPA client Secret name: ").strip()
             )
         if not args.client_secret_name:
             raise AgError("Provide --client-secret-name; the broker client and Secret must exist.")
@@ -103,7 +103,7 @@ def organization_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     resolve_provider_target(args)
     if not args.name and args.interactive:
-        args = args.with_options(name=input("Organization name or UUID: ").strip())
+        args = args.with_options(name=ask("Organization name or UUID: ").strip())
     if not args.name:
         raise AgError("Provide an organization name or UUID.")
     creating = args.verb == "create"
@@ -111,13 +111,13 @@ def organization_command(args: argparse.Namespace) -> None:
     if creating:
         if args.interactive and not (args.realm or args.issuer or args.idp_config_file):
             args = args.with_options(
-                realm=input(
+                realm=ask(
                     "Existing company realm (Enter for an organization record only): "
                 ).strip()
                 or None
             )
         if args.interactive and not args.domain:
-            answer = input("Company domains (comma-separated, at least one): ")
+            answer = ask("Company domains (comma-separated, at least one): ")
             args = args.with_options(domain=[d for d in answer.replace(",", " ").split() if d])
         if not args.domain:
             raise AgError(

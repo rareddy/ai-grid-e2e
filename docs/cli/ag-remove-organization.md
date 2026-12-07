@@ -2,32 +2,53 @@
 
 # ag remove organization
 
-## Synopsis
-
-Delete an organization through the provider Tenants API.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Confirm the exact UUID with --confirm-organization UUID. Requires a local ownership receipt or explicit --allow-unmanaged, positive version, and no subscriptions. Protected system/seeded organizations cannot be removed. Directory membership does not block deletion. Preserves the upstream realm, users, groups, broker client and Secret. Verifies catalog absence.
-
-Configured protections apply to both the resolved UUID and name, regardless of
-which identifier selects the organization. --allow-unmanaged does not bypass them.
+Delete an organization.
 
 ```text
-ag remove organization [-h] [--as {provider}] [--apply | --dry-run] [--state-dir STATE_DIR]
+ag remove organization [--as {provider}] [--apply | --dry-run] [--state-dir STATE_DIR]
                               [--allow-unmanaged] [--confirm-organization CONFIRM_ORGANIZATION]
                               [-f FILENAME]
-                              [name] [shared configuration options]
-ag remove -f FILE [operation flags] [shared configuration options]
+                              [name] [common options]
+ag remove -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Preview (shows the UUID to confirm)
 ag remove organization acme-corp --dry-run
+
+# Delete
+ag remove organization acme-corp --apply --confirm-organization ORGANIZATION_UUID
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
+| `--apply` | Execute the previewed write after applicable confirmation/ownership checks. |
+| `--dry-run` | Preview without writing, including in interactive mode. |
+| `--state-dir STATE_DIR` | Ownership directory (default: AG_STATE_DIR/organizations or .state/organizations). |
+| `--allow-unmanaged` | Allow reviewed cleanup without utility ownership; retain other guards. |
+| `--confirm-organization CONFIRM_ORGANIZATION` | Exact UUID from preview for CI deletion. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- Refuses while the organization has subscriptions.
+- Keeps the realm, users, groups and broker Secret.
+- Only organizations created by `ag` are removed unless you add `--allow-unmanaged`; protected ones never are.
+
+## From a YAML file
 
 ```bash
 ag remove --dry-run -f - <<'YAML'
@@ -43,36 +64,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `--apply` | flag | `false` | Execute the previewed write after applicable confirmation/ownership checks. |
-| `--dry-run` | flag | `false` | Preview without writing, including in interactive mode. |
-| `--state-dir` | path | `—` | Ownership directory (default: AG_STATE_DIR/organizations or .state/organizations) |
-| `--allow-unmanaged` | flag | `false` | Allow reviewed cleanup without utility ownership; retain other guards. |
-| `--confirm-organization` | string | `—` | Exact UUID from preview for CI deletion |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag remove organization --help` for all accepted flags.
-
-## See Also
-
-- [ag remove](ag-remove.md) — parent command
-- [Organizations](../organizations.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag remove](ag-remove.md)
+- [Common options](common-options.md)

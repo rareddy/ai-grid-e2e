@@ -7,7 +7,7 @@ from typing import Any
 
 from ai_grid_e2e.api_keys import key_receipts, mint, revoke
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.cli_support import choose_one, show_fields, tenant_replay_arguments
+from ai_grid_e2e.cli_support import ask, choose_one, show_fields, tenant_replay_arguments
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.configuration import add_common_arguments
 from ai_grid_e2e.errors import AgError, ContractError
@@ -36,7 +36,10 @@ def api_key_arguments(command: argparse.ArgumentParser, *, creating: bool) -> No
     )
     add_common_arguments(command, "output")
     if creating:
-        command.add_argument("--subscription", help="Exact accessible subscription_id_header")
+        command.add_argument(
+            "--subscription",
+            help="Subscription ID, as shown by ag list subscriptions --session NAME",
+        )
         command.add_argument(
             "--expires-in", default="30d", help="Positive duration, e.g. 8h or 30d"
         )
@@ -56,7 +59,7 @@ def api_key_arguments(command: argparse.ArgumentParser, *, creating: bool) -> No
 def api_key_command(args: argparse.Namespace) -> None:
     args = invocation(args)
     if not args.name and args.interactive:
-        args = args.with_options(name=input("API key name or ID: ").strip())
+        args = args.with_options(name=ask("API key name or ID: ").strip())
     if not args.name or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", args.name):
         raise AgError(
             "Provide a key name using 1-128 letters, digits, dots, dashes or underscores."

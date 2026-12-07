@@ -4,10 +4,10 @@ command:
 - user
 summary: Delete a user from a company realm.
 examples:
+- '# Preview'
 - ag remove user bob --realm acme-corp --dry-run
-guides:
-- users.md
-- command-identities.md
+- '# Delete'
+- ag remove user bob --realm acme-corp --apply --confirm-user acme-corp/bob
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: User
@@ -24,4 +24,8 @@ manifest_options:
 - --dry-run
 ---
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Requires ownership or explicit --allow-unmanaged and --confirm-user REALM/USERNAME for automated deletion. Protects administration/service accounts. This does not promise revocation of previously issued API keys.
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- Only users created by `ag` unless `--allow-unmanaged`. Admin and service accounts are protected.
+- Does not revoke the user's API keys.

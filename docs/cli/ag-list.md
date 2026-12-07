@@ -2,14 +2,10 @@
 
 # ag list
 
-## Synopsis
-
-List resources visible to the selected identity.
-
-list is an alias of get. Resource singular/plural aliases remain accepted.
+List resources.
 
 ```text
-ag list [-h]
+ag list
                {usage,models,model,subscriptions,subscription,organizations,organization,sessions,api-keys,api-key,clusters,cluster,realms,realm,users,user,groups,group} ...
 ```
 
@@ -21,24 +17,26 @@ ag list subscriptions --as provider
 ag list organizations
 ```
 
-## Options
+## Notes
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
+- Same as `ag get` without a name.
 
-## See Also
+## Commands
 
-- [ag](README.md) — parent command
-- [ag list usage](ag-list-usage.md) — Fetch usage-log request counts, recorded tokens or individual records, as provider or tenant.
-- [ag list models](ag-list-models.md) — Read models in the selected scope.
-- [ag list subscriptions](ag-list-subscriptions.md) — Read subscriptions in the selected scope.
-- [ag list organizations](ag-list-organizations.md) — Read organizations in the selected scope.
-- [ag list sessions](ag-list-sessions.md) — Read sessions in the selected scope.
-- [ag list api-keys](ag-list-api-keys.md) — Read api-keys in the selected scope.
-- [ag list clusters](ag-list-clusters.md) — Read clusters in the selected scope.
-- [ag list realms](ag-list-realms.md) — Read realms in the selected scope.
-- [ag list users](ag-list-users.md) — Read users in the selected scope.
-- [ag list groups](ag-list-groups.md) — Read groups in the selected scope.
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+| Command | What it does |
+| --- | --- |
+| [ag list usage](ag-list-usage.md) | Show request and token usage, as provider or tenant. |
+| [ag list models](ag-list-models.md) | List models. |
+| [ag list subscriptions](ag-list-subscriptions.md) | List subscriptions. |
+| [ag list organizations](ag-list-organizations.md) | List organizations. |
+| [ag list sessions](ag-list-sessions.md) | List local tenant browser sessions. |
+| [ag list api-keys](ag-list-api-keys.md) | List your API keys. |
+| [ag list clusters](ag-list-clusters.md) | List Grid clusters. |
+| [ag list realms](ag-list-realms.md) | List company realms. |
+| [ag list users](ag-list-users.md) | List users in a company realm. |
+| [ag list groups](ag-list-groups.md) | List groups in a company realm. |
+
+## See also
+
+- [ag](README.md)
+- [Common options](common-options.md)

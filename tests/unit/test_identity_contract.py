@@ -216,7 +216,7 @@ def test_native_user_does_not_require_shared_profile_policy(native, policy):
     assert "Contact platform engineering" in str(exc.value)
     assert "company administrators should not change the shared realm" in str(exc.value)
     assert "unmanagedAttributePolicy" in str(exc.value)
-    assert "docs/users.md#shared-realm-prerequisite" in str(exc.value)
+    assert "docs/dev/shared-idp-profile-gap.md" in str(exc.value)
     assert not server.writes
 
 

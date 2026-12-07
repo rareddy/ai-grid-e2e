@@ -2,62 +2,65 @@
 
 # ag create subscription
 
-## Synopsis
-
-Create an organization subscription with model access and token limits.
-
-Uses cloud provider admin credentials and CPA for organization/model lookup and
-subscription creation. Preview is the default; add --apply to save, or --dry-run
-to suppress interactive apply confirmation. Saving the catalog does not establish
-quota/entitlement propagation.
-
-NAME is a requested base of at most 49 characters: the provider appends a generated
-suffix and returns the final ID, which the result reports as Subscription ID. The
-requested name is kept as the openshift.io/display-name annotation, so later get,
-patch and remove commands accept it as well as the ID.
-
-Supply group names with repeated --group flags or spec.groups in a resource file.
-With -i and no supplied groups, enter comma-separated names. Names must match token
-groups; default creation does not connect to Keycloak or validate directory definitions.
-Repeat --model as needed. Supply --token-limit/--window or explicit --unlimited.
-
-CPA takes bare group names plus the organization UUID and qualifies its internal
-managed-policy subjects as ORGANIZATION_UUID/group-name. Readback validates those
-exact subjects, along with model
-references and the subscription settings. Matching existing entries are reused
-without writes; catalog verification does not establish live entitlement.
-
-Add --groups-from-keycloak to discover group definitions from the organization's
-linked local realm. With -i, select from the complete dynamic list; otherwise supply
---group names to validate. With -f, supply spec.groups in the document and keep
---groups-from-keycloak as a separate execution option. --realm disambiguates local realms only for this lookup.
-Discovery failures stop creation. This option needs separate limited read credentials:
-AI_GRID_DIRECTORY_READ_TOKEN, a dedicated --token-env, or
---client-id/--auth-realm/--client-secret-env. It never falls back to the general
-admin token, admin password or bootstrap Secret. A configured Keycloak alone does
-not enable discovery. The reusable subscription library receives explicit groups
-and uses CPA only.
+Give a company's groups access to models, with token limits.
 
 ```text
-ag create subscription [-h] [--apply | --dry-run] [--organization ORGANIZATION]
+ag create subscription [--apply | --dry-run] [--organization ORGANIZATION]
                               [--realm REALM] [--groups-from-keycloak] [--group NAME] [--model ID]
                               [--token-limit TOKEN_LIMIT] [--window WINDOW] [--unlimited]
                               [--priority PRIORITY] [--description DESCRIPTION] [-f FILENAME]
-                              [name] [shared configuration options]
-ag create -f FILE [operation flags] [shared configuration options]
+                              [name] [common options]
+ag create -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Prompt for groups and models
 ag create subscription acme-standard --organization acme-corp -i
+
+# Pick groups from the company realm
 ag create subscription acme-standard --organization acme-corp --groups-from-keycloak -i
-ag create subscription acme-standard --organization acme-corp --group research --model opt-125m --token-limit 1000 --window 1m --dry-run
+
+# Unattended: 1000 tokens per minute on one model
+ag create subscription acme-standard --organization acme-corp --group research --model opt-125m --token-limit 1000 --window 1m --apply
+
+# No token limit
+ag create subscription acme-open --organization acme-corp --group users --model opt-125m --unlimited --apply
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Subscription name. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--organization ORGANIZATION` | Exact organization name, alias, or ID; collected first interactively. |
+| `--realm REALM` | Disambiguate the linked company realm for --groups-from-keycloak. |
+| `--groups-from-keycloak` | Discover/validate group choices using the linked Keycloak realm (read-only). |
+| `--group NAME` | Company group name; repeat for each. Repeatable. |
+| `--model ID` | Provider catalog model ID; repeat for each. Repeatable. |
+| `--token-limit TOKEN_LIMIT` | Token budget per model for the selected window. |
+| `--window WINDOW` | Token window, e.g. 1m or 2h. |
+| `--unlimited` | Explicit access without token budgets. |
+| `--priority PRIORITY` | Subscription priority passed to the provider. |
+| `--description DESCRIPTION` | Free-text description. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [provider admin access](common-options.md#provider), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- The provider adds a suffix to NAME (49 characters max) and reports the final ID. Later commands accept either.
+- Give `--group` (repeat) names that match the users' groups, `--model` (repeat), and `--token-limit` with `--window`, or `--unlimited`.
+- `--groups-from-keycloak` lists the realm's groups to choose from; it needs a Keycloak read token (`AI_GRID_DIRECTORY_READ_TOKEN` or `--token-env`).
+
+## From a YAML file
 
 ```bash
 ag create --dry-run -f - <<'YAML'
@@ -76,42 +79,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Subscription name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--organization` | string | `—` | Exact organization name, alias, or ID; collected first interactively |
-| `--realm` | string | `—` | Disambiguate the linked company realm for --groups-from-keycloak |
-| `--groups-from-keycloak` | flag | `false` | Discover/validate group choices using the linked Keycloak realm (read-only) |
-| `--group` | NAME | `—` | Company group name; repeat for each Repeatable. |
-| `--model` | ID | `—` | Provider catalog model ID; repeat for each Repeatable. |
-| `--token-limit` | int | `—` | Token budget per model for the selected window |
-| `--window` | string | `—` | Token window, e.g. 1m or 2h |
-| `--unlimited` | flag | `false` | Explicit access without token budgets |
-| `--priority` | int | `0` | Subscription priority passed to the provider. |
-| `--description` | string | `—` | Resource description. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Provider](configuration.md#provider), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag create subscription --help` for all accepted flags.
-
-## See Also
-
-- [ag create](ag-create.md) — parent command
-- [Subscriptions](../subscriptions.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag create](ag-create.md)
+- [Common options](common-options.md)

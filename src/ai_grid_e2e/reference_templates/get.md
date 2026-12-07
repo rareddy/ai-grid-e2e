@@ -1,11 +1,12 @@
 ---
 command:
 - get
-summary: Read a resource by exact name or ID in the selected identity's scope.
+summary: Show one resource, or list them.
 examples:
+- '# One resource, as the tenant user'
 - ag get model opt-125m
+- '# The same resource in the provider catalog'
 - ag get model opt-125m --as provider
-guides: []
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Model
@@ -21,4 +22,5 @@ manifest_options:
 - provider
 ---
 
-get and list share a parser. A missing name performs a collection read for resources that support it; use list for collection examples. sessions reads local browser metadata.
+- `get` and `list` are the same command; without a name `get` lists.
+- `-o json`, `-o yaml` or `-o name` change the output.

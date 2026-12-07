@@ -2,52 +2,61 @@
 
 # ag deploy model
 
-## Synopsis
-
-Deploy a model through the provider API to eligible inference clusters.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Discover targets dynamically; repeat --target-cluster for multiple ManagedCluster names (not kubeconfig contexts). Supply serving presets, runtime/image and resources required by the hardware. The hub is protected. A successful catalog write is not evidence of serving readiness.
-
---base-ref takes an installed configuration name, such as
-v3-6-0-kserve-config-llm-template-cpu. Container image references belong in --image;
-they are rejected as preset names. Omitting both uses KServe's default NVIDIA vLLM image, so the command first reads each
-target's ManagedCluster on the hub (read-only, through the provider hub context) and refuses
-if any target has no allocatable nvidia.com/gpu, or if there is no hub context to check. Placement eligibility is checked again before preview/apply; a
-rejection reports the provider's current eligible clusters.
-
-Successful text output is model/NAME deployed after verified catalog readback
-(-v adds the full result on stderr). Check progress with
-ag get model NAME --as provider -o json, using the same provider settings. JSON
-returns result: deployed, changed: true, status: saved, catalog_verified: true,
-deployment_verified: false.
-Cluster readiness and inference require separate validation; SavedToGit does not
-mean the model is serving.
-
-HTTP 5xx or transport failures during creation leave submission unconfirmed;
-the model may have been saved. If Create succeeds but Get fails, the command
-reports accepted creation with failed catalog verification. Check the catalog
-before retrying. Writes are never automatically retried, and the original error
-category and HTTP metadata remain available in the audit.
+Deploy a model to inference clusters.
 
 ```text
-ag deploy model [-h] [--apply | --dry-run] [--uri URI] [--target-cluster TARGET_CLUSTER]
+ag deploy model [--apply | --dry-run] [--uri URI] [--target-cluster TARGET_CLUSTER]
                        [--replicas REPLICAS] [--base-ref BASE_REF] [--runtime RUNTIME]
                        [--image IMAGE] [--request RESOURCE=QUANTITY] [--limit RESOURCE=QUANTITY]
                        [-f FILENAME]
-                       [name] [shared configuration options]
-ag deploy -f FILE [operation flags] [shared configuration options]
+                       [name] [common options]
+ag deploy -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Prompt for the model and target clusters
 ag deploy model acme-opt-125m -i
-ag deploy model acme-opt-125m --uri hf://facebook/opt-125m --target-cluster inference-east --replicas 1 --dry-run
+
+# CPU preset on one inference cluster
+ag deploy model acme-opt-125m --uri hf://facebook/opt-125m --target-cluster inference-east --base-ref v3-6-0-kserve-config-llm-template-cpu --replicas 1 --apply
+
+# Check progress
+ag get model acme-opt-125m --as provider -o json
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Model deployment ID and served model name. |
+| `--apply` | Save deployment to provider Git catalog. |
+| `--dry-run` | Preview only, even interactively. |
+| `--uri URI` | Artifact URI, e.g. hf://org/model. |
+| `--target-cluster TARGET_CLUSTER` | Eligible ManagedCluster name; repeat for each. Repeatable. |
+| `--replicas REPLICAS` | Static replicas per target (default: 1). |
+| `--base-ref BASE_REF` | Installed LLMInferenceServiceConfig preset; repeat for each. Repeatable. |
+| `--runtime RUNTIME` | Installed serving runtime name. |
+| `--image IMAGE` | Serving container image; otherwise inherited from presets. |
+| `--request RESOURCE=QUANTITY` | Container resource request as RESOURCE=QUANTITY; repeat as needed. Repeatable. |
+| `--limit RESOURCE=QUANTITY` | Container resource limit as RESOURCE=QUANTITY; repeat for each resource. Repeatable. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- `--target-cluster` takes cluster IDs from `ag list clusters --type inference` (repeat for several).
+- Without `--base-ref` or `--image` it uses the NVIDIA vLLM image and refuses targets without GPUs.
+- `model/NAME deployed` means saved to the catalog, not serving yet. Check with `ag get model NAME --as provider`.
+- Failed writes are not retried; check the catalog before trying again.
+
+## From a YAML file
 
 ```bash
 ag deploy --dry-run -f - <<'YAML'
@@ -63,40 +72,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Model deployment ID and served model name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Save deployment to provider Git catalog |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--uri` | string | `—` | Artifact URI, e.g. hf://org/model |
-| `--target-cluster` | string | `—` | Eligible ManagedCluster name; repeat for each Repeatable. |
-| `--replicas` | int | `1` | Static replicas per target (default: 1) |
-| `--base-ref` | string | `—` | Installed LLMInferenceServiceConfig preset; repeat for each Repeatable. |
-| `--runtime` | string | `—` | Installed serving runtime name |
-| `--image` | string | `—` | Serving container image; otherwise inherited from presets |
-| `--request` | RESOURCE=QUANTITY | `—` | Container resource request as RESOURCE=QUANTITY; repeat as needed. Repeatable. |
-| `--limit` | RESOURCE=QUANTITY | `—` | Container resource limit as RESOURCE=QUANTITY; repeat for each resource. Repeatable. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag deploy model --help` for all accepted flags.
-
-## See Also
-
-- [ag deploy](ag-deploy.md) — parent command
-- [Models](../models.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag deploy](ag-deploy.md)
+- [Common options](common-options.md)

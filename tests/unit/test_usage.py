@@ -162,7 +162,9 @@ def test_provider_summary_full_window_and_missing_denial_tokens(
     assert "sum_over_time" not in audit
     assert "tokens_total" not in audit
     events = [json.loads(line) for line in audit.splitlines()]
-    replay = [e["replay_argv"] for e in events if e["event"] == "execution"][-1]
+    executions = [e["replay_argv"] for e in events if e["event"] == "execution"]
+    assert len(executions) == 1  # one replay per invocation: the resolved window
+    replay = executions[0]
     args = parser().parse_args(replay[1:])
     assert args.start == "2026-11-08T18:00:00+00:00" and args.datasource == "usage"
     assert args.summary is True
@@ -641,3 +643,10 @@ def test_cli_passes_flag_and_environment_to_discovery(tmp_path, monkeypatch):
     with pytest.raises(AgError, match="stop after discovery"):
         usage_cli.usage_command(args)
     assert calls == [("other", environment)]
+
+
+def test_record_time_truncates_to_the_second_it_happened_in():
+    from ai_grid_e2e.usage_cli import timestamp
+
+    last_nanosecond = 1_767_225_599_999_999_999  # 2025-12-31T23:59:59.999999999Z
+    assert timestamp({"timestamp_ns": str(last_nanosecond)}) == "2025-12-31T23:59:59Z"

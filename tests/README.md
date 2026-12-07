@@ -1,4 +1,20 @@
-# Test organization
+# Tests
+
+## Install, collect and run
+
+```bash
+uv sync --frozen --extra dev --extra ui
+uv run --frozen --extra dev --extra ui pytest tests/unit --collect-only -q
+uv run --frozen --extra dev --extra ui pytest tests/unit --junitxml=reports/unit.xml
+```
+
+Unit tests run offline (they need local Unix-socket access for the session-worker
+tests). Add `--import-mode=importlib` to check import isolation and
+`--cov=ai_grid_e2e --cov-report=term-missing` to measure coverage. Product suites, their
+grouping and fixtures follow the [test execution plan](test-execution-plan.md).
+
+## Unit-test coverage and case traceability
+
 
 CPA organization lifecycle checks in `unit/test_cpa_organizations.py` verify
 provider-only requests, Secret references, private UUID receipts, subscription
@@ -101,8 +117,7 @@ lookup, empty/error handling, shared configured sessions and sanitized audit rep
 They do not prove live tenant isolation, reconciliation or inference access.
 
 Shared fakes live in `tests/support/fakes.py`; fixture composition lives in
-`unit/conftest.py`. Run `pytest tests/unit --import-mode=importlib` to check import
-isolation. Resource-file checks cover YAML/JSON shapes, operation selection, strict inputs,
+`unit/conftest.py`. Resource-file checks cover YAML/JSON shapes, operation selection, strict inputs,
 configuration/consent separation, preview/apply, audit redaction and unchanged
 flag-command output without live calls.
 
@@ -112,4 +127,3 @@ shared chat validation and read-only credential separation. Local coverage measu
 is optional; pytest-timeout applies a 600-second hang limit. CI integration is deferred;
 tests must remain runnable unattended with configuration, secret references and a
 headless browser when needed.
-See [the review assessment](../review-by-sol.md) for remaining integration gaps.

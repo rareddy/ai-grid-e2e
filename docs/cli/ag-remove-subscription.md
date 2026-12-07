@@ -2,32 +2,52 @@
 
 # ag remove subscription
 
-## Synopsis
-
-Delete a subscription from the provider catalog.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. NAME is the generated subscription ID or the requested name (display-name annotation). Removal uses CPA only; shared Keycloak discovery/auth options are not needed. Requires ownership or explicit --allow-unmanaged, version checks and exact organization/name confirmation from the preview. Existing API keys can lose their subscription entitlement; this does not revoke/delete those keys. Typed deletion prompts require --interactive; otherwise provide the exact --confirm-* flag, even with a terminal attached.
-
-The catalog version must be a positive integer; booleans and strings are refused.
+Delete a subscription.
 
 ```text
-ag remove subscription [-h] [--apply | --dry-run] [--organization ORGANIZATION]
-                              [--realm REALM] [--confirm-subscription ORGANIZATION_ALIAS/NAME]
-                              [--allow-unmanaged] [-f FILENAME]
-                              [name] [shared configuration options]
-ag remove -f FILE [operation flags] [shared configuration options]
+ag remove subscription [--apply | --dry-run] [--organization ORGANIZATION]
+                              [--confirm-subscription ORGANIZATION_ALIAS/NAME] [--allow-unmanaged]
+                              [-f FILENAME]
+                              [name] [common options]
+ag remove -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Preview
 ag remove subscription acme-standard --organization acme-corp --dry-run
+
+# Delete
 ag remove subscription acme-standard --organization acme-corp --apply --confirm-subscription acme-corp/acme-standard
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Subscription name. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--organization ORGANIZATION` | Exact organization name, alias, or ID; collected first interactively. |
+| `--confirm-subscription ORGANIZATION_ALIAS/NAME` | Exact target printed in preview; required for CI. |
+| `--allow-unmanaged` | Allow removal of a reviewed subscription without a utility ownership marker. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [provider admin access](common-options.md#provider), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- NAME is the ID or the requested name.
+- Keys tied to it stop working but are not deleted.
+- Only subscriptions created by `ag` unless `--allow-unmanaged`.
+
+## From a YAML file
 
 ```bash
 ag remove --dry-run -f - <<'YAML'
@@ -46,36 +66,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Subscription name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--organization` | string | `—` | Exact organization name, alias, or ID; collected first interactively |
-| `--realm` | string | `—` | Disambiguate the linked company realm for --groups-from-keycloak |
-| `--confirm-subscription` | ORGANIZATION_ALIAS/NAME | `—` | Exact target printed in preview; required for CI |
-| `--allow-unmanaged` | flag | `false` | Allow removal of a reviewed subscription without a utility ownership marker |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Provider](configuration.md#provider), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag remove subscription --help` for all accepted flags.
-
-## See Also
-
-- [ag remove](ag-remove.md) — parent command
-- [Subscriptions](../subscriptions.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag remove](ag-remove.md)
+- [Common options](common-options.md)

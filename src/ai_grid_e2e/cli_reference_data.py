@@ -11,7 +11,6 @@ import yaml
 class Reference:
     summary: str
     examples: tuple[str, ...]
-    guides: tuple[str, ...] = ()
     notes: str = ""
     manifest: dict[str, Any] | None = None
     manifest_options: tuple[str, ...] = ()
@@ -32,7 +31,6 @@ def load_references() -> dict[tuple[str, ...], Reference]:
         result[path] = Reference(
             data["summary"],
             tuple(data["examples"]),
-            tuple(data["guides"]),
             notes.strip(),
             data.get("manifest"),
             tuple(data.get("manifest_options", ())),
@@ -52,7 +50,7 @@ OPTION_HELP = {
     "api_key_file": "Private regular file containing the inference API key (mode 0600).",
     "apply": "Execute the previewed write after applicable confirmation/ownership checks.",
     "broker_client_id": "Existing confidential OIDC broker client in the company realm.",
-    "description": "Resource description.",
+    "description": "Free-text description.",
     "dry_run": "Preview without writing, including in interactive mode.",
     "email": "User email address; reference-IdP provisioning marks it verified by default.",
     "first_name": "User's given name.",

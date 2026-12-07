@@ -1,9 +1,9 @@
-# Shared configuration
+# Configuration file
 
 All utilities use the same environment loader and common option definitions in
 `configuration.py`. Command pages link to the option groups they accept; resource
 arguments, previews and deletion confirmations remain on their own pages.
-Python fixtures use the [CLI-independent environment loader and connection factories](../automation.md)
+Python fixtures use the [CLI-independent environment loader and connection factories](../python.md)
 for provider, Keycloak and tenant access. The factories scope configured protections
 to the connection block and restore the previous policy on exit.
 
@@ -129,8 +129,8 @@ when a context is selected. Direct URL access needs a provider token reference.
 Authentication uses `AI_GRID_PROVIDER_TOKEN` (or `--provider-token-env`) then the
 hosting context's OpenShift token. An explicitly named alternative token variable
 must be set. TLS verification is always enabled for provider operations.
-Provider CLI connection setup shares the environment/override resolver documented in
-[Python provider access](../automation.md#provider-environment-resolution).
+Provider CLI connection setup shares the environment/override resolver used by
+[Python provider access](../python.md).
 
 ### Provider identities
 
@@ -147,7 +147,7 @@ nothing about its permissions; the user defines what each identity is for.
 falls back to the hosting context's OpenShift login, so a missing token fails instead
 of silently using an administrator credential. Identities without `token-env` are
 browser-only and are rejected for API calls. Python fixtures read entries with
-[`provider_identity`](../automation.md#provider-identities).
+`provider_identity`.
 
 ## Tenant gateway and identity
 
@@ -165,14 +165,12 @@ flags override the configured identity. Other tenant commands never sign in: the
 reuse a session signed in with `ag login`, or an end-user token, and fail otherwise. A partial username/password pair
 fails rather than mixing users. `--user-token-env` selects an end-user SSO access
 token instead of browser login; it is separate from an inference API key.
-See [session behavior](../tenant-authentication.md) and
-[headless prerequisites](../headless-authentication.md) for browser installation,
-federation, identity pinning and login/logout commands.
+See [ag login](ag-login.md) and [setup](../setup.md) for browser installation and
+login/logout commands.
 
 Provider and tenant identities never substitute for each other. `--as tenant` is
 the default for model/subscription reads; `--as provider` selects CPA. Organization
 and usage reads use provider scope. Incompatible identity options are rejected.
-See [command identities](../command-identities.md).
 
 `ag query` uses only the configured gateway/CA and `--api-key-file` or `--api-key-env`.
 It does not discover clusters, resolve SSO identities, reuse browser sessions or
@@ -203,8 +201,7 @@ CPA with supplied group names by default. Only --groups-from-keycloak enables
 the read-only directory lookup and requires directory configuration/credentials;
 removal needs CPA only. User/group lifecycle, inventory and
 user-grant/state patches are permanent approved direct Keycloak exceptions for the
-reference customer IdP. Production customers bring their own IdP; see
-[the identity model](../command-identities.md#customer-idp-and-keycloak-reference-implementation).
+reference customer IdP. Production customers bring their own IdP.
 
 Opt-in subscription group discovery (--groups-from-keycloak) never uses administrator password or
 bootstrap-secret fallback. With the default token reference it reads
@@ -220,7 +217,7 @@ only to the CPA broker Secret on the hub, in `provider.idp-secret-namespace`
 (default `ai-grid-idp-secrets`). It saves the non-secret organization IdP config at
 `idp/REALM.json` beside the environment file, or `--idp-file`. Realm removal cleans
 both, when owned and unchanged, after confirmed remote deletion. See
-[realm setup](../create-realm.md#cpa-broker-secret).
+[ag create realm](ag-create-realm.md).
 
 Utility-owned HTTPX clients share verified TLS and disabled redirects. They ignore
 HTTP proxy environment variables (`trust_env=False`); select an explicit proxy below
@@ -273,7 +270,7 @@ store/Jenkins environment bindings for referenced variables. Local private locat
 | Location | Purpose |
 | --- | --- |
 | `.config/` | Ignored environment YAML, local CA files and organization IdP config files (`idp/`) |
-| `.logs/` | Sanitized command audit and replay references; see [audit](../audit.md) |
+| `.logs/` | Sanitized command audit and replay references |
 | `.state/` | Ownership and browser-session metadata |
 | `.secrets/` | Private API-key files (mode 0600) |
 
@@ -295,7 +292,7 @@ bodies. Replay still requires credentials and fresh destructive confirmation.
 Use flags for individual commands or `-f`/`--filename` for a YAML/JSON resource
 with apiVersion, kind, metadata and spec. Shared connection/identity settings and
 execution/confirmation flags stay outside the document. See
-[resource files](../resource-files.md) for kinds, fields and examples.
+`examples/resources/` for one file per kind.
 `--debug` (or `AG_DEBUG=1`) exposes sanitized stack locations for unexpected
 failures. `-v` adds safe inference HTTP evidence, and the full plan/result detail of
 changes, to stderr.
@@ -310,8 +307,7 @@ on stderr and exits 0. Change results carry `kind`, `name`, `result`, `changed` 
 `dry_run`. Exit codes: 0 success (including unchanged, preview and empty lists), 1
 error (including not found and an invalid command line), 130 interrupted. `remove` and
 `undeploy` fail on a missing target unless `--ignore-not-found` is given. `ag query`
-always prints the OpenAI-compatible JSON response. See
-[output and exit codes](../automation.md#output-and-exit-codes).
+always prints the OpenAI-compatible JSON response.
 
 Add environment-specific protections in `contexts[].context.protected`:
 

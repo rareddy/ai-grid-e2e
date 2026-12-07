@@ -10,7 +10,7 @@ from dataclasses import replace
 from typing import Any
 
 from ai_grid_e2e.audit import event
-from ai_grid_e2e.cli_support import prompt, show_fields
+from ai_grid_e2e.cli_support import ask, prompt, show_fields
 from ai_grid_e2e.command_context import command_context, invocation
 from ai_grid_e2e.configuration import load_environment
 from ai_grid_e2e.directory_access import (
@@ -57,7 +57,7 @@ def directory_command(args: argparse.Namespace) -> None:
             raise AgError("Directory target was not resolved.")
         if args.resource != "realm" and not args.realm:
             if args.interactive:
-                args = args.with_options(realm=input("Company realm: ").strip())
+                args = args.with_options(realm=ask("Company realm: ").strip())
             if not args.realm:
                 raise AgError("Provide --realm.")
         if args.resource != "realm":

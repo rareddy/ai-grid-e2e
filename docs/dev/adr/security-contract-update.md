@@ -4,10 +4,10 @@ Current utility boundary (November 8): organization lifecycle now uses CPA only.
 Broker clients/client Secrets are external prerequisites; CPA owns the shared IdP
 and its mappings. Subscription organization lookup uses CPA, while read-only
 Keycloak group discovery remains an explicitly approved exception. See
-[organizations](../organizations.md) and [subscriptions](../subscriptions.md). The dated
+[organizations](../../cli/ag-create-organization.md) and [subscriptions](../../cli/ag-create-subscription.md). The dated
 provisioning descriptions below record earlier implementations.
 
-The November 7 update follows the [current Admin UI guide](../../../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md)
+The November 7 update follows the [current Admin UI guide](../../../../ai-grid-work-notes/reference/keycloak-company-realm-admin-ui.md)
 and local GitOps `nov4` at `1a88249`, incorporating upstream main through `6309914`.
 New flat company provisioning uses native group membership and `saas-broker` client
 roles, not company authorization attributes. The tool creates `users`/`admins` roles,

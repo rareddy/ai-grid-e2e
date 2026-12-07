@@ -2,11 +2,12 @@
 command:
 - remove
 - organization
-summary: Delete an organization through the provider Tenants API.
+summary: Delete an organization.
 examples:
+- '# Preview (shows the UUID to confirm)'
 - ag remove organization acme-corp --dry-run
-guides:
-- organizations.md
+- '# Delete'
+- ag remove organization acme-corp --apply --confirm-organization ORGANIZATION_UUID
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Organization
@@ -21,7 +22,9 @@ manifest_options:
 - --dry-run
 ---
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Confirm the exact UUID with --confirm-organization UUID. Requires a local ownership receipt or explicit --allow-unmanaged, positive version, and no subscriptions. Protected system/seeded organizations cannot be removed. Directory membership does not block deletion. Preserves the upstream realm, users, groups, broker client and Secret. Verifies catalog absence.
-
-Configured protections apply to both the resolved UUID and name, regardless of
-which identifier selects the organization. --allow-unmanaged does not bypass them.
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- Refuses while the organization has subscriptions.
+- Keeps the realm, users, groups and broker Secret.
+- Only organizations created by `ag` are removed unless you add `--allow-unmanaged`; protected ones never are.

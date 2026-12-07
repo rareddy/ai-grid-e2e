@@ -290,7 +290,7 @@ def test_interactive_plain_dynamic_clusters_and_dry_run(catalog, monkeypatch, tm
     install_cli(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     answers = iter(["qe-run-model", "hf://org/model", "y", "n", "cpu-preset"])
-    monkeypatch.setattr("builtins.input", lambda: next(answers))
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     assert main(["deploy", "model", "--provider-url", URL, "-i", "--dry-run", "-o", "json"]) == 0
     captured = capsys.readouterr()
     assert "  - inference-a" in captured.err and "  - inference-b" in captured.err
@@ -354,7 +354,7 @@ def test_interactive_blank_preset_is_refused_without_gpu_check(
     install_cli(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     answers = iter(["", "n"])
-    monkeypatch.setattr("builtins.input", lambda: next(answers))
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     assert (
         main(
             [
@@ -529,7 +529,7 @@ def test_interactive_undeploy_prompts_for_name_and_exact_confirmation(
     install_cli(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     answers = iter(["qe-run-model", "qe-run-model"])
-    monkeypatch.setattr("builtins.input", lambda: next(answers))
+    monkeypatch.setattr("builtins.input", lambda *_: next(answers))
     assert main(["undeploy", "model", "--provider-url", URL, "-i", "-o", "json"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "catalog-entry-absent"
     assert not backend.objects
@@ -542,7 +542,7 @@ def test_interactive_undeploy_dry_run_never_requests_consent(
     apply_model(provider, options())
     install_cli(catalog, monkeypatch, tmp_path)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
-    monkeypatch.setattr("builtins.input", lambda: pytest.fail("Unexpected confirmation"))
+    monkeypatch.setattr("builtins.input", lambda *_: pytest.fail("Unexpected confirmation"))
     assert (
         main(
             [

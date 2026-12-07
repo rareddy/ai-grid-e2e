@@ -2,12 +2,9 @@
 command:
 - get
 - group
-summary: Read a group in the selected scope.
+summary: Show a group in a company realm.
 examples:
 - ag get group research --realm acme-corp
-guides:
-- groups.md
-- command-identities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Group
@@ -17,4 +14,4 @@ manifest:
 manifest_options: []
 ---
 
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.
+- Runs as the Keycloak admin for the company realm (reference IdP only).

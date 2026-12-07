@@ -2,28 +2,37 @@
 
 # ag get organization
 
-## Synopsis
-
-Read an organization in the selected scope.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Exact names must match uniquely; use an ID to disambiguate.
+Show an organization.
 
 ```text
-ag get organization [-h] [--as {provider}] [-f FILENAME] [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get organization [--as {provider}] [-f FILENAME] [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `organizations`.
+Also works as `ag get organizations`.
 
 ## Examples
 
 ```bash
 ag get organization acme-corp
+ag get organization acme-corp -o yaml
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact organization name or UUID. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+
+## From a YAML file
 
 ```bash
 ag get -f - <<'YAML'
@@ -39,28 +48,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact organization name or UUID |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag get organization --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Organizations](../organizations.md)
-- [Provider inventory](../provider-inventory.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

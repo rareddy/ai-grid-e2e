@@ -2,29 +2,49 @@
 
 # ag undeploy model
 
-## Synopsis
-
-Remove a model deployment from the provider catalog.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Requires exact model-name confirmation and utility ownership or explicit --allow-unmanaged. Referencing subscriptions block removal; the command preserves them. Catalog absence does not establish live cleanup. Typed deletion prompts require --interactive; otherwise provide the exact --confirm-* flag, even with a terminal attached.
+Remove a deployed model.
 
 ```text
-ag undeploy model [-h] [--apply | --dry-run] [--confirm-model NAME] [--allow-unmanaged]
+ag undeploy model [--apply | --dry-run] [--confirm-model NAME] [--allow-unmanaged]
                          [-f FILENAME]
-                         [name] [shared configuration options]
-ag undeploy -f FILE [operation flags] [shared configuration options]
+                         [name] [common options]
+ag undeploy -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# Preview
 ag undeploy model acme-opt-125m --dry-run
+
+# Remove
 ag undeploy model acme-opt-125m --apply --confirm-model acme-opt-125m
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Model deployment ID and served model name. |
+| `--apply` | Remove model from provider Git catalog. |
+| `--dry-run` | Preview only, even interactively. |
+| `--confirm-model NAME` | Exact model name for CI deletion. |
+| `--allow-unmanaged` | Allow removal of a reviewed model without a utility ownership marker. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- Refuses while a subscription references the model.
+- Only models created by `ag` unless `--allow-unmanaged`.
+
+## From a YAML file
 
 ```bash
 ag undeploy --dry-run -f - <<'YAML'
@@ -40,34 +60,9 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## See also
 
-## Arguments
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Model deployment ID and served model name |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Remove model from provider Git catalog |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--confirm-model` | NAME | `—` | Exact model name for CI deletion |
-| `--allow-unmanaged` | flag | `false` | Allow removal of a reviewed model without a utility ownership marker |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag undeploy model --help` for all accepted flags.
-
-## See Also
-
-- [ag undeploy](ag-undeploy.md) — parent command
-- [Models](../models.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag undeploy](ag-undeploy.md)
+- [Common options](common-options.md)

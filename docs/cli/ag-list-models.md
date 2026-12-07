@@ -2,53 +2,35 @@
 
 # ag list models
 
-## Synopsis
-
-Read models in the selected scope.
-
-Tenant scope is the default; --as provider selects the provider catalog and its credentials. The selector chooses API/identity scope, not impersonation. Exact names must match uniquely; use an ID to disambiguate.
-
-Tenant browser sessions use the web Model endpoints API:
-`/maas-portal/gen-ai/api/v1/aaa/models?sources=maas`. End-user bearer tokens use
-`/maas-api/v1/models`. Only MaaS models visible to the tenant identity are requested.
-After upgrading an existing browser worker, logout/login once using the same session
-and TLS settings. See the tenant-models guide for commands.
+List models.
 
 ```text
-ag list models [-h] [--as {tenant,provider}] [name] [shared configuration options]
+ag list models [--as {tenant,provider}] [name] [common options]
 ```
 
-Aliases: `model`.
+Also works as `ag list model`.
 
 ## Examples
 
 ```bash
-ag list models
+ag list models --session acme-alice
+ag list models --as provider
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact model ID from the available list. |
+| `--as ACCESS` | Identity/API scope (default: tenant); provider uses platform credentials. One of: `tenant`, `provider`. |
 
-## Arguments
+Common options: [prompts and output](common-options.md#interaction), [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [tenant user and session](common-options.md#login), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact model ID from the available list |
+## Notes
 
-## Options
+- Same as `ag get model` without a name.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `tenant` | Identity/API scope (default: tenant); provider uses platform credentials Choices: `tenant`, `provider`. |
+## See also
 
-Shared configuration: [Interaction](configuration.md#interaction), [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Login](configuration.md#login), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag list models --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Tenant models](../tenant-models.md)
-- [Provider inventory](../provider-inventory.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

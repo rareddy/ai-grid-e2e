@@ -2,17 +2,13 @@
 
 # ag list organizations
 
-## Synopsis
-
-Read organizations in the selected scope.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Exact names must match uniquely; use an ID to disambiguate.
+List organizations.
 
 ```text
-ag list organizations [-h] [--as {provider}] [name] [shared configuration options]
+ag list organizations [--as {provider}] [name] [common options]
 ```
 
-Aliases: `organization`.
+Also works as `ag list organization`.
 
 ## Examples
 
@@ -20,29 +16,20 @@ Aliases: `organization`.
 ag list organizations
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Optional exact organization name or UUID. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
 
-## Arguments
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Optional exact organization name or UUID |
+## Notes
 
-## Options
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
+## See also
 
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag list organizations --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Organizations](../organizations.md)
-- [Provider inventory](../provider-inventory.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

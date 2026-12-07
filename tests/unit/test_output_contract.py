@@ -1,4 +1,4 @@
-"""Every command shares the kubectl-style output options (docs/automation.md)."""
+"""Every command shares the kubectl-style output options (docs/cli/common-options.md)."""
 
 import argparse
 import json

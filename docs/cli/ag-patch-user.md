@@ -2,32 +2,55 @@
 
 # ag patch user
 
-## Synopsis
-
-Patch a user's enabled state, direct groups or organization broker roles.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. groups replaces direct membership with existing group paths; roles replaces only saas-broker users/admins assignments. Omitted fields and unrelated roles, email, password and attributes are preserved. Empty arrays remove those grants. No Keycloak atomic transaction/version guarantee exists; failure can leave a partial update. Disabling users or removing grants does not revoke issued API keys. Supply exactly one of --patch/-p or --patch-file. Shared deletion flags are not used for patches.
-
-The preview captures directory state. Apply refuses changes since that preview,
-then verifies the affected fields after writes. Python callers use
-plan_user_patch/apply_user_patch in keycloak.users; see the automation guide.
+Enable or disable a user, or change their groups or roles.
 
 ```text
-ag patch user [-h] [--apply | --dry-run] [--realm REALM] (--patch PATCH |
+ag patch user [--apply | --dry-run] [--realm REALM] (--patch PATCH |
                      --patch-file PATCH_FILE) [--type {merge}] [-f FILENAME]
-                     [name] [shared configuration options]
-ag patch -f FILE [operation flags] [shared configuration options]
+                     [name] [common options]
+ag patch -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
-ag patch user bob --realm acme-corp -p '{"enabled":false}'
+# Disable a user
+ag patch user bob --realm acme-corp -p '{"enabled":false}' --apply
+
+# Replace group membership
+ag patch user bob --realm acme-corp -p '{"groups":["research"]}'
+
+# Make the user an organization admin
+ag patch user bob --realm acme-corp -p '{"roles":["users","admins"]}'
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Username. |
+| `--apply` | Execute the previewed changes. |
+| `--dry-run` | Preview only, even interactively. |
+| `--realm REALM` | Realm containing the user. |
+| `--patch, -p PATCH` | JSON merge patch; use --patch-file for sensitive input and file-based replay. |
+| `--patch-file PATCH_FILE` | File containing a restricted JSON merge patch. |
+| `--type TYPE` | Patch format; only JSON merge patch is supported. One of: `merge`. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Use at most one of `--apply`, `--dry-run`.
+
+Use exactly one of `--patch/-p`, `--patch-file`.
+
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the Keycloak admin for the company realm (reference IdP only).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Fields: `enabled`, `groups` (replaces direct membership), `roles` (`users`/`admins`). Everything else is kept; `[]` removes all.
+- Refuses if the user changed since the preview. Disabling does not revoke API keys.
+
+## From a YAML file
 
 ```bash
 ag patch --dry-run --patch '{"enabled":false}' -f - <<'YAML'
@@ -45,52 +68,16 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
-
-## Patch input
-
-Supply exactly one JSON merge patch through `-p`/`--patch` or `--patch-file FILE.json`. With `-f`, the resource document identifies the target; its `spec` is not the patch. Execution flags stay on the command line.
-
-Save this patch as `patch.json`:
-
-```json
-{"enabled":false}
-```
+## Patch from a file
 
 ```bash
+echo '{"enabled":false}' > patch.json
 ag patch user bob --realm acme-corp --patch-file patch.json --dry-run
 ```
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Username |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--apply` | flag | `false` | Execute the previewed changes |
-| `--dry-run` | flag | `false` | Preview only, even interactively |
-| `--realm` | string | `—` | Realm containing the user |
-| `--patch, -p` | string | `—` | JSON merge patch; use --patch-file for sensitive input and file-based replay. |
-| `--patch-file` | path | `—` | File containing a restricted JSON merge patch. |
-| `--type` | string | `merge` | Patch format; only JSON merge patch is supported. Choices: `merge`. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-At most one of `--apply`, `--dry-run`.
-Exactly one of `--patch/-p`, `--patch-file`.
-
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag patch user --help` for all accepted flags.
-
-## See Also
-
-- [ag patch](ag-patch.md) — parent command
-- [Resource utilities](../resource-utilities.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag patch](ag-patch.md)
+- [Common options](common-options.md)

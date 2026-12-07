@@ -1,13 +1,16 @@
 ---
 command: []
-summary: Manage AI Grid resources with provider and tenant APIs.
+summary: Manage an AI Grid from the command line.
 examples:
+- '# What models can I use?'
 - ag list models
+- '# Look up one organization'
 - ag get organization acme-corp
+- '# Create a company realm, answering prompts'
 - ag create realm acme-corp -i
-guides:
-- command-identities.md
-- audit.md
 ---
 
-Use ag list RESOURCES for collections and ag get RESOURCE NAME_OR_ID for an exact lookup. ai-grid is an executable alias for ag. Execution is automated unless -i or --interactive is supplied. Configuration defaults to .config/ai-grid.yaml; explicit options override configured values. To run ag without uv run and to enable shell tab completion, see the repository README. Keep credentials and private state out of Git.
+- `ag VERB RESOURCE [NAME]`, like kubectl. `ai-grid` is an alias for `ag`.
+- Settings come from `.config/ai-grid.yaml`; flags override them. See [configuration](configuration.md).
+- Commands never prompt unless you pass `-i`.
+- Changes preview first; add `--apply` to make them.

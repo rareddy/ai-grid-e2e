@@ -16,6 +16,14 @@ from ai_grid_e2e.rendering import DOCUMENT_FORMATS, Column, cell, dump, notice, 
 from ai_grid_e2e.tenant_auth import settings, tenant_arguments, user_connection
 from ai_grid_e2e.usage import GROUPS, TENANT_SCOPES, Usage, Window, selector
 
+# Usage filter name -> command-line flag; registration and replay share it.
+FILTER_FLAGS = {
+    name: {"organization": "organization-id", "user": "user-id", "cluster": "usage-cluster"}.get(
+        name, name
+    )
+    for name in GROUPS
+}
+
 
 def usage_arguments(command: argparse.ArgumentParser) -> None:
     tenant_arguments(command)
@@ -66,18 +74,9 @@ def usage_arguments(command: argparse.ArgumentParser) -> None:
         help="Exposed Loki datasource name; default provider.usage-datasource, "
         "else the only one exposed",
     )
-    for flag in GROUPS:
-        option = (
-            "--organization-id"
-            if flag == "organization"
-            else "--user-id"
-            if flag == "user"
-            else "--usage-cluster"
-            if flag == "cluster"
-            else "--" + flag
-        )
+    for name, flag in FILTER_FLAGS.items():
         command.add_argument(
-            option, dest="filter_" + flag, help=f"Exact {flag} value in usage records"
+            "--" + flag, dest="filter_" + name, help=f"Exact {name} value in usage records"
         )
     command.add_argument(
         "--group-by",
@@ -158,19 +157,7 @@ def usage_command(args: argparse.Namespace) -> None:
                 "--kubeconfig",
                 str(Path(original_kubeconfig).expanduser().resolve()),
             ]
-        for name in GROUPS:
-            value = getattr(args, "filter_" + name)
-            if value is not None:
-                flag = (
-                    "organization-id"
-                    if name == "organization"
-                    else "user-id"
-                    if name == "user"
-                    else "usage-cluster"
-                    if name == "cluster"
-                    else name
-                )
-                resolved += ["--" + flag, value]
+        resolved += filter_flags(args)
         if not args.summary:
             rows, truncated = usage.logs(window, filters, limit)
             resolved += ["--limit", str(limit)]
@@ -197,7 +184,7 @@ def usage_command(args: argparse.Namespace) -> None:
 
 
 def timestamp(row: dict[str, Any]) -> str:
-    moment = datetime.fromtimestamp(int(row["timestamp_ns"]) / 1e9, tz=UTC)
+    moment = datetime.fromtimestamp(int(row["timestamp_ns"]) // 1_000_000_000, tz=UTC)
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
@@ -247,13 +234,11 @@ def print_usage(result: dict[str, Any], output: str) -> None:
 
 
 def filter_flags(args: argparse.Namespace) -> list[str]:
+    """Replay spelling of the filters, from the same map that registers them."""
     resolved: list[str] = []
-    for name in GROUPS:
+    for name, flag in FILTER_FLAGS.items():
         value = getattr(args, "filter_" + name)
         if value is not None:
-            flag = {"organization": "organization-id", "user": "user-id"}.get(
-                name, "usage-cluster" if name == "cluster" else name
-            )
             resolved += ["--" + flag, value]
     return resolved
 

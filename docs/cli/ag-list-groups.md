@@ -2,17 +2,13 @@
 
 # ag list groups
 
-## Synopsis
-
-Read groups in the selected scope.
-
-Uses Keycloak administration credentials. Keycloak is the maintained reference customer IdP. User/group management is a permanent approved direct Keycloak exception; production customers bring their own IdP. See command identities.
+List groups in a company realm.
 
 ```text
-ag list groups [-h] [--realm REALM] [name] [shared configuration options]
+ag list groups [--realm REALM] [name] [common options]
 ```
 
-Aliases: `group`.
+Also works as `ag list group`.
 
 ## Examples
 
@@ -20,29 +16,20 @@ Aliases: `group`.
 ag list groups --realm acme-corp
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Group name/path. |
+| `--realm REALM` | Company realm containing the group. |
 
-## Arguments
+Common options: [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [environment file](common-options.md#environment), [keycloak target](common-options.md#directory), [keycloak admin credentials](common-options.md#directory-auth), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Group name/path |
+## Notes
 
-## Options
+- Runs as the Keycloak admin for the company realm (reference IdP only).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--realm` | string | `—` | Company realm containing the group |
+## See also
 
-Shared configuration: [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Environment](configuration.md#environment), [Directory](configuration.md#directory), [Directory auth](configuration.md#directory-auth), [Diagnostics](configuration.md#diagnostics). See `ag list groups --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Groups](../groups.md)
-- [Command identities](../command-identities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

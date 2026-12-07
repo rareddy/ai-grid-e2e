@@ -149,6 +149,8 @@ def realm_arguments(
         "shared_realm",
     )
     if kind == "subscription":
+        from ai_grid_e2e.subscription_cli import subscription_arguments
+
         subscription_arguments(realm, creating=creating)
     elif kind == "organization":
         organization_arguments(realm, creating=creating)
@@ -259,64 +261,6 @@ def realm_arguments(
         "auth_realm",
         "output",
     )
-
-
-def subscription_arguments(command: argparse.ArgumentParser, *, creating: bool) -> None:
-    command.add_argument(
-        "--organization",
-        help="Exact organization name, alias, or ID; collected first interactively",
-    )
-    command.add_argument(
-        "--realm", help="Disambiguate the linked company realm for --groups-from-keycloak"
-    )
-    add_common_arguments(
-        command,
-        "provider_url",
-        "provider_context",
-        "provider_namespace",
-        "provider_route",
-        "provider_ca_file",
-        "provider_token_env",
-        "provider_identity",
-    )
-    if creating:
-        command.add_argument(
-            "--groups-from-keycloak",
-            action="store_true",
-            help="Discover/validate group choices using the linked Keycloak realm (read-only)",
-        )
-        command.add_argument(
-            "--group",
-            action="append",
-            metavar="NAME",
-            help="Company group name; repeat for each",
-        )
-        command.add_argument(
-            "--model",
-            action="append",
-            metavar="ID",
-            help="Provider catalog model ID; repeat for each",
-        )
-        command.add_argument(
-            "--token-limit", type=int, help="Token budget per model for the selected window"
-        )
-        command.add_argument("--window", help="Token window, e.g. 1m or 2h")
-        command.add_argument(
-            "--unlimited", action="store_true", help="Explicit access without token budgets"
-        )
-        command.add_argument("--priority", type=int, default=0)
-        command.add_argument("--description")
-    else:
-        command.add_argument(
-            "--confirm-subscription",
-            metavar="ORGANIZATION_ALIAS/NAME",
-            help="Exact target printed in preview; required for CI",
-        )
-        command.add_argument(
-            "--allow-unmanaged",
-            action="store_true",
-            help="Allow removal of a reviewed subscription without a utility ownership marker",
-        )
 
 
 def collect(args: argparse.Namespace) -> RealmOptions:

@@ -2,24 +2,15 @@
 
 # ag get cluster
 
-## Synopsis
-
-Read a cluster in the selected scope.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Cluster IDs are ManagedCluster identifiers, not local context names. Exact names must match uniquely; use an ID to disambiguate.
-
-The optional --type filter has the same semantics as ag list clusters: ingress and
-inference each include combined clusters; combined selects combined clusters only.
-A type mismatch returns an empty list. Omitting the filter preserves the full
-exact-read behavior. A matching label does not prove readiness or Grid enablement.
+Show a Grid cluster.
 
 ```text
-ag get cluster [-h] [--as {provider}] [--type {ingress,inference,combined}] [-f FILENAME]
-                      [name] [shared configuration options]
-ag get -f FILE [operation flags] [shared configuration options]
+ag get cluster [--as {provider}] [--type {ingress,inference,combined}] [-f FILENAME]
+                      [name] [common options]
+ag get -f FILE [options]
 ```
 
-Aliases: `clusters`.
+Also works as `ag get clusters`.
 
 ## Examples
 
@@ -27,9 +18,23 @@ Aliases: `clusters`.
 ag get cluster inference-east
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
+| `--type CLUSTER_TYPE` | Filter by cluster type; combined selects clusters serving both roles. One of: `ingress`, `inference`, `combined`. |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
+
+## Notes
+
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Cluster IDs are ManagedCluster names, not kube contexts.
+
+## From a YAML file
 
 ```bash
 ag get -f - <<'YAML'
@@ -40,28 +45,9 @@ metadata:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-## Arguments
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
-
-## Options
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `--type` | string | `—` | Filter by cluster type; combined selects clusters serving both roles Choices: `ingress`, `inference`, `combined`. |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
-
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag get cluster --help` for all accepted flags.
-
-## See Also
-
-- [ag get](ag-get.md) — parent command
-- [Resource utilities](../resource-utilities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag get](ag-get.md)
+- [Common options](common-options.md)

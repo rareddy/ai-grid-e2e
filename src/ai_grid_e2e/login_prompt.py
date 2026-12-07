@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from ai_grid_e2e.cli_support import ask
 from ai_grid_e2e.command_context import invocation
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.secret_prompt import read_secret
@@ -19,14 +20,14 @@ class PasswordInput:
 
 def prompt(label: str, default: str | None = None, *, optional: bool = False) -> str | None:
     suffix = f" [{default}]" if default else ""
-    answer = input(label + suffix + ": ").strip()
+    answer = ask(label + suffix + ": ").strip()
     if optional and answer == "-":
         return None
     return answer or default
 
 
 def accepted(label: str) -> bool:
-    answer = input(label + " [Y/n]: ").strip().lower()
+    answer = ask(label + " [Y/n]: ").strip().lower()
     if answer not in ("", "y", "yes", "n", "no"):
         raise AgError("Answer yes or no to select login settings.")
     return answer in ("", "y", "yes")

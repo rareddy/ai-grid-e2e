@@ -2,26 +2,37 @@
 
 # ag remove
 
-## Synopsis
-
-Remove a resource after ownership, protection and dependency checks.
-
-Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Deletion requires exact-target confirmation. Preview the target first; use the resource's --confirm-* option for automation. --allow-unmanaged, where supported, overrides ownership only. A missing target fails with exit 1 (NotFound), even for a preview; --ignore-not-found makes it a successful no-op with result not-found. Models use ag undeploy model.
+Delete a resource.
 
 ```text
-ag remove [-h] [-f FILENAME] {realm,user,group,subscription,organization,api-key} ...
-ag remove -f FILE [operation flags] [shared configuration options]
+ag remove [-f FILENAME] {realm,user,group,subscription,organization,api-key} ...
+ag remove -f FILE [options]
 ```
 
 ## Examples
 
 ```bash
+# See what would be deleted
 ag remove realm acme-corp --dry-run
+
+# Delete it
+ag remove realm acme-corp --apply --confirm-realm acme-corp
 ```
 
-## Resource file
+## Parameters
 
-The same operation accepts a YAML or JSON resource document. Replace example names and references with yours; keep connection and identity settings in [shared configuration](configuration.md).
+| Parameter | What it does |
+| --- | --- |
+| `-f, --filename FILENAME` | YAML/JSON resource document, or - for stdin. |
+
+## Notes
+
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- Automated deletion needs the exact `--confirm-…` value shown in the preview; with `-i` you type it instead.
+- A missing target is an error; add `--ignore-not-found` to treat it as success.
+- Models are removed with `ag undeploy model`.
+
+## From a YAML file
 
 ```bash
 ag remove --dry-run -f - <<'YAML'
@@ -40,25 +51,20 @@ spec:
 YAML
 ```
 
-To use a file, save the document and replace `-f -` with `-f FILE.yaml`, omitting the heredoc. See [resource files](../resource-files.md) for supported kinds/fields and execution safeguards.
+Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. See [scripting](../cookbook/scripting.md).
 
-The file example previews the operation. Replace `--dry-run` with `--apply` to execute; required confirmation flags stay outside the resource document.
+## Commands
 
-## Options
+| Command | What it does |
+| --- | --- |
+| [ag remove realm](ag-remove-realm.md) | Delete a company realm. |
+| [ag remove user](ag-remove-user.md) | Delete a user from a company realm. |
+| [ag remove group](ag-remove-group.md) | Delete an empty group from a company realm. |
+| [ag remove subscription](ag-remove-subscription.md) | Delete a subscription. |
+| [ag remove organization](ag-remove-organization.md) | Delete an organization. |
+| [ag remove api-key](ag-remove-api-key.md) | Revoke one of your API keys. |
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `-f, --filename` | path | `—` | YAML/JSON resource document, or - for stdin |
+## See also
 
-## See Also
-
-- [ag](README.md) — parent command
-- [ag remove realm](ag-remove-realm.md) — Delete a company realm after checking its dependencies.
-- [ag remove user](ag-remove-user.md) — Delete a user from a company realm.
-- [ag remove group](ag-remove-group.md) — Remove an empty company realm group.
-- [ag remove subscription](ag-remove-subscription.md) — Delete a subscription from the provider catalog.
-- [ag remove organization](ag-remove-organization.md) — Delete an organization through the provider Tenants API.
-- [ag remove api-key](ag-remove-api-key.md) — Revoke a utility-owned API key belonging to the signed-in user.
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

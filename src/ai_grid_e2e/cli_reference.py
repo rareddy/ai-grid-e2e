@@ -76,72 +76,102 @@ def action_help(action: argparse.Action, command: Command) -> str:
     return OPTION_HELP[action.dest]
 
 
-def action_rows(command: Command, *, positional: bool, shared: bool = False) -> list[str]:
+GROUP_TITLES = {
+    "diagnostics": "Diagnostics",
+    "environment": "Environment file",
+    "interaction": "Prompts and output",
+    "hosting": "Cluster selection",
+    "provider": "Provider admin access",
+    "gateway": "Tenant gateway",
+    "login": "Tenant user and session",
+    "directory": "Keycloak target",
+    "directory-auth": "Keycloak admin credentials",
+}
+
+
+def action_rows(command: Command, *, shared: bool = False) -> list[str]:
+    """One row per parameter: name and a plain explanation including its default."""
     rows = []
     for action in command.parser._actions:
         if (
-            isinstance(action, argparse._SubParsersAction)
-            or bool(action.option_strings) == positional
+            isinstance(action, (argparse._SubParsersAction, argparse._HelpAction))
             or action.help == argparse.SUPPRESS
             or bool(getattr(action, "configuration_group", None)) != shared
         ):
             continue
-        names = ", ".join(action.option_strings) if not positional else action.dest.upper()
-        value_type = "flag" if action.nargs == 0 else "string"
-        if action.type is not None:
-            value_type = (
-                "path" if action.type is Path else getattr(action.type, "__name__", "value")
-            )
-        if action.metavar:
-            value_type = str(action.metavar)
-        default = "—" if action.default in (None, argparse.SUPPRESS) else str(action.default)
-        if isinstance(action.default, bool):
-            default = str(action.default).lower()
-        details = action_help(action, command)
+        if action.option_strings:
+            names = ", ".join(action.option_strings)
+            if action.nargs != 0:
+                names += " " + str(action.metavar or action.dest.upper())
+        else:
+            names = action.dest.upper()
+        details = action_help(action, command).rstrip(".") + "."
+        if action.choices is not None:
+            details += " One of: " + ", ".join(f"`{cell(v)}`" for v in action.choices) + "."
+        if action.default not in (None, argparse.SUPPRESS, False, 0, "", [], "text"):
+            default = f"`{cell(action.default)}`"
+            if f"default: {action.default}" not in details and default not in details:
+                details += f" Default: {default}."
         if action.required:
             details += " Required."
         if isinstance(action, argparse._AppendAction):
             details += " Repeatable."
-        if action.choices is not None:
-            details += " Choices: " + ", ".join(f"`{cell(v)}`" for v in action.choices) + "."
-        rows.append(
-            f"| `{cell(names)}` | {cell(value_type)} | `{cell(default)}` | {cell(details)} |"
-        )
+        rows.append(f"| `{cell(names)}` | {cell(details)} |")
     return rows
 
 
+def shared_links(command: Command) -> list[str]:
+    groups = dict.fromkeys(
+        str(getattr(a, "configuration_group", ""))
+        for a in command.parser._actions
+        if getattr(a, "configuration_group", None)
+    )
+    return [f"[{GROUP_TITLES[g].lower()}](common-options.md#{g})" for g in groups]
+
+
 def render(command: Command, inventory: list[Command], reference: Reference) -> str:
-    lines = [HEADER, "", f"# {command.title}", "", "## Synopsis", "", reference.summary]
-    if reference.notes:
-        lines += ["", reference.notes]
+    lines = [HEADER, "", f"# {command.title}", "", reference.summary]
     local = [a for a in command.parser._actions if not getattr(a, "configuration_group", None)]
     formatter = argparse.HelpFormatter(command.title, width=100)
     formatter.add_usage(None, local, command.parser._mutually_exclusive_groups)
-    usage = formatter.format_help().removeprefix("usage: ").rstrip()
-    shared_groups = list(
-        dict.fromkeys(
-            str(getattr(a, "configuration_group", ""))
-            for a in command.parser._actions
-            if getattr(a, "configuration_group", None)
-        )
-    )
-    if shared_groups:
-        usage += " [shared configuration options]"
+    usage = formatter.format_help().removeprefix("usage: ").rstrip().replace(" [-h]", "", 1)
+    shared = shared_links(command)
+    if shared:
+        usage += " [common options]"
     if reference.manifest is not None:
-        usage += f"\nag {command.path[0]} -f FILE [operation flags] [shared configuration options]"
+        usage += f"\nag {command.path[0]} -f FILE [options]"
     lines += ["", "```text", usage, "```"]
     if command.aliases:
-        lines += ["", "Aliases: " + ", ".join(f"`{a}`" for a in command.aliases) + "."]
-    lines += ["", "## Examples", "", "```bash", *reference.examples, "```"]
+        same = [" ".join(("ag", *command.path[:-1], alias)) for alias in command.aliases]
+        lines += ["", "Also works as " + ", ".join(f"`{name}`" for name in same) + "."]
+    lines += ["", "## Examples", "", "```bash"]
+    for number, example in enumerate(reference.examples):
+        if example.startswith("#") and number:
+            lines.append("")
+        lines.append(example)
+    lines.append("```")
+    rows = action_rows(command)
+    if rows or shared:
+        lines += ["", "## Parameters", ""]
+    if rows:
+        lines += ["| Parameter | What it does |", "| --- | --- |", *rows]
+        for group in command.parser._mutually_exclusive_groups:
+            names = ["/".join(a.option_strings) for a in group._group_actions]
+            lines += [
+                "",
+                ("Use exactly one of " if group.required else "Use at most one of ")
+                + ", ".join(f"`{name}`" for name in names)
+                + ".",
+            ]
+    if shared:
+        lines += ["", "Common options: " + ", ".join(shared) + "."]
+    if reference.notes:
+        lines += ["", "## Notes", "", reference.notes]
     if reference.manifest is not None:
         invocation = shlex.join(["ag", command.path[0], *reference.manifest_options, "-f", "-"])
         lines += [
             "",
-            "## Resource file",
-            "",
-            "The same operation accepts a YAML or JSON resource document. Replace example "
-            "names and references with yours; keep connection and identity settings in "
-            "[shared configuration](configuration.md).",
+            "## From a YAML file",
             "",
             "```bash",
             invocation + " <<'YAML'",
@@ -149,140 +179,53 @@ def render(command: Command, inventory: list[Command], reference: Reference) -> 
             "YAML",
             "```",
             "",
-            "To use a file, save the document and replace `-f -` with `-f FILE.yaml`, "
-            "omitting the heredoc. See [resource files](../resource-files.md) for supported "
-            "kinds/fields and execution safeguards.",
+            "Save the document to a file and pass `-f FILE.yaml` instead of the heredoc. "
+            "See [scripting](../cookbook/scripting.md).",
         ]
-        if "--dry-run" in reference.manifest_options:
-            lines += [
-                "",
-                "The file example previews the operation. Replace `--dry-run` with `--apply` "
-                "to execute; required confirmation flags stay outside the resource document.",
-            ]
-    elif not any(isinstance(a, argparse._SubParsersAction) for a in command.parser._actions):
-        lines += ["", "## Input", ""]
-        if command.path == ("query",):
-            lines += [
-                "Supply the model and API-key reference as flags/arguments, and the native "
-                "OpenAI body through `--request-file`. Save this body as `.state/chat.json` "
-                "after creating the `.state/` directory:",
-                "",
-                "```json",
-                '{"messages":[{"role":"user","content":"Say hello."}],"max_tokens":32}',
-                "```",
-                "",
-                "Then run one of the examples above. `--stream` requests streaming output.",
-            ]
-        elif command.path[0] == "login":
-            lines += [
-                "Select a configured identity with `--session NAME`. Credentials come from "
-                "configuration/environment references; `-i` collects or confirms login details.",
-            ]
-        elif command.path[0] == "logout":
-            lines += [
-                "Use `--session NAME` for one identity or `--all` for the environment's sessions."
-            ]
-        elif command.path[-1] == "usage":
-            lines += [
-                "Pass time windows, filters and `--summary` as command-line options. "
-                "Use `-o json` for JSON output. The command reads provider-scoped usage.",
-            ]
-        else:
-            lines += [
-                "Use the arguments and filter options shown above. Connection and identity "
-                "defaults come from [shared configuration](configuration.md); "
-                "`-o json` selects JSON output.",
-            ]
-    if command.path[:1] == ("patch",):
+    if command.path[:1] == ("patch",) and reference.manifest is not None:
+        options = list(reference.manifest_options)
+        patch = options[options.index("--patch") + 1]
         lines += [
             "",
-            "## Patch input",
+            "## Patch from a file",
             "",
-            "Supply exactly one JSON merge patch through `-p`/`--patch` or "
-            "`--patch-file FILE.json`. With `-f`, the resource document identifies the "
-            "target; its `spec` is not the patch. Execution flags stay on the command line.",
-        ]
-        if reference.manifest is not None:
-            options = list(reference.manifest_options)
-            patch = options[options.index("--patch") + 1]
-            lines += [
-                "",
-                "Save this patch as `patch.json`:",
-                "",
-                "```json",
-                patch,
-                "```",
-                "",
-                "```bash",
-                shlex.join(
-                    [
-                        "ag",
-                        "patch",
-                        RESOURCE_NAMES[reference.manifest["kind"]],
-                        reference.manifest["metadata"]["name"],
-                        *(
-                            ["--realm", reference.manifest["metadata"]["realm"]]
-                            if "realm" in reference.manifest["metadata"]
-                            else []
-                        ),
-                        "--patch-file",
-                        "patch.json",
-                        "--dry-run",
-                    ]
-                ),
-                "```",
-            ]
-    if not command.path:
-        lines += [
-            "",
-            "Examples use illustrative names. Substitute configured identities, existing "
-            "resources and eligible cluster IDs before running them. Prefix with `uv run` "
-            "(or `uv run --extra ui` for browser authentication) in the project environment.",
-        ]
-    for title, positional in (("Arguments", True), ("Options", False)):
-        rows = action_rows(command, positional=positional)
-        if rows:
-            lines += [
-                "",
-                f"## {title}",
-                "",
-                "| Name | Type | Default | Description |",
-                "| --- | --- | --- | --- |",
-                *rows,
-            ]
-    groups = []
-    for group in command.parser._mutually_exclusive_groups:
-        names = ["/".join(a.option_strings) for a in group._group_actions]
-        groups.append(
-            ("Exactly one of " if group.required else "At most one of ")
-            + ", ".join(f"`{name}`" for name in names)
-            + "."
-        )
-    if groups:
-        lines += ["", *groups]
-    if shared_groups:
-        lines += [
-            "",
-            "Shared configuration: "
-            + ", ".join(
-                f"[{group.replace('-', ' ').capitalize()}](configuration.md#{group})"
-                for group in shared_groups
-            )
-            + ". See `"
-            + command.title
-            + " --help` for all accepted flags.",
+            "```bash",
+            f"echo '{patch}' > patch.json",
+            shlex.join(
+                [
+                    "ag",
+                    "patch",
+                    RESOURCE_NAMES[reference.manifest["kind"]],
+                    reference.manifest["metadata"]["name"],
+                    *(
+                        ["--realm", reference.manifest["metadata"]["realm"]]
+                        if "realm" in reference.manifest["metadata"]
+                        else []
+                    ),
+                    "--patch-file",
+                    "patch.json",
+                    "--dry-run",
+                ]
+            ),
+            "```",
         ]
     children = [c for c in inventory if c.path[:-1] == command.path and c.path]
-    lines += ["", "## See Also", ""]
+    if not command.path:
+        lines += ["", "## Commands"]
+        for verb in children:
+            leaves = [c for c in inventory if c.path[:1] == verb.path and len(c.path) == 2]
+            lines += ["", f"### {verb.path[0]}", "", "| Command | What it does |", "| --- | --- |"]
+            for leaf in leaves or [verb]:
+                lines.append(f"| [{leaf.title}]({leaf.filename}) | {COMMANDS[leaf.path].summary} |")
+    elif children:
+        lines += ["", "## Commands", "", "| Command | What it does |", "| --- | --- |"]
+        for child in children:
+            lines.append(f"| [{child.title}]({child.filename}) | {COMMANDS[child.path].summary} |")
+    lines += ["", "## See also", ""]
     if command.path:
         parent = next(c for c in inventory if c.path == command.path[:-1])
-        lines.append(f"- [{parent.title}]({parent.filename}) — parent command")
-    for child in children:
-        lines.append(f"- [{child.title}]({child.filename}) — {COMMANDS[child.path].summary}")
-    for guide in reference.guides:
-        lines.append(f"- [{guide.removesuffix('.md').replace('-', ' ').capitalize()}](../{guide})")
-    lines.append("- [Shared configuration](configuration.md)")
-    lines.append("- [Reference maintenance](../cli-maintenance.md)")
+        lines.append(f"- [{parent.title}]({parent.filename})")
+    lines.append("- [Common options](common-options.md)")
     return "\n".join(lines) + "\n"
 
 
@@ -297,36 +240,37 @@ def pages(root: argparse.ArgumentParser | None = None) -> dict[str, str]:
     example_parser = parser() if root is None else root
     for reference in COMMANDS.values():
         for example in reference.examples:
+            if example.startswith("#"):
+                continue
             argv = shlex.split(example)
             if not argv or argv[0] != "ag":
                 raise ValueError(f"Example must start with ag: {example}")
             example_parser.parse_args(argv[1:])
     result = {c.filename: render(c, inventory, COMMANDS[c.path]) for c in inventory}
-    config_lines = [
+    result["configuration.md"] = HEADER + "\n\n" + CONFIGURATION_GUIDE.strip() + "\n"
+    option_lines = [
         HEADER,
         "",
-        CONFIGURATION_GUIDE.rstrip(),
+        "# Common options",
         "",
-        "## Shared options",
-        "",
-        "Commands accept a subset of these options; consult the command help. "
-        "Flags follow the resource; "
-        "they are not root-level flags. Defaults below are parser defaults; YAML supplies "
-        "additional settings as described above.",
+        "Options shared by many commands. Each command accepts only the groups its page "
+        "lists. Most values can also come from the [environment file](configuration.md); "
+        "a flag wins over the file.",
     ]
     for group, names in OPTION_GROUPS.items():
         options = argparse.ArgumentParser(add_help=False)
         add_common_arguments(options, *names)
-        rows = action_rows(Command((), options), positional=False, shared=True)
-        config_lines += [
+        option_lines += [
             "",
-            f"### {group.capitalize()}",
+            f'<a id="{group}"></a>',
             "",
-            "| Name | Type | Default | Description |",
-            "| --- | --- | --- | --- |",
-            *rows,
+            f"## {GROUP_TITLES[group]}",
+            "",
+            "| Option | What it does |",
+            "| --- | --- |",
+            *action_rows(Command((), options), shared=True),
         ]
-    result["configuration.md"] = "\n".join(config_lines) + "\n"
+    result["common-options.md"] = "\n".join(option_lines) + "\n"
     return result
 
 

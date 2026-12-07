@@ -63,7 +63,7 @@ Provider operations use CPA, and tenant operations use the tenant API. Keycloak
 directory management is a permanent reference-IdP exception. Production customers
 can bring their own IdP. OpenShift access supports endpoint discovery and provider
 authentication; it does not replace product resource APIs. See
-[command identities](command-identities.md) for the permitted operations.
+[command identities](../../AGENTS.md#authentication-and-browser-sessions) for the permitted operations.
 
 ## Authentication and inference
 
@@ -107,12 +107,12 @@ open a tenant session.
 Subscription creation accepts explicit group names in the library and uses CPA
 alone. The CLI can collect names manually or, with `--groups-from-keycloak`, use a
 separate read-only directory connection to discover and validate choices before
-passing them to the library. See [subscriptions](subscriptions.md).
+passing them to the library. See [ag create subscription](../cli/ag-create-subscription.md).
 
 ## Execution and local data
 
 Static checks and offline unit tests run locally using the commands in the
-[root README](../README.md). CI integration is deferred; tests must remain suitable
+[root README](../../README.md). CI integration is deferred; tests must remain suitable
 for unattended, headless execution.
 
 Local configuration, audit logs, ownership/session metadata and key secrets live
@@ -144,4 +144,4 @@ guards from one `ResourceKind` descriptor. Adding a kind means adding a descript
 and its CLI command; a test checks each descriptor against the parser. Descriptor
 mappings and their field collections are immutable copies, including patch allowlists.
 Connection factories, HTTP configuration and Python examples are documented in
-[automation](automation.md).
+[scripting](../cookbook/scripting.md).

@@ -57,7 +57,7 @@ Sources:
 
 **Recommended improvement; no broken request contract.**
 
-Since the older backend revision cited by `docs/models.md` (`064ebd3`), model status
+Since the older backend revision cited by the former model guide (`064ebd3`), model status
 has gained separate rollout `state`, deployment health `deployment`, MaaS access
 availability `maas`, per-ingress reports and richer per-cluster diagnostics. The
 existing `phase` remains valid and combines deployment with MaaS-related status.

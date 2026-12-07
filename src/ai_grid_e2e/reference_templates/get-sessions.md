@@ -2,11 +2,10 @@
 command:
 - get
 - sessions
-summary: Read a sessions in the selected scope.
+summary: List local tenant browser sessions.
 examples:
 - ag get sessions
-guides:
-- tenant-authentication.md
+- ag get sessions --session acme-alice
 ---
 
-Lists local managed browser-session metadata in the configured environment. No positional name is accepted; --session filters one identity. Does not initiate login and is not a product API inventory. Omit --ephemeral.
+- Lists local browser sessions for this environment and whether they are signed in.

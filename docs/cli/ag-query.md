@@ -2,67 +2,48 @@
 
 # ag query
 
-## Synopsis
-
-Run OpenAI chat inference with a tenant API key.
-
-The request file must contain a nonempty messages array; `examples/hello.json` is a ready-made one. A missing or unreadable key or request file, or invalid JSON, is reported with the file path (and the JSON line and column), never its contents. If present, its model must match NAME. Supply exactly one API-key reference; key files must be private regular files (mode 0600). Uses tenant.url or --tenant-url directly, with /v1/chat/completions and the model ID in the request body. No UI extra, browser, login, SSO token or session is required or used. --endpoint overrides the inference path and must share the configured tenant gateway's HTTPS origin; /v1 and full chat paths are supported. -i prompts only for a missing gateway URL. Inference identity and access come from the key's subscription. This immediately sends a real request and consumes quota: there is no preview/apply or automatic retry. Redirects are refused. Errors distinguish TLS verification, DNS/connection, timeout, protocol and JSON failures without exposing raw exceptions or payloads. Use the correct gateway certificate/hostname and trusted CA; --insecure is an explicit test-only bypass. Streaming prints JSON events and requires the final [DONE]. Output may be sensitive.
-
-HTTP 429 reports a rate limit and shows a numeric Retry-After delay when supplied.
-Recognized token-limit codes/messages identify a token rate limit; generic or empty
-responses cannot establish which limit was exceeded. Check subscription token/request
-limits and gateway capacity. Arbitrary server messages remain omitted to protect
-credentials and request data. Errors go to stderr; piping stdout through jq does
-not turn an error into a successful inference response.
+Call a model with an API key (OpenAI chat).
 
 ```text
-ag query [-h] (--api-key-file API_KEY_FILE | --api-key-env API_KEY_ENV) [--endpoint ENDPOINT]
+ag query (--api-key-file API_KEY_FILE | --api-key-env API_KEY_ENV) [--endpoint ENDPOINT]
                 --request-file REQUEST_FILE [--stream]
-                name [shared configuration options]
+                name [common options]
 ```
 
 ## Examples
 
 ```bash
+# Send examples/hello.json to a model
 ag query opt-125m --api-key-file .secrets/alice-inference.key --request-file examples/hello.json
+
+# Key from a variable, streamed output
 ag query opt-125m --api-key-env ACME_API_KEY --request-file examples/hello.json --stream
 ```
 
-## Input
+## Parameters
 
-Supply the model and API-key reference as flags/arguments, and the native OpenAI body through `--request-file`. Save this body as `.state/chat.json` after creating the `.state/` directory:
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Exact model ID. Required. |
+| `--api-key-file API_KEY_FILE` | Private regular file containing the inference API key (mode 0600). |
+| `--api-key-env API_KEY_ENV` | Environment variable containing the inference API-key secret. |
+| `--endpoint ENDPOINT` | Model base URL at the configured gateway. |
+| `--request-file REQUEST_FILE` | OpenAI chat JSON body. Required. |
+| `--stream` | Request streaming chat output; emit JSON events until the final [DONE]. |
 
-```json
-{"messages":[{"role":"user","content":"Say hello."}],"max_tokens":32}
-```
+Use exactly one of `--api-key-file`, `--api-key-env`.
 
-Then run one of the examples above. `--stream` requests streaming output.
+Common options: [environment file](common-options.md#environment), [tenant gateway](common-options.md#gateway), [prompts and output](common-options.md#interaction), [diagnostics](common-options.md#diagnostics).
 
-## Arguments
+## Notes
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Exact model ID Required. |
+- Sends one real OpenAI chat request to `tenant.url` (or `--tenant-url`) and prints the JSON response. It uses quota and is not retried.
+- The request file needs a `messages` array; `examples/hello.json` is ready to use.
+- Needs only the API key: no login, session or browser.
+- Key files must be private (`chmod 600`).
+- HTTP 429 means a rate or token limit; check the subscription's limits.
 
-## Options
+## See also
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--api-key-file` | path | `—` | Private regular file containing the inference API key (mode 0600). |
-| `--api-key-env` | string | `—` | Environment variable containing the inference API-key secret. |
-| `--endpoint` | string | `—` | Model base URL at the configured gateway |
-| `--request-file` | path | `—` | OpenAI chat JSON body Required. |
-| `--stream` | flag | `false` | Request streaming chat output; emit JSON events until the final [DONE]. |
-
-Exactly one of `--api-key-file`, `--api-key-env`.
-
-Shared configuration: [Environment](configuration.md#environment), [Gateway](configuration.md#gateway), [Interaction](configuration.md#interaction), [Diagnostics](configuration.md#diagnostics). See `ag query --help` for all accepted flags.
-
-## See Also
-
-- [ag](README.md) — parent command
-- [Resource utilities](../resource-utilities.md)
-- [Api keys](../api-keys.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag](README.md)
+- [Common options](common-options.md)

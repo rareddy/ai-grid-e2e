@@ -2,56 +2,40 @@
 
 # ag list clusters
 
-## Synopsis
-
-Read clusters in the selected scope.
-
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Cluster IDs are ManagedCluster identifiers, not local context names. Exact names must match uniquely; use an ID to disambiguate.
-
---type filters the provider inventory by its ai-grid/role label. ingress includes
-ingress and combined clusters; inference includes inference and combined clusters;
-combined selects combined clusters only. Omit --type for the full inventory, including
-clusters without a Grid role. Filtering does not establish Grid enablement,
-readiness or model-placement eligibility. Empty matches return an empty list.
+List Grid clusters.
 
 ```text
-ag list clusters [-h] [--as {provider}] [--type {ingress,inference,combined}] [name] [shared configuration options]
+ag list clusters [--as {provider}] [--type {ingress,inference,combined}] [name] [common options]
 ```
 
-Aliases: `cluster`.
+Also works as `ag list cluster`.
 
 ## Examples
 
 ```bash
 ag list clusters
-ag list clusters --type ingress
-ag list clusters --type inference -o json
-ag list clusters --type combined
+
+# Only clusters that can serve models
+ag list clusters --type inference
+ag list clusters --type ingress -o json
 ```
 
-## Input
+## Parameters
 
-Use the arguments and filter options shown above. Connection and identity defaults come from [shared configuration](configuration.md); `-o json` selects JSON output.
+| Parameter | What it does |
+| --- | --- |
+| `NAME` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
+| `--as ACCESS` | Provider API and platform credentials. One of: `provider`. |
+| `--type CLUSTER_TYPE` | Filter by cluster type; combined selects clusters serving both roles. One of: `ingress`, `inference`, `combined`. |
 
-## Arguments
+Common options: [environment file](common-options.md#environment), [prompts and output](common-options.md#interaction), [cluster selection](common-options.md#hosting), [provider admin access](common-options.md#provider), [diagnostics](common-options.md#diagnostics).
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `NAME` | string | `—` | Resource name or ID; see the synopsis for creation and exact-lookup requirements. |
+## Notes
 
-## Options
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- `--type ingress` / `inference` include `combined` clusters; `--type combined` shows only those.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
-| `--as` | string | `provider` | Provider API and platform credentials Choices: `provider`. |
-| `--type` | string | `—` | Filter by cluster type; combined selects clusters serving both roles Choices: `ingress`, `inference`, `combined`. |
+## See also
 
-Shared configuration: [Environment](configuration.md#environment), [Interaction](configuration.md#interaction), [Hosting](configuration.md#hosting), [Provider](configuration.md#provider), [Diagnostics](configuration.md#diagnostics). See `ag list clusters --help` for all accepted flags.
-
-## See Also
-
-- [ag list](ag-list.md) — parent command
-- [Resource utilities](../resource-utilities.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+- [ag list](ag-list.md)
+- [Common options](common-options.md)

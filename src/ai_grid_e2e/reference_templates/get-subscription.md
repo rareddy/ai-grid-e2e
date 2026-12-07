@@ -2,12 +2,12 @@
 command:
 - get
 - subscription
-summary: Read a subscription in the selected scope.
+summary: Show a subscription.
 examples:
-- ag get subscription acme-standard
-guides:
-- tenant-subscriptions.md
-- provider-inventory.md
+- '# Subscriptions you administer (tenant admin)'
+- ag get subscription acme-standard --session acme-admin
+- '# The provider catalog entry'
+- ag get subscription acme-standard --as provider
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Subscription
@@ -28,4 +28,5 @@ manifest_options:
 - acme-alice
 ---
 
-Tenant scope defaults to the authenticated domain admin's administered inventory. --as provider reads the platform catalog. API-key creation uses personal eligible subscriptions, which can differ from this administered inventory. Exact names must match uniquely; use an ID to disambiguate. With --as provider, NAME is the generated subscription ID or the requested name kept in the display-name annotation.
+- Default `--as tenant`: subscriptions the signed-in admin administers. `--as provider`: the platform catalog.
+- Keys can only use subscriptions the user belongs to, which may differ from what an admin sees.

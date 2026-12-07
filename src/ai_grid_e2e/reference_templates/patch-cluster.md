@@ -2,11 +2,10 @@
 command:
 - patch
 - cluster
-summary: Patch a provider cluster using restricted JSON merge semantics.
+summary: Change a cluster's Grid labels or annotations.
 examples:
+- '# Label a cluster'
 - ag patch cluster inference-east -p '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}'
-guides:
-- resource-utilities.md
 manifest:
   apiVersion: ai-grid.io/v1alpha1
   kind: Cluster
@@ -18,4 +17,9 @@ manifest_options:
 - '{"metadata":{"labels":{"ai-grid/enabled":"true"}}}'
 ---
 
-Uses cloud provider admin credentials and the provider API. Provider inventory and tenant inventory can have different visibility. Preview is the default. Add --apply to execute; --dry-run forces a preview, including in interactive mode. Interactive execution may offer apply confirmation. Supports permitted provider metadata labels/annotations, not infrastructure creation or deletion. Capacity changes require exact --confirm-cluster NAME alongside --apply. Updates that withdraw a deployed model placement are refused; unrelated models and subscriptions do not block ordinary label updates. Incomplete placement information blocks capacity withdrawal conservatively. Protects the hub and last available ingress; use designated disposable spokes or an agreed shared-service maintenance window. Supply exactly one of --patch/-p or --patch-file. Uses optimistic version locking and saved-field readback, not serving convergence checks. Preview omits values; review the patch file before applying.
+- Runs as the cloud provider admin (`provider.*` settings or `--provider-*` options).
+- Shows a preview by default; add `--apply` to make the change (`--dry-run` always previews).
+- JSON merge patch: objects merge, arrays replace, `null` deletes. Give `-p` or `--patch-file`, not both.
+- Fails on a concurrent change (version lock) and verifies the saved fields; it does not wait for serving.
+- Labels and annotations only. Capacity changes also need `--confirm-cluster NAME`.
+- Refuses changes that would strand a deployed model; the hub and last ingress are protected.

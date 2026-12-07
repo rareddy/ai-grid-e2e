@@ -2,45 +2,126 @@
 
 # ag
 
-## Synopsis
-
-Manage AI Grid resources with provider and tenant APIs.
-
-Use ag list RESOURCES for collections and ag get RESOURCE NAME_OR_ID for an exact lookup. ai-grid is an executable alias for ag. Execution is automated unless -i or --interactive is supplied. Configuration defaults to .config/ai-grid.yaml; explicit options override configured values. To run ag without uv run and to enable shell tab completion, see the repository README. Keep credentials and private state out of Git.
+Manage an AI Grid from the command line.
 
 ```text
-ag [-h] {create,remove,login,logout,get,list,patch,query,deploy,undeploy} ...
+ag {create,remove,login,logout,get,list,patch,query,deploy,undeploy} ...
 ```
 
 ## Examples
 
 ```bash
+# What models can I use?
 ag list models
+
+# Look up one organization
 ag get organization acme-corp
+
+# Create a company realm, answering prompts
 ag create realm acme-corp -i
 ```
 
-Examples use illustrative names. Substitute configured identities, existing resources and eligible cluster IDs before running them. Prefix with `uv run` (or `uv run --extra ui` for browser authentication) in the project environment.
+## Notes
 
-## Options
+- `ag VERB RESOURCE [NAME]`, like kubectl. `ai-grid` is an alias for `ag`.
+- Settings come from `.config/ai-grid.yaml`; flags override them. See [configuration](configuration.md).
+- Commands never prompt unless you pass `-i`.
+- Changes preview first; add `--apply` to make them.
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `-h, --help` | flag | `—` | show this help message and exit |
+## Commands
 
-## See Also
+### create
 
-- [ag create](ag-create.md) — Create a resource.
-- [ag remove](ag-remove.md) — Remove a resource after ownership, protection and dependency checks.
-- [ag login](ag-login.md) — Open or reuse an isolated tenant browser session.
-- [ag logout](ag-logout.md) — Close local managed browser sessions.
-- [ag get](ag-get.md) — Read a resource by exact name or ID in the selected identity's scope.
-- [ag list](ag-list.md) — List resources visible to the selected identity.
-- [ag patch](ag-patch.md) — Update supported fields using a JSON merge patch.
-- [ag query](ag-query.md) — Run OpenAI chat inference with a tenant API key.
-- [ag deploy](ag-deploy.md) — Deploy a workload through the cloud provider admin API.
-- [ag undeploy](ag-undeploy.md) — Undeploy a workload through the cloud provider admin API.
-- [Command identities](../command-identities.md)
-- [Audit](../audit.md)
-- [Shared configuration](configuration.md)
-- [Reference maintenance](../cli-maintenance.md)
+| Command | What it does |
+| --- | --- |
+| [ag create realm](ag-create-realm.md) | Create a company realm in Keycloak. |
+| [ag create user](ag-create-user.md) | Create a user in an existing company realm. |
+| [ag create group](ag-create-group.md) | Create a group in a company realm. |
+| [ag create subscription](ag-create-subscription.md) | Give a company's groups access to models, with token limits. |
+| [ag create organization](ag-create-organization.md) | Create an organization for a company. |
+| [ag create api-key](ag-create-api-key.md) | Create an API key for one of your subscriptions. |
+
+### remove
+
+| Command | What it does |
+| --- | --- |
+| [ag remove realm](ag-remove-realm.md) | Delete a company realm. |
+| [ag remove user](ag-remove-user.md) | Delete a user from a company realm. |
+| [ag remove group](ag-remove-group.md) | Delete an empty group from a company realm. |
+| [ag remove subscription](ag-remove-subscription.md) | Delete a subscription. |
+| [ag remove organization](ag-remove-organization.md) | Delete an organization. |
+| [ag remove api-key](ag-remove-api-key.md) | Revoke one of your API keys. |
+
+### login
+
+| Command | What it does |
+| --- | --- |
+| [ag login](ag-login.md) | Sign in as a tenant user. |
+
+### logout
+
+| Command | What it does |
+| --- | --- |
+| [ag logout](ag-logout.md) | Close tenant browser sessions. |
+
+### get
+
+| Command | What it does |
+| --- | --- |
+| [ag get usage](ag-get-usage.md) | Show request and token usage, as provider or tenant. |
+| [ag get model](ag-get-model.md) | Show a model. |
+| [ag get subscription](ag-get-subscription.md) | Show a subscription. |
+| [ag get organization](ag-get-organization.md) | Show an organization. |
+| [ag get sessions](ag-get-sessions.md) | List local tenant browser sessions. |
+| [ag get api-key](ag-get-api-key.md) | Show one of your API keys. |
+| [ag get cluster](ag-get-cluster.md) | Show a Grid cluster. |
+| [ag get realm](ag-get-realm.md) | Show a company realm. |
+| [ag get user](ag-get-user.md) | Show a user in a company realm. |
+| [ag get group](ag-get-group.md) | Show a group in a company realm. |
+
+### list
+
+| Command | What it does |
+| --- | --- |
+| [ag list usage](ag-list-usage.md) | Show request and token usage, as provider or tenant. |
+| [ag list models](ag-list-models.md) | List models. |
+| [ag list subscriptions](ag-list-subscriptions.md) | List subscriptions. |
+| [ag list organizations](ag-list-organizations.md) | List organizations. |
+| [ag list sessions](ag-list-sessions.md) | List local tenant browser sessions. |
+| [ag list api-keys](ag-list-api-keys.md) | List your API keys. |
+| [ag list clusters](ag-list-clusters.md) | List Grid clusters. |
+| [ag list realms](ag-list-realms.md) | List company realms. |
+| [ag list users](ag-list-users.md) | List users in a company realm. |
+| [ag list groups](ag-list-groups.md) | List groups in a company realm. |
+
+### patch
+
+| Command | What it does |
+| --- | --- |
+| [ag patch model](ag-patch-model.md) | Change a deployed model (replicas, placement, serving settings). |
+| [ag patch subscription](ag-patch-subscription.md) | Change a subscription's groups, models, limits or priority. |
+| [ag patch organization](ag-patch-organization.md) | Change an organization's name, domains or identity provider. |
+| [ag patch cluster](ag-patch-cluster.md) | Change a cluster's Grid labels or annotations. |
+| [ag patch user](ag-patch-user.md) | Enable or disable a user, or change their groups or roles. |
+
+### query
+
+| Command | What it does |
+| --- | --- |
+| [ag query](ag-query.md) | Call a model with an API key (OpenAI chat). |
+
+### deploy
+
+| Command | What it does |
+| --- | --- |
+| [ag deploy model](ag-deploy-model.md) | Deploy a model to inference clusters. |
+
+### undeploy
+
+| Command | What it does |
+| --- | --- |
+| [ag undeploy model](ag-undeploy-model.md) | Remove a deployed model. |
+
+## See also
+
+- [Common options](common-options.md)
