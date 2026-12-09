@@ -49,26 +49,31 @@ def test_native_user_and_group_picker_work_without_shared_realm(native):
     for path in list(server.data):
         if path.startswith(SHARED):
             del server.data[path]
+    apply_group(kc, GroupOptions("qe-example", "admins"))
     server.requests.clear()
-    options = UserOptions("qe-example", "qe-bob", groups=("research",), roles=("admins",))
-    assert discover_user_groups(kc, options) == ("research",)
+    options = UserOptions("qe-example", "qe-bob", groups=("research", "admins"))
+    assert discover_user_groups(kc, options) == ("admins", "research")
     preview = plan_user(kc, options).summary()
     assert "organization_id" not in preview
     result = apply_user(kc, options, password="private-pass")
-    assert result["maas_groups"] == ["research"]
+    assert result["maas_groups"] == ["admins", "research"]
     assert result["maas_roles"] == ["admins"]
     assert apply_user(kc, options)["actions"] == []
     remove_user(kc, options)
     assert not any(path.startswith(SHARED) for _, path in server.requests)
 
 
-@pytest.mark.parametrize("groups", [[], ["--group", "research"]])
+@pytest.mark.parametrize(
+    "groups", [["--group", "admins"], ["--group", "admins", "--group", "research"]]
+)
 def test_native_user_text_preview_without_organization(
     native, monkeypatch, tmp_path, capsys, groups
 ):
     from ai_grid_e2e.cli import main
 
-    server, _ = native
+    server, kc = native
+    apply_group(kc, GroupOptions("qe-example", "admins"))
+    server.writes.clear()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
     client_class = httpx.Client
@@ -78,7 +83,7 @@ def test_native_user_text_preview_without_organization(
     )
     server.requests.clear()
     args = ["create", "user", "qe-bob", "--realm", "qe-example", "--url", BASE]
-    assert main([*args, "--role", "admins", *groups, "--dry-run"]) == 0
+    assert main([*args, *groups, "--dry-run"]) == 0
     assert "MaaS roles: admins" in capsys.readouterr().out
     assert not server.writes
     assert not any(path.startswith(SHARED) for _, path in server.requests)
@@ -104,15 +109,18 @@ def test_native_broker_mappers_match_gitops(native):
 
 def test_user_gets_plain_groups_and_roles_without_attributes(native):
     server, kc = native
-    options = UserOptions("qe-example", "qe-bob", groups=("research",), roles=("admins",))
+    apply_group(kc, GroupOptions("qe-example", "admins"))
+    options = UserOptions("qe-example", "qe-bob", groups=("research", "admins"))
     result = apply_user(kc, options, password="private-pass")
-    assert result["maas_groups"] == ["research"]
+    assert result["maas_groups"] == ["admins", "research"]
     assert result["maas_roles"] == ["admins"]
     user = server.data[COMPANY + "/users"][0]
     assert not user.get("attributes", {}).keys() - {"ag_user_owner"}
+    # The admins role comes from the group; nothing is mapped onto the user directly.
     roles = COMPANY + "/users/" + user["id"] + "/role-mappings/clients/broker-id"
-    assert [r["name"] for r in server.data[roles]] == ["admins"]
-    assert server.data[COMPANY + "/users/" + user["id"] + "/groups"][0]["name"] == "research"
+    assert server.data.get(roles, []) == []
+    joined = server.data[COMPANY + "/users/" + user["id"] + "/groups"]
+    assert {g["name"] for g in joined} == {"research", "admins"}
     count = len(server.writes)
     apply_user(kc, options)
     assert len(server.writes) == count
@@ -222,19 +230,21 @@ def test_native_user_does_not_require_shared_profile_policy(native, policy):
 
 def test_native_grants_are_additive_without_password_or_attribute_copies(native):
     server, kc = native
+    apply_group(kc, GroupOptions("qe-example", "admins"))
     first = apply_user(
         kc, UserOptions("qe-example", "qe-bob", groups=("research",)), password="initial"
     )
+    assert first["maas_roles"] == []
     user_path = COMPANY + "/users/" + first["user_id"]
     before = copy.deepcopy(server.data[user_path])
     server.writes.clear()
-    result = apply_user(kc, UserOptions("qe-example", "qe-bob", roles=("admins",)))
+    result = apply_user(kc, UserOptions("qe-example", "qe-bob", groups=("admins",)))
     assert result["user_id"] == first["user_id"]
-    assert result["maas_roles"] == ["admins", "users"]
-    assert result["maas_groups"] == ["research"]
+    assert result["maas_roles"] == ["admins"]
+    assert result["maas_groups"] == ["admins", "research"]
     assert server.data[user_path] == before
     assert len(server.writes) == 1
-    assert server.writes[0][:2] == ("POST", user_path + "/role-mappings/clients/broker-id")
+    assert server.writes[0][:2] == ("PUT", user_path + "/groups/" + "group-2")
 
 
 def test_native_group_picker_uses_unique_leaf_names(native):
@@ -265,14 +275,14 @@ def test_restricted_role_scope_must_allow_broker_roles(native):
     server.data[COMPANY + "/clients/broker-id"]["fullScopeAllowed"] = False
     path = COMPANY + "/clients/broker-id/scope-mappings/clients/broker-id/composite"
     server.data[path] = []
+    apply_group(kc, GroupOptions("qe-example", "admins"))
     server.writes.clear()
+    options = UserOptions("qe-example", "qe-bob", groups=("admins",))
     with pytest.raises(KeycloakError, match="Full Scope Allowed"):
-        apply_user(kc, UserOptions("qe-example", "qe-bob", roles=("admins",)), password="unused")
+        apply_user(kc, options, password="unused")
     assert not server.writes
     server.data[path] = copy.deepcopy(server.data[COMPANY + "/clients/broker-id/roles"])
-    result = apply_user(
-        kc, UserOptions("qe-example", "qe-bob", roles=("admins",)), password="initial"
-    )
+    result = apply_user(kc, options, password="initial")
     assert result["maas_roles"] == ["admins"]
 
 
@@ -309,7 +319,7 @@ def test_attribute_transport_is_refused_without_writes(users, fixture):
     with pytest.raises(KeycloakError, match="Conflicting mapper"):
         apply_company_realm(kc, RealmOptions("qe-example"), groups=())
     with pytest.raises(KeycloakError, match="Conflicting mapper"):
-        apply_user(kc, UserOptions("qe-example", "qe-bob", roles=("users",)), password="unused")
+        apply_user(kc, UserOptions("qe-example", "qe-bob", groups=("users",)), password="unused")
     assert not server.writes
 
 

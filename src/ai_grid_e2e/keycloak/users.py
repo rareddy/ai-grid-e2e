@@ -18,7 +18,13 @@ from ai_grid_e2e.keycloak.realm import (
     one,
     realm_path,
 )
-from ai_grid_e2e.keycloak.roles import BROKER_ROLES, client_roles, verify_role_scope
+from ai_grid_e2e.keycloak.roles import (
+    BROKER_ROLES,
+    client_roles,
+    require_group_grant,
+    role_group,
+    verify_role_scope,
+)
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
 from ai_grid_e2e.ownership import Attribute, OwnershipMarker, require_owned
 from ai_grid_e2e.policy import is_protected
@@ -51,7 +57,6 @@ class UserOptions:
     verify_test_email: bool = False  # Compatibility field; supplied emails are always verified.
     permanent_password: bool = True
     shared_realm: str = "saas"
-    roles: tuple[str, ...] = ()
 
     def validate(self) -> None:
         if self.permanent_password is not True:
@@ -74,8 +79,6 @@ class UserOptions:
             raise AgError("Provide a valid user email address.")
         for group in self.groups:
             validate_group(group)
-        if any(role not in ("users", "admins") for role in self.roles):
-            raise AgError("Organization roles must be users or admins.")
 
 
 @dataclass
@@ -223,26 +226,13 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
     profile = kc.api(root + "/users/profile")
     verify_email = bool(options.email or (user or {}).get("email"))
     profile_change = ownership_profile(profile) if not user else None
+    # Roles come from groups: members of admins/users get the saas-broker role of the
+    # same name through the group's role mapping. No role is assigned to the user directly.
     access: dict[str, Any] = {}
-    if options.groups or options.roles:
-        broker = native_company_broker(kc, options)
-        role_path = "/role-mappings/clients/" + enc(broker["id"])
-        assigned = (
-            kc.api(root + "/users/" + enc(user["id"]) + role_path + "/composite") if user else []
-        )
-        assigned_names = {role["name"] for role in assigned}
-        definitions = client_roles(kc, root, broker)
-        selected_roles = set(options.roles or ("users",))
-        access = {
-            "roles": sorted(assigned_names | selected_roles),
-            "role_assignments": [
-                definitions[name] for name in sorted(selected_roles - assigned_names)
-            ],
-            "role_path": role_path,
-        }
     memberships: list[dict[str, Any]] = []
     missing_definitions: list[str] = []
     if options.groups:
+        broker = native_company_broker(kc, options)
         available = company_directory_groups(kc, options.realm)
         current = (
             {group["id"] for group in kc.all(root + "/users/" + enc(user["id"]) + "/groups")}
@@ -252,13 +242,21 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
         for name in options.groups:
             if name not in available:
                 missing_definitions.append(name)
-            elif available[name]["id"] not in current:
+                continue
+            require_group_grant(kc, root, options.realm, available[name], broker)
+            if available[name]["id"] not in current:
                 memberships.append(available[name])
-    if access:
         existing_groups = kc.all(root + "/users/" + enc(user["id"]) + "/groups") if user else []
-        access["emitted_groups"] = sorted(
-            {g["name"] for g in existing_groups} | set(options.groups)
-        )
+        role_path = "/role-mappings/clients/" + enc(broker["id"]) + "/composite"
+        assigned = kc.api(root + "/users/" + enc(user["id"]) + role_path) if user else []
+        emitted = {g["name"] for g in existing_groups} | set(options.groups)
+        access = {
+            "emitted_groups": sorted(emitted),
+            "roles": sorted(
+                {role["name"] for role in assigned if role["name"] in BROKER_ROLES}
+                | {name for name in options.groups if role_group(name)}
+            ),
+        }
     actions = []
     if profile_change:
         actions.append("Declare administrator-only utility user ownership attribute")
@@ -275,16 +273,19 @@ def plan_user(kc: Keycloak, options: UserOptions) -> UserPlan:
         actions.append("Mark user's email as verified")
     for group in memberships:
         actions.append("Join realm group " + group["name"])
-    if access.get("role_assignments"):
-        actions.append("Assign saas-broker client roles")
     warnings = (
         [
             "MaaS access requires a fresh broker login and matching subscriptions/policies. "
             "No brokered shared-realm account is created here."
         ]
-        if options.groups or options.roles
+        if options.groups
         else []
     )
+    if not user and not access.get("roles"):
+        warnings.append(
+            "The user gets no organization role; only members of the admins or users "
+            "group receive one."
+        )
     if missing_definitions:
         raise AgError(
             "Group definitions are missing in this realm: " + ", ".join(missing_definitions)
@@ -351,12 +352,6 @@ def apply_user(
             raise AgError("User ownership marker was not retained; inspect user-profile settings.")
         for group in plan.state["memberships"]:
             kc.api(root + "/users/" + enc(user["id"]) + "/groups/" + enc(group["id"]), "PUT")
-        if plan.state.get("role_assignments"):
-            kc.api(
-                root + "/users/" + enc(user["id"]) + plan.state["role_path"],
-                "POST",
-                plan.state["role_assignments"],
-            )
         verified = plan_user(kc, options)
         if verified.actions:
             raise AgError("Stored user configuration did not converge.")
@@ -419,8 +414,8 @@ class UserPatchState:
     memberships: list[dict[str, Any]] = field(repr=False)
     definitions: dict[str, dict[str, Any]] = field(repr=False)
     role_path: str
+    # Direct users/admins mappings; a groups patch removes them so groups alone grant roles.
     existing_roles: list[dict[str, Any]] = field(repr=False)
-    definitions_roles: dict[str, dict[str, Any]] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -433,12 +428,16 @@ class UserPatchPlan:
     state: UserPatchState = field(repr=False)
 
     def summary(self) -> dict[str, Any]:
-        return {
+        result: dict[str, Any] = {
             "realm": self.options.realm,
             "user": self.options.username,
             "fields": sorted(self.patch),
-            "status": "preview",
         }
+        if "groups" in self.patch:
+            result["roles"] = sorted({g for g in self.patch["groups"] if role_group(g)})
+        if self.state.existing_roles:
+            result["remove_direct_roles"] = sorted(r["name"] for r in self.state.existing_roles)
+        return {**result, "status": "preview"}
 
 
 def plan_user_patch(kc: Keycloak, options: UserOptions, patch: Any) -> UserPatchPlan:
@@ -447,17 +446,19 @@ def plan_user_patch(kc: Keycloak, options: UserOptions, patch: Any) -> UserPatch
     realm, name, shared_realm = options.realm, options.username, options.shared_realm
     if is_protected("realm", realm, extra=(shared_realm,)):
         raise AgError("Shared/administration realms are protected from user patches.")
-    if not isinstance(patch, dict) or not patch or set(patch) - {"enabled", "groups", "roles"}:
-        raise AgError("User patch supports enabled, groups and roles only.")
+    if not isinstance(patch, dict) or not patch or set(patch) - {"enabled", "groups"}:
+        raise AgError(
+            "User patch supports enabled and groups only; roles come from the admins "
+            "and users groups."
+        )
     if "enabled" in patch and type(patch["enabled"]) is not bool:
         raise AgError("enabled must be true or false.")
-    for key in ("groups", "roles"):
-        if key in patch and (
-            not isinstance(patch[key], list)
-            or any(not isinstance(v, str) for v in patch[key])
-            or len(set(patch[key])) != len(patch[key])
-        ):
-            raise AgError(f"{key} must be a list of distinct names.")
+    if "groups" in patch and (
+        not isinstance(patch["groups"], list)
+        or any(not isinstance(v, str) for v in patch["groups"])
+        or len(set(patch["groups"])) != len(patch["groups"])
+    ):
+        raise AgError("groups must be a list of distinct names.")
     patch = copy.deepcopy(patch)
     root = realm_path(realm)
     user = find_user(kc, realm, name)
@@ -471,18 +472,15 @@ def plan_user_patch(kc: Keycloak, options: UserOptions, patch: Any) -> UserPatch
         raise AgError("Unknown group path; list realm groups first.")
     role_path = ""
     existing_roles: list[dict[str, Any]] = []
-    definitions_roles: dict[str, dict[str, Any]] = {}
-    if "roles" in patch:
-        if set(patch["roles"]) - {"users", "admins"}:
-            raise AgError("Organization roles must be users or admins.")
+    if "groups" in patch:
         brokers = kc.api(root + "/clients?clientId=saas-broker")
         if len(brokers) != 1:
             raise AgError("Expected one saas-broker client in the company realm.")
-        definitions_roles = client_roles(kc, root, brokers[0])
-        if any(r not in definitions_roles for r in patch["roles"]):
-            raise AgError("Broker role definition is missing.")
+        for name in patch["groups"]:
+            if role_group(name):
+                require_group_grant(kc, root, realm, definitions[name], brokers[0])
         role_path = path + "/role-mappings/clients/" + enc(brokers[0]["id"])
-        existing_roles = kc.api(role_path)
+        existing_roles = [r for r in kc.api(role_path) if r["name"] in BROKER_ROLES]
     return UserPatchPlan(
         kc.base,
         options,
@@ -495,7 +493,6 @@ def plan_user_patch(kc: Keycloak, options: UserOptions, patch: Any) -> UserPatch
                 definitions=definitions,
                 role_path=role_path,
                 existing_roles=existing_roles,
-                definitions_roles=definitions_roles,
             )
         ),
     )
@@ -521,7 +518,6 @@ def apply_user_patch(kc: Keycloak, plan: UserPatchPlan) -> dict[str, Any]:
     definitions = fresh.state.definitions
     role_path = fresh.state.role_path
     existing_roles = fresh.state.existing_roles
-    definitions_roles = fresh.state.definitions_roles
     if "enabled" in patch and current.get("enabled") != patch["enabled"]:
         kc.api(path, "PUT", {**current, "enabled": patch["enabled"]})
     if "groups" in patch:
@@ -533,19 +529,10 @@ def apply_user_patch(kc: Keycloak, plan: UserPatchPlan) -> dict[str, Any]:
             kc.api(path + "/groups/" + enc(group_id), "DELETE")
         if {g["id"] for g in kc.all(path + "/groups")} != desired:
             raise AgError("Group readback differs; inspect before retrying.")
-    if role_path:
-        old_roles = {r["name"]: r for r in existing_roles if r["name"] in ("users", "admins")}
-        desired_roles = set(patch["roles"])
-        removed = [v for k, v in old_roles.items() if k not in desired_roles]
-        added = [definitions_roles[r] for r in desired_roles - old_roles.keys()]
-        if removed:
-            kc.api(role_path, "DELETE", removed)
-        if added:
-            kc.api(role_path, "POST", added)
-        if {
-            r["name"] for r in kc.api(role_path) if r["name"] in ("users", "admins")
-        } != desired_roles:
-            raise AgError("Role readback differs; inspect before retrying.")
+    if role_path and existing_roles:
+        kc.api(role_path, "DELETE", existing_roles)
+        if any(r["name"] in BROKER_ROLES for r in kc.api(role_path)):
+            raise AgError("Direct role readback differs; inspect before retrying.")
     if "enabled" in patch and kc.api(path).get("enabled") != patch["enabled"]:
         raise AgError("User enabled-state readback differs.")
     return {**plan.summary(), "status": "saved", "note": "Existing tokens/keys may remain valid."}

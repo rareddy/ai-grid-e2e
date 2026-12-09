@@ -255,7 +255,8 @@ def pages(root: argparse.ArgumentParser | None = None) -> dict[str, str]:
         "",
         "Options shared by many commands. Each command accepts only the groups its page "
         "lists. Most values can also come from the [environment file](configuration.md); "
-        "a flag wins over the file.",
+        "a flag wins over the file. Spell options in full: `ag` rejects shortened "
+        "names such as `--password` for `--password-env`.",
     ]
     for group, names in OPTION_GROUPS.items():
         options = argparse.ArgumentParser(add_help=False)

@@ -9,7 +9,15 @@ from ai_grid_e2e.audit import register_audit_options
 
 
 class AuditParser(argparse.ArgumentParser):
-    """Every option declares its audit shape at registration; bodies opt out."""
+    """Every option declares its audit shape at registration; bodies opt out.
+
+    Long options must be spelled in full: a prefix such as ``--password`` would silently
+    select ``--password-env``. Subcommand parsers inherit this class and setting.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_abbrev", False)
+        super().__init__(*args, **kwargs)
 
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
         policy = kwargs.pop("audit", None)

@@ -116,7 +116,6 @@ KINDS = (
             "firstName": "first_name",
             "lastName": "last_name",
             "groups": "group",
-            "roles": "role",
             "passwordEnv": "password_env",
             "permanentPassword": "permanent_password",
             "verifyTestEmail": "verify_test_email",

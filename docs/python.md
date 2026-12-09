@@ -73,7 +73,7 @@ from ai_grid_e2e.keycloak.users import UserOptions, apply_user
 
 with open_directory(env, DirectoryOverrides()) as (kc, warnings):
     apply_user(kc, UserOptions("acme-corp", "alice", email="alice@acme.corp",
-                               groups=("users",), roles=("admins",)),
+                               groups=("admins", "users")),  # admins grants the role
                password=os.environ["ACME_ALICE_PASSWORD"])
     users = list_users(kc, "acme-corp")
 ```

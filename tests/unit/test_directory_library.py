@@ -35,16 +35,18 @@ from tests.support.fakes import BASE, COMPANY
 @pytest.fixture
 def directory(users):
     server, kc = users
-    for name in ("research", "engineering"):
+    for name in ("research", "engineering", "admins", "users"):
         apply_group(kc, GroupOptions("qe-example", name))
     result = apply_user(
         kc,
-        UserOptions("qe-example", "bob", groups=("research",), roles=("users",)),
+        UserOptions("qe-example", "bob", groups=("research",)),
         password="offline-password",
     )
     path = COMPANY + "/users/" + result["user_id"]
     role_path = path + "/role-mappings/clients/broker-id"
-    server.data[role_path].append({"id": "other-role", "name": "unrelated"})
+    # A direct users role from before groups granted roles, plus an unrelated client role.
+    legacy = server.data[COMPANY + "/clients/broker-id/roles/users"]
+    server.data[role_path] = [copy.deepcopy(legacy), {"id": "other-role", "name": "unrelated"}]
     server.data[path]["attributes"]["private-sentinel"] = ["never-render"]
     server.data["/admin/realms"] = [
         {"id": "realm-id", "realm": "qe-example", "enabled": True, "private": "never-render"}
@@ -61,12 +63,14 @@ def selected():
 def test_direct_patch_replaces_grants_preserves_unrelated_fields_and_is_idempotent(directory):
     server, kc, path, role_path = directory
     before = copy.deepcopy(server.data[path])
-    patch = {"enabled": False, "groups": ["engineering"], "roles": ["admins"]}
+    patch = {"enabled": False, "groups": ["engineering", "admins"]}
     plan = plan_user_patch(kc, selected(), patch)
     assert plan.summary() == {
         "realm": "qe-example",
         "user": "bob",
-        "fields": ["enabled", "groups", "roles"],
+        "fields": ["enabled", "groups"],
+        "roles": ["admins"],
+        "remove_direct_roles": ["users"],
         "status": "preview",
     }
     assert not server.writes
@@ -74,8 +78,9 @@ def test_direct_patch_replaces_grants_preserves_unrelated_fields_and_is_idempote
     patch["groups"].append("research")  # The library retained its own input snapshot.
     assert apply_user_patch(kc, plan)["status"] == "saved"
     assert server.data[path] == {**before, "enabled": False}
-    assert {group["name"] for group in server.data[path + "/groups"]} == {"engineering"}
-    assert {role["name"] for role in server.data[role_path]} == {"admins", "unrelated"}
+    assert {group["name"] for group in server.data[path + "/groups"]} == {"engineering", "admins"}
+    assert server.data[role_path] == [{"id": "other-role", "name": "unrelated"}]
+    assert set(get_user(kc, "qe-example", "bob")["roles"]) == {"admins", "unrelated"}
     writes = list(server.writes)
     apply_user_patch(kc, plan_user_patch(kc, selected(), plan.patch))
     assert server.writes == writes
@@ -83,7 +88,7 @@ def test_direct_patch_replaces_grants_preserves_unrelated_fields_and_is_idempote
 
 def test_empty_grants_clear_only_direct_memberships_and_broker_roles(directory):
     server, kc, path, role_path = directory
-    apply_user_patch(kc, plan_user_patch(kc, selected(), {"groups": [], "roles": []}))
+    apply_user_patch(kc, plan_user_patch(kc, selected(), {"groups": []}))
     assert not server.data[path + "/groups"]
     assert server.data[role_path] == [{"id": "other-role", "name": "unrelated"}]
     assert server.data[path]["enabled"] is True
@@ -92,7 +97,7 @@ def test_empty_grants_clear_only_direct_memberships_and_broker_roles(directory):
 @pytest.mark.parametrize("change", ["user", "groups", "roles", "definition"])
 def test_preview_changes_are_refused_before_any_write(directory, change):
     server, kc, path, role_path = directory
-    plan = plan_user_patch(kc, selected(), {"enabled": False, "groups": [], "roles": []})
+    plan = plan_user_patch(kc, selected(), {"enabled": False, "groups": []})
     if change == "user":
         server.data[path]["firstName"] = "Changed"
     elif change == "groups":
@@ -133,8 +138,7 @@ def test_protection_is_rechecked_at_apply(directory):
         {"enabled": 0},
         {"groups": "research"},
         {"groups": ["research", "research"]},
-        {"roles": [1]},
-        {"roles": ["unknown"]},
+        {"roles": ["admins"]},
         {"groups": ["unknown"]},
     ],
 )
@@ -159,18 +163,18 @@ def test_missing_user_and_different_deployment_are_refused(directory):
 @pytest.mark.parametrize("field", ["enabled", "groups", "roles"])
 def test_failed_readback_is_not_reported_saved_or_retried(directory, field):
     server, kc, path, role_path = directory
-    patch = {"enabled": False, "groups": ["engineering"], "roles": ["admins"]}
-    plan = plan_user_patch(kc, selected(), {field: patch[field]})
+    patch = {"enabled": False, "groups": ["engineering"], "roles": ["research"]}
+    plan = plan_user_patch(kc, selected(), {"groups" if field == "roles" else field: patch[field]})
     ignored = []
 
     def handle(request):
         target = request.url.path.removeprefix("/auth")
         affected = {
-            "enabled": target == path,
-            "groups": "/groups/" in target,
-            "roles": target == role_path,
+            "enabled": target == path and request.method == "PUT",
+            "groups": "/groups/" in target and request.method == "PUT",
+            "roles": target == role_path and request.method == "DELETE",
         }
-        if request.method in ("PUT", "POST") and affected[field]:
+        if affected[field]:
             ignored.append(request.method)
             return httpx.Response(204)
         return server.handle(request)
@@ -178,16 +182,16 @@ def test_failed_readback_is_not_reported_saved_or_retried(directory, field):
     with httpx.Client(base_url=BASE, transport=httpx.MockTransport(handle)) as http:
         with pytest.raises(AgError, match="readback differs"):
             apply_user_patch(Keycloak(http, token="secret-admin-token"), plan)
-    assert ignored == ["PUT" if field != "roles" else "POST"]
+    assert ignored == ["PUT" if field != "roles" else "DELETE"]
 
 
 def test_partial_write_failure_is_not_retried_or_rolled_back(directory):
     server, kc, path, role_path = directory
-    plan = plan_user_patch(kc, selected(), {"enabled": False, "roles": ["admins"]})
+    plan = plan_user_patch(kc, selected(), {"enabled": False, "groups": ["research"]})
     attempts = []
 
     def handle(request):
-        if request.url.path.removeprefix("/auth") == role_path and request.method == "POST":
+        if request.url.path.removeprefix("/auth") == role_path and request.method == "DELETE":
             attempts.append(request.method)
             return httpx.Response(500, text="private-response")
         return server.handle(request)
@@ -195,7 +199,7 @@ def test_partial_write_failure_is_not_retried_or_rolled_back(directory):
     with httpx.Client(base_url=BASE, transport=httpx.MockTransport(handle)) as http:
         with pytest.raises(AgError, match="HTTP 500"):
             apply_user_patch(Keycloak(http, token="secret-admin-token"), plan)
-    assert attempts == ["POST"]
+    assert attempts == ["DELETE"]
     assert server.data[path]["enabled"] is False
 
 

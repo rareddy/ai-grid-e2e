@@ -85,8 +85,6 @@ def replay_arguments(
                     result += ["--" + flag.replace("_", "-"), value]
             for group in options.groups:
                 result += ["--group", group]
-            for role in options.roles:
-                result += ["--role", role]
             if not options.groups:
                 result += ["--no-groups"]
             for flag in ("permanent_password", "verify_test_email"):
@@ -179,12 +177,6 @@ def realm_arguments(
             )
             groups.add_argument(
                 "--no-groups", action="store_true", help="Skip AI Grid Tenant User group selection"
-            )
-            realm.add_argument(
-                "--role",
-                action="append",
-                choices=("users", "admins"),
-                help="Organization role, separate from groups; defaults to users",
             )
             realm.add_argument(
                 "--password-env",
@@ -320,7 +312,6 @@ def user_command(args: argparse.Namespace) -> None:
                 groups=tuple(args.group or []),
                 verify_test_email=args.verify_test_email,
                 permanent_password=args.permanent_password,
-                roles=tuple(args.role or []),
             )
         execute_options(kc, args, options, warnings)
 
@@ -349,7 +340,10 @@ def user_password(args: argparse.Namespace) -> str:
     if value:
         return value
     if not args.interactive or not sys.stdin.isatty():
-        raise AgError(f"Set {args.password_env} for the new user's initial password.")
+        raise AgError(
+            f"Environment variable {args.password_env!r} (--password-env) is not set; "
+            "it must hold the new user's initial password."
+        )
     value = read_secret("New user password: ")
     if not value or value != read_secret("Repeat new user password: "):
         raise AgError("New user passwords must be nonempty and match.")

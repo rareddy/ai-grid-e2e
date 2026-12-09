@@ -152,7 +152,16 @@ class UserServer(Server):
         if "/role-mappings/clients/" in path:
             key = path.removesuffix("/composite")
             if request.method == "GET":
-                return httpx.Response(200, json=self.data.get(key, []))
+                roles = list(self.data.get(key, []))
+                if path.endswith("/composite") and "/users/" in path:
+                    # Effective roles include those mapped onto the user's groups.
+                    owner, client = key.split("/role-mappings/clients/")
+                    for group in self.data.get(owner + "/groups", []):
+                        inherited = (
+                            COMPANY + "/groups/" + group["id"] + "/role-mappings/clients/" + client
+                        )
+                        roles += [r for r in self.data.get(inherited, []) if r not in roles]
+                return httpx.Response(200, json=roles)
             if request.method == "DELETE":
                 roles = json.loads(request.content)
                 self.writes.append(("DELETE", path, copy.deepcopy(roles)))
@@ -165,11 +174,12 @@ class UserServer(Server):
                 roles = json.loads(request.content)
                 self.writes.append(("POST", path, copy.deepcopy(roles)))
                 self.data.setdefault(key, []).extend(roles)
-                user = self.data[path.split("/role-mappings/")[0]]
+                owner = path.split("/role-mappings/")[0]
+                kind = "/groups" if "/groups/" in owner else "/users"
                 for role in roles:
-                    self.data[
-                        COMPANY + "/clients/broker-id/roles/" + role["name"] + "/users"
-                    ].append(user)
+                    self.data[COMPANY + "/clients/broker-id/roles/" + role["name"] + kind].append(
+                        self.data[owner]
+                    )
                 return httpx.Response(204)
         if request.method == "POST" and (
             path == group_root or (path.startswith(group_root + "/") and path.endswith("/children"))

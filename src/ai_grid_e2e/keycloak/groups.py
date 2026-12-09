@@ -7,6 +7,13 @@ from typing import Any
 from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.ownership import OWNER
 from ai_grid_e2e.keycloak.realm import RealmOptions, realm_path
+from ai_grid_e2e.keycloak.roles import (
+    client_roles,
+    find_broker,
+    group_role_path,
+    group_roles,
+    role_group,
+)
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
 from ai_grid_e2e.ownership import Attribute, OwnershipMarker, require_owned
 from ai_grid_e2e.policy import is_protected
@@ -67,6 +74,7 @@ class GroupPlan:
             "realm": self.options.realm,
             "group": self.options.name,
             "group_id": (self.state.get("group") or {}).get("id"),
+            **({"role": role_group(self.options.name)} if role_group(self.options.name) else {}),
             "actions": self.actions,
             "warnings": self.warnings,
         }
@@ -113,22 +121,52 @@ def plan_group(
         if parent_name and not parent:
             raise AgError("Parent group does not exist; create it explicitly first.")
         plan.actions.append("Create group " + options.realm + "/" + options.name)
+    role = role_group(options.name)
+    if role and not removing:
+        # Groups admins/users grant the saas-broker role of the same name to their members.
+        broker = find_broker(kc, root)
+        plan.state["broker"] = broker
+        if not (group and broker and role in group_roles(kc, root, group["id"], broker)):
+            plan.actions.append(
+                f"Grant saas-broker role {role} to group {options.realm}/{options.name}"
+            )
     return plan
+
+
+def grant_group_role(kc: Keycloak, plan: GroupPlan) -> None:
+    role = role_group(plan.options.name)
+    broker = plan.state.get("broker")
+    if not role or not plan.state["group"]:
+        return
+    root = realm_path(plan.options.realm)
+    if broker is None:
+        raise AgError(
+            f"Realm {plan.options.realm!r} has no saas-broker client; "
+            f"group {role!r} cannot grant its role."
+        )
+    definitions = client_roles(kc, root, broker)
+    if role not in definitions:
+        raise AgError(f"The saas-broker client has no {role!r} role.")
+    kc.api(group_role_path(root, plan.state["group"]["id"], broker), "POST", [definitions[role]])
 
 
 def apply_group(kc: Keycloak, options: GroupOptions) -> dict[str, Any]:
     plan = plan_group(kc, options)
-    if plan.actions:
+    if plan.actions and not plan.state["group"]:
         root = realm_path(options.realm) + "/groups"
         parent = plan.state["parent"]
         path = root + "/" + enc(parent["id"]) + "/children" if parent else root
         body: dict[str, Any] = {"name": plan.state["leaf"]}
         marker = GROUP_MARKER.stamp(body)
         kc.api(path, "POST", body)
-        verified = plan_group(kc, options)
-        if verified.actions or GROUP_MARKER.token(verified.state["group"]) != marker:
+        plan = plan_group(kc, options)
+        if not plan.state["group"] or GROUP_MARKER.token(plan.state["group"]) != marker:
             raise AgError("Group creation did not converge; inspect before retrying.")
-        plan = verified
+    if plan.actions:
+        grant_group_role(kc, plan)
+        plan = plan_group(kc, options)
+    if plan.actions:
+        raise AgError("Group configuration did not converge; inspect before retrying.")
     return {"status": "configured", **plan.summary()}
 
 

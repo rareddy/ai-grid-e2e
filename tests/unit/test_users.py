@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from ai_grid_e2e.cli import main
+from ai_grid_e2e.errors import AgError
 from ai_grid_e2e.keycloak.groups import GroupOptions, apply_group
 from ai_grid_e2e.keycloak.transport import Keycloak, KeycloakError
 from ai_grid_e2e.keycloak.users import (
@@ -28,11 +29,11 @@ def define(kc: Keycloak, *names: str) -> None:
 
 def test_preview_needs_no_password_or_writes(users: tuple[UserServer, Keycloak]) -> None:
     server, kc = users
-    define(kc, "ai-grid-users")
+    define(kc, "users")
     server.writes.clear()
-    result = plan_user(kc, UserOptions("qe-example", "qe-bob", groups=("ai-grid-users",))).summary()
+    result = plan_user(kc, UserOptions("qe-example", "qe-bob", groups=("users",))).summary()
     assert "organization_id" not in result
-    assert result["maas_groups"] == ["ai-grid-users"]
+    assert result["maas_groups"] == ["users"]
     assert result["maas_roles"] == ["users"]
     assert not server.writes
 
@@ -41,21 +42,22 @@ def test_admin_groups_preserve_broker_and_do_not_touch_shared_realm(
     users: tuple[UserServer, Keycloak],
 ) -> None:
     server, kc = users
-    define(kc, "ai-grid-users", "ai-grid-admins")
+    define(kc, "users", "admins")
     result = apply_user(
         kc,
         UserOptions(
             "qe-example",
             "qe-bob",
             email="Bob@Company.test",
-            groups=("ai-grid-users", "ai-grid-admins"),
-            roles=("admins",),
+            groups=("users", "admins"),
             verify_test_email=True,
         ),
         password="new-user-secret",
     )
-    assert result["maas_groups"] == ["ai-grid-admins", "ai-grid-users"]
-    assert result["maas_roles"] == ["admins"]
+    assert result["maas_groups"] == ["admins", "users"]
+    # Both roles come from the groups; nothing is mapped onto the user directly.
+    assert result["maas_roles"] == ["admins", "users"]
+    assert not any("/users/" in path and "/role-mappings/" in path for _, path, _ in server.writes)
     created = next(
         body for method, path, body in server.writes if method == "POST" and path.endswith("/users")
     )
@@ -214,23 +216,15 @@ def test_cli_password_audit_and_confirmed_removal(
     assert "AI_GRID_USER_PASSWORD" in replay["replay_argv"]
 
 
-@pytest.mark.parametrize(
-    ("role_flags", "expected_roles"),
-    [([], ["users"]), (["--role", "admins"], ["admins"])],
-)
 def test_interactive_user_picker_preview_collects_access_without_password_or_role_prompt(
     users: tuple[UserServer, Keycloak],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    role_flags: list[str],
-    expected_roles: list[str],
 ) -> None:
-    server, _ = users
-    server.data[COMPANY + "/groups"] = [
-        {"id": "research", "name": "research"},
-        {"id": "engineering", "name": "engineering"},
-    ]
+    server, kc = users
+    define(kc, "admins", "research")
+    server.writes.clear()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
     monkeypatch.delenv("AI_GRID_USER_PASSWORD", raising=False)
@@ -248,13 +242,11 @@ def test_interactive_user_picker_preview_collects_access_without_password_or_rol
         return client_class(**kwargs, transport=httpx.MockTransport(server.handle))
 
     monkeypatch.setattr("ai_grid_e2e.connections.httpx.Client", client)
-    assert (
-        main(["create", "user", "--url", BASE, "-i", "--dry-run", "-o", "json", *role_flags]) == 0
-    )
+    assert main(["create", "user", "--url", BASE, "-i", "--dry-run", "-o", "json"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "preview"
-    assert result["maas_roles"] == expected_roles
-    assert result["maas_groups"] == ["engineering", "research"]
+    assert result["maas_roles"] == ["admins"]  # Granted by the chosen admins group.
+    assert result["maas_groups"] == ["admins", "research"]
     assert not server.writes
 
 
@@ -263,13 +255,22 @@ def test_custom_groups_are_independent_and_do_not_infer_admin_role(
 ) -> None:
     _, kc = users
     define(kc, "research", "ai-grid-admins")
-    result = apply_user(
-        kc,
-        UserOptions("qe-example", "qe-bob", groups=("research", "ai-grid-admins")),
-        password="initial-secret",
-    )
+    options = UserOptions("qe-example", "qe-bob", groups=("research", "ai-grid-admins"))
+    assert any("no organization role" in w for w in plan_user(kc, options).warnings)
+    result = apply_user(kc, options, password="initial-secret")
     assert result["maas_groups"] == ["ai-grid-admins", "research"]
-    assert result["maas_roles"] == ["users"]
+    assert result["maas_roles"] == []
+
+
+def test_role_group_without_its_role_mapping_is_refused_before_writes(
+    users: tuple[UserServer, Keycloak],
+) -> None:
+    server, kc = users
+    server.data[COMPANY + "/groups"] = [{"id": "admins", "name": "admins"}]
+    server.writes.clear()
+    with pytest.raises(AgError, match="does not grant the saas-broker 'admins' role"):
+        plan_user(kc, UserOptions("qe-example", "qe-bob", groups=("admins",)))
+    assert not server.writes
 
 
 def test_hundreds_of_groups_can_be_assigned_without_extra_groups(
@@ -363,4 +364,36 @@ def test_invalid_group_paths_are_rejected_before_writes(
         apply_user(
             kc, UserOptions("qe-example", "qe-bob", groups=(group,)), password="initial-secret"
         )
+    assert not server.writes
+
+
+def test_cli_rejects_abbreviated_flags_and_names_the_missing_password_variable(
+    users: tuple[UserServer, Keycloak],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server, kc = users
+    define(kc, "users")
+    server.writes.clear()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("AI_GRID_KEYCLOAK_TOKEN", "secret-admin-token")
+    monkeypatch.delenv("carol", raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    client_class = httpx.Client
+    monkeypatch.setattr(
+        "ai_grid_e2e.connections.httpx.Client",
+        lambda **kwargs: client_class(**kwargs, transport=httpx.MockTransport(server.handle)),
+    )
+    args = ["create", "user", "carol", "--realm", "qe-example", "--url", BASE, "--group", "users"]
+    # --password is not a prefix of --password-env: passwords never go on the command line.
+    with pytest.raises(SystemExit) as exit_info:
+        main([*args, "--password", "carol", "--apply"])
+    assert exit_info.value.code == 1
+    assert "unrecognized arguments: --password carol" in capsys.readouterr().err
+    assert main([*args, "--password-env", "carol", "--apply"]) == 1
+    assert (
+        "Environment variable 'carol' (--password-env) is not set; "
+        "it must hold the new user's initial password."
+    ) in capsys.readouterr().err
     assert not server.writes

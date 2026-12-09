@@ -29,19 +29,20 @@ The organization name must match the realm name.
 export ACME_ALICE_PASSWORD='…'           # or use -i for a masked prompt
 ag create user alice --realm acme-corp --email alice@acme.corp \
   --first-name Alice --last-name Morgan \
-  --group users --role admins --password-env ACME_ALICE_PASSWORD --apply
+  --group admins --group users --password-env ACME_ALICE_PASSWORD --apply
 
 ag create user bob --realm acme-corp --email bob@acme.corp \
   --group users --password-env ACME_BOB_PASSWORD --apply
 ```
 
-`--group` decides which subscriptions a user gets. `--role admins` makes the user an
-organization admin.
+Groups decide both the subscriptions a user gets and their role: the `admins` group makes
+the user an organization admin, the `users` group an ordinary user.
 
 ## Change things later
 
 ```bash
 ag patch user bob --realm acme-corp -p '{"groups":["users","research"]}' --apply
+ag patch user bob --realm acme-corp -p '{"groups":["admins","users"]}' --apply   # make an admin
 ag patch user bob --realm acme-corp -p '{"enabled":false}' --apply
 ag patch organization acme-corp -p '{"spec":{"domains":["acme.corp","acme.io"]}}' --apply
 ag list users --realm acme-corp

@@ -381,8 +381,36 @@ def test_existing_groups_are_reused_without_changes(company):
     server.writes.clear()
     result = apply_company_realm(kc, OPTIONS)
     assert set(realm_groups(server)) == {"admins", "users"}
-    assert [path for _, path, _ in server.writes] == [COMPANY + "/groups"]
-    assert result["completed_actions"] == ["Create group qe-example/admins"]
+    assert [path for _, path, _ in server.writes] == [
+        COMPANY + "/groups",
+        COMPANY + "/groups/group-2/role-mappings/clients/broker-id",
+    ]
+    assert result["completed_actions"] == [
+        "Create group qe-example/admins",
+        "Grant saas-broker role admins to group qe-example/admins",
+    ]
+
+
+def test_role_groups_grant_their_broker_roles_and_rerun_repairs_missing_mappings(company):
+    """Groups admins/users carry the saas-broker role of the same name; other groups none."""
+    server, kc = company
+    apply_company_realm(kc, OPTIONS, groups=("admins", "users", "research"))
+    groups = {g["name"]: g["id"] for g in server.data[COMPANY + "/groups"]}
+
+    def granted(name):
+        path = COMPANY + "/groups/" + groups[name] + "/role-mappings/clients/broker-id"
+        return [role["name"] for role in server.data.get(path, [])]
+
+    assert (granted("admins"), granted("users"), granted("research")) == (["admins"], ["users"], [])
+    # A realm made before groups granted roles: re-running adds only the missing mapping.
+    server.data[COMPANY + "/groups/" + groups["admins"] + "/role-mappings/clients/broker-id"] = []
+    server.writes.clear()
+    result = apply_company_realm(kc, OPTIONS, groups=("admins", "users", "research"))
+    assert result["completed_actions"] == [
+        "Grant saas-broker role admins to group qe-example/admins"
+    ]
+    assert granted("admins") == ["admins"]
+    assert len(server.writes) == 1
 
 
 @pytest.mark.parametrize(

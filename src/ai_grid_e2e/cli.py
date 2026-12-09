@@ -142,7 +142,7 @@ def parser() -> argparse.ArgumentParser:
         patch_arguments(command, cluster=resource == "cluster")
         command.set_defaults(kind="provider-patch", resource=resource)
     user_patch = patches.add_parser(
-        "user", help="Update enabled state, group memberships or broker roles"
+        "user", help="Update enabled state or group memberships (groups grant roles)"
     )
     realm_arguments(user_patch, creating=False, kind="user", patching=True)
     source = user_patch.add_mutually_exclusive_group(required=True)

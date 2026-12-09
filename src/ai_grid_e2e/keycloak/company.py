@@ -29,7 +29,12 @@ from ai_grid_e2e.keycloak.realm import (
     realm_path,
 )
 from ai_grid_e2e.keycloak.removal import RemovalPlan, plan_removal, remove_realm
-from ai_grid_e2e.keycloak.roles import BROKER_ROLES, client_roles, verify_role_scope
+from ai_grid_e2e.keycloak.roles import (
+    BROKER_ROLES,
+    client_roles,
+    role_group,
+    verify_role_scope,
+)
 from ai_grid_e2e.keycloak.transport import Keycloak, enc
 from ai_grid_e2e.private_files import read_private, write_private
 
@@ -166,7 +171,7 @@ def plan_idp_file(path: Path, document: dict[str, Any], *, removing: bool) -> Id
 
 
 # Directory groups every company realm starts with; tenant users and subscriptions
-# pick from them. Group names don't grant the organization's admins/users roles.
+# pick from them. Groups admins/users also grant the saas-broker role of the same name.
 DEFAULT_GROUPS = ("admins", "users")
 
 
@@ -181,6 +186,8 @@ def group_actions(kc: Keycloak, options: RealmOptions, groups: tuple[str, ...]) 
         else:
             group.validate()
             actions.append("Create group " + options.name + "/" + name)
+            if role_group(name):
+                actions.append(f"Grant saas-broker role {name} to group {options.name}/{name}")
     return actions
 
 

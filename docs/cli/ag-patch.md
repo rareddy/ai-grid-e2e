@@ -61,7 +61,7 @@ ag patch model acme-opt-125m --patch-file patch.json --dry-run
 | [ag patch subscription](ag-patch-subscription.md) | Change a subscription's groups, models, limits or priority. |
 | [ag patch organization](ag-patch-organization.md) | Change an organization's name, domains or identity provider. |
 | [ag patch cluster](ag-patch-cluster.md) | Change a cluster's Grid labels or annotations. |
-| [ag patch user](ag-patch-user.md) | Enable or disable a user, or change their groups or roles. |
+| [ag patch user](ag-patch-user.md) | Enable or disable a user, or change their groups (and so their roles). |
 
 ## See also
 

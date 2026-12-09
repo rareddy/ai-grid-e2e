@@ -75,10 +75,13 @@ def get_user(kc: Keycloak, realm: str, name: str) -> dict[str, Any]:
     result["groups"] = [group.get("path") or group["name"] for group in kc.all(path + "/groups")]
     brokers = kc.api(root + "/clients?clientId=saas-broker")
     if len(brokers) == 1:
-        result["roles"] = [
+        # Effective roles, including those granted through the admins/users groups.
+        result["roles"] = sorted(
             role["name"]
-            for role in kc.api(path + "/role-mappings/clients/" + enc(brokers[0]["id"]))
-        ]
+            for role in kc.api(
+                path + "/role-mappings/clients/" + enc(brokers[0]["id"]) + "/composite"
+            )
+        )
     return result
 
 

@@ -2,7 +2,7 @@
 
 # Common options
 
-Options shared by many commands. Each command accepts only the groups its page lists. Most values can also come from the [environment file](configuration.md); a flag wins over the file.
+Options shared by many commands. Each command accepts only the groups its page lists. Most values can also come from the [environment file](configuration.md); a flag wins over the file. Spell options in full: `ag` rejects shortened names such as `--password` for `--password-env`.
 
 <a id="diagnostics"></a>
 
